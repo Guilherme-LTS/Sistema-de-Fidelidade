@@ -1,0 +1,1204 @@
+import { eq, and, desc, sql, isNull, gte, count } from "drizzle-orm";
+import { db } from "../../infra/database/db.js";
+import {
+  tenants,
+  customers,
+  consumerProfiles,
+  rewards,
+  tenantNotificationSettings,
+  consumerNotificationPreferences,
+  notificationCampaigns,
+  notifications,
+} from "../../infra/database/schema.js";
+import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
+import { logAuditEvent } from "../../shared/audit.service.js";
+import { EmailService } from "../../infra/email/email.service.js";
+import { env } from "../../config/env.js";
+import {
+  DEFAULT_NOTIFICATION_SETTINGS,
+  renderNotificationTemplate,
+} from "./template-engine.js";
+
+export type NotificationSegment = "all" | "with_points" | "active_30d" | "inactive_30d";
+
+export type TenantNotificationSettingsInput = {
+  pointsEarnedEnabled: boolean;
+  pointsEarnedEmail: boolean;
+  pointsEarnedTitle: string;
+  pointsEarnedBody: string;
+  rewardUnlockedEnabled: boolean;
+  rewardUnlockedEmail: boolean;
+  rewardUnlockedTitle: string;
+  rewardUnlockedBody: string;
+  rewardRedeemedEnabled: boolean;
+  rewardRedeemedEmail: boolean;
+  rewardRedeemedTitle: string;
+  rewardRedeemedBody: string;
+  pointsExpiringEnabled: boolean;
+  pointsExpiringEmail: boolean;
+  pointsExpiringDaysBefore: number;
+  pointsExpiringTitle: string;
+  pointsExpiringBody: string;
+};
+
+export type ConsumerPreferencesInput = {
+  inAppEnabled: boolean;
+  emailPointsEarned: boolean;
+  emailRewardUnlocked: boolean;
+  emailRewardRedeemed: boolean;
+  emailPointsExpiring: boolean;
+  emailPromotions: boolean;
+};
+
+export type SendCampaignInput = {
+  title: string;
+  message: string;
+  segment: NotificationSegment;
+  sendEmail: boolean;
+  ctaLabel?: string | null;
+};
+
+const MAX_CAMPAIGNS_PER_24H = 5;
+const MAX_EMAILS_PER_CAMPAIGN = 500;
+
+const DEFAULT_CONSUMER_PREFERENCES: ConsumerPreferencesInput = {
+  inAppEnabled: true,
+  emailPointsEarned: true,
+  emailRewardUnlocked: true,
+  emailRewardRedeemed: true,
+  emailPointsExpiring: true,
+  emailPromotions: true,
+};
+
+function getConsumerPortalBaseUrl(): string {
+  // Em produção o portal do consumidor vive em www.usepontus.com.br; em dev usa FRONTEND_URL
+  if (env.NODE_ENV === "production") {
+    return env.FRONTEND_URL.replace("://app.", "://www.");
+  }
+  return env.FRONTEND_URL;
+}
+
+function getIsoYearWeek(date: Date): string {
+  const temp = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const dayNum = temp.getUTCDay() || 7;
+  temp.setUTCDate(temp.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(temp.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((temp.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+  return `${temp.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
+}
+
+export class NotificacoesService {
+  // ---------------------------------------------------------------------------
+  // B2B: Configurações de Notificações Automáticas do Restaurante
+  // ---------------------------------------------------------------------------
+
+  async getTenantSettings(tenantId: string): Promise<TenantNotificationSettingsInput> {
+    const existing = await db.query.tenantNotificationSettings.findFirst({
+      where: eq(tenantNotificationSettings.tenantId, tenantId),
+    });
+
+    if (!existing) {
+      return { ...DEFAULT_NOTIFICATION_SETTINGS };
+    }
+
+    return {
+      pointsEarnedEnabled: existing.pointsEarnedEnabled,
+      pointsEarnedEmail: existing.pointsEarnedEmail,
+      pointsEarnedTitle: existing.pointsEarnedTitle,
+      pointsEarnedBody: existing.pointsEarnedBody,
+      rewardUnlockedEnabled: existing.rewardUnlockedEnabled,
+      rewardUnlockedEmail: existing.rewardUnlockedEmail,
+      rewardUnlockedTitle: existing.rewardUnlockedTitle,
+      rewardUnlockedBody: existing.rewardUnlockedBody,
+      rewardRedeemedEnabled: existing.rewardRedeemedEnabled,
+      rewardRedeemedEmail: existing.rewardRedeemedEmail,
+      rewardRedeemedTitle: existing.rewardRedeemedTitle,
+      rewardRedeemedBody: existing.rewardRedeemedBody,
+      pointsExpiringEnabled: existing.pointsExpiringEnabled,
+      pointsExpiringEmail: existing.pointsExpiringEmail,
+      pointsExpiringDaysBefore: existing.pointsExpiringDaysBefore,
+      pointsExpiringTitle: existing.pointsExpiringTitle,
+      pointsExpiringBody: existing.pointsExpiringBody,
+    };
+  }
+
+  async updateTenantSettings(
+    tenantId: string,
+    input: TenantNotificationSettingsInput,
+    operatorId?: string,
+    ipAddress?: string
+  ): Promise<TenantNotificationSettingsInput> {
+    const now = new Date().toISOString();
+
+    await db
+      .insert(tenantNotificationSettings)
+      .values({
+        tenantId,
+        ...input,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: tenantNotificationSettings.tenantId,
+        set: {
+          ...input,
+          updatedAt: now,
+        },
+      });
+
+    await logAuditEvent({
+      tenantId,
+      operatorId,
+      action: "UPDATE_NOTIFICATION_CONFIG",
+      entityType: "NOTIFICATION_SETTINGS",
+      entityId: tenantId,
+      metadata: {
+        pointsEarnedEnabled: input.pointsEarnedEnabled,
+        rewardUnlockedEnabled: input.rewardUnlockedEnabled,
+        rewardRedeemedEnabled: input.rewardRedeemedEnabled,
+        pointsExpiringEnabled: input.pointsExpiringEnabled,
+        pointsExpiringDaysBefore: input.pointsExpiringDaysBefore,
+      },
+      ipAddress,
+    });
+
+    return input;
+  }
+
+  // ---------------------------------------------------------------------------
+  // B2B: Campanhas Personalizadas & Segmentação
+  // ---------------------------------------------------------------------------
+
+  private async resolveSegmentRecipients(tenantId: string, segment: NotificationSegment) {
+    const nowIso = new Date().toISOString();
+    const thirtyDaysAgoIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    let rows: Array<{
+      consumer_profile_id: string;
+      auth_user_id: string | null;
+      name: string | null;
+      pontos_disponiveis: number;
+    }> = [];
+
+    if (segment === "all") {
+      const res = await db.execute<{
+        consumer_profile_id: string;
+        auth_user_id: string | null;
+        name: string | null;
+        pontos_disponiveis: number;
+      }>(sql`
+        SELECT
+          cp.id AS consumer_profile_id,
+          cp.auth_user_id,
+          cp.name,
+          COALESCE(SUM(CASE
+            WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
+            THEN tr.remaining_points ELSE 0
+          END), 0)::int AS pontos_disponiveis
+        FROM customers c
+        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
+        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
+        WHERE c.tenant_id = ${tenantId}
+          AND c.deleted_at IS NULL
+          AND cp.deleted_at IS NULL
+        GROUP BY cp.id, cp.auth_user_id, cp.name
+      `);
+      rows = res.rows;
+    } else if (segment === "with_points") {
+      const res = await db.execute<{
+        consumer_profile_id: string;
+        auth_user_id: string | null;
+        name: string | null;
+        pontos_disponiveis: number;
+      }>(sql`
+        SELECT
+          cp.id AS consumer_profile_id,
+          cp.auth_user_id,
+          cp.name,
+          COALESCE(SUM(CASE
+            WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
+            THEN tr.remaining_points ELSE 0
+          END), 0)::int AS pontos_disponiveis
+        FROM customers c
+        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
+        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
+        WHERE c.tenant_id = ${tenantId}
+          AND c.deleted_at IS NULL
+          AND cp.deleted_at IS NULL
+        GROUP BY cp.id, cp.auth_user_id, cp.name
+        HAVING COALESCE(SUM(CASE
+          WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
+          THEN tr.remaining_points ELSE 0
+        END), 0) > 0
+      `);
+      rows = res.rows;
+    } else if (segment === "active_30d") {
+      const res = await db.execute<{
+        consumer_profile_id: string;
+        auth_user_id: string | null;
+        name: string | null;
+        pontos_disponiveis: number;
+      }>(sql`
+        SELECT
+          cp.id AS consumer_profile_id,
+          cp.auth_user_id,
+          cp.name,
+          COALESCE(SUM(CASE
+            WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
+            THEN tr.remaining_points ELSE 0
+          END), 0)::int AS pontos_disponiveis
+        FROM customers c
+        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
+        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
+        WHERE c.tenant_id = ${tenantId}
+          AND c.deleted_at IS NULL
+          AND cp.deleted_at IS NULL
+          AND EXISTS (
+            SELECT 1 FROM transactions t2
+            WHERE t2.customer_id = c.id
+              AND t2.tenant_id = ${tenantId}
+              AND t2.created_at >= ${thirtyDaysAgoIso}::timestamptz
+          )
+        GROUP BY cp.id, cp.auth_user_id, cp.name
+      `);
+      rows = res.rows;
+    } else {
+      // inactive_30d
+      const res = await db.execute<{
+        consumer_profile_id: string;
+        auth_user_id: string | null;
+        name: string | null;
+        pontos_disponiveis: number;
+      }>(sql`
+        SELECT
+          cp.id AS consumer_profile_id,
+          cp.auth_user_id,
+          cp.name,
+          COALESCE(SUM(CASE
+            WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
+            THEN tr.remaining_points ELSE 0
+          END), 0)::int AS pontos_disponiveis
+        FROM customers c
+        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
+        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
+        WHERE c.tenant_id = ${tenantId}
+          AND c.deleted_at IS NULL
+          AND cp.deleted_at IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM transactions t2
+            WHERE t2.customer_id = c.id
+              AND t2.tenant_id = ${tenantId}
+              AND t2.created_at >= ${thirtyDaysAgoIso}::timestamptz
+          )
+        GROUP BY cp.id, cp.auth_user_id, cp.name
+      `);
+      rows = res.rows;
+    }
+
+    return rows;
+  }
+
+  private async fetchEmailsByAuthUserIds(authUserIds: string[]): Promise<Map<string, string>> {
+    const emailMap = new Map<string, string>();
+    const uniqueIds = Array.from(new Set(authUserIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return emailMap;
+
+    try {
+      const res = await db.execute<{ id: string; email: string | null }>(
+        sql`SELECT id, email FROM auth.users WHERE id IN (${sql.join(
+          uniqueIds.map((uid) => sql`${uid}::uuid`),
+          sql`, `
+        )})`
+      );
+      for (const row of res.rows) {
+        if (row.email) {
+          emailMap.set(row.id, row.email);
+        }
+      }
+    } catch (err) {
+      console.error("[Notificacoes] Falha ao consultar e-mails em auth.users:", err);
+    }
+    return emailMap;
+  }
+
+  async getSegmentStats(tenantId: string) {
+    const nowIso = new Date().toISOString();
+    const thirtyDaysAgoIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    const { rows } = await db.execute<{
+      all_count: number;
+      with_points_count: number;
+      active_30d_count: number;
+      inactive_30d_count: number;
+    }>(sql`
+      WITH customer_summary AS (
+        SELECT
+          c.id,
+          COALESCE(SUM(CASE
+            WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
+            THEN tr.remaining_points ELSE 0
+          END), 0)::int AS pontos_disponiveis,
+          BOOL_OR(tr.created_at >= ${thirtyDaysAgoIso}::timestamptz) AS is_active_30d
+        FROM customers c
+        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
+        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
+        WHERE c.tenant_id = ${tenantId}
+          AND c.deleted_at IS NULL
+          AND cp.deleted_at IS NULL
+        GROUP BY c.id
+      )
+      SELECT
+        COUNT(*)::int AS all_count,
+        COUNT(*) FILTER (WHERE pontos_disponiveis > 0)::int AS with_points_count,
+        COUNT(*) FILTER (WHERE COALESCE(is_active_30d, false) = true)::int AS active_30d_count,
+        COUNT(*) FILTER (WHERE COALESCE(is_active_30d, false) = false)::int AS inactive_30d_count
+      FROM customer_summary
+    `);
+
+    const stats = rows[0];
+    return {
+      all: stats?.all_count ?? 0,
+      with_points: stats?.with_points_count ?? 0,
+      active_30d: stats?.active_30d_count ?? 0,
+      inactive_30d: stats?.inactive_30d_count ?? 0,
+    };
+  }
+
+  async listCampaigns(tenantId: string) {
+    return db
+      .select()
+      .from(notificationCampaigns)
+      .where(eq(notificationCampaigns.tenantId, tenantId))
+      .orderBy(desc(notificationCampaigns.createdAt))
+      .limit(30);
+  }
+
+  async sendCampaign(
+    tenantId: string,
+    input: SendCampaignInput,
+    operatorId?: string,
+    ipAddress?: string
+  ) {
+    // Anti-spam: limite de 5 campanhas por tenant nas últimas 24h
+    const last24hIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const [{ totalRecent }] = await db
+      .select({ totalRecent: count() })
+      .from(notificationCampaigns)
+      .where(
+        and(
+          eq(notificationCampaigns.tenantId, tenantId),
+          gte(notificationCampaigns.createdAt, last24hIso)
+        )
+      );
+
+    if (totalRecent >= MAX_CAMPAIGNS_PER_24H) {
+      throw new AppError(
+        `Limite diário atingido. Você pode enviar no máximo ${MAX_CAMPAIGNS_PER_24H} campanhas personalizadas a cada 24 horas.`,
+        429
+      );
+    }
+
+    const tenant = await db.query.tenants.findFirst({
+      where: eq(tenants.id, tenantId),
+      columns: { id: true, name: true, slug: true, logoUrl: true, pointName: true },
+    });
+
+    if (!tenant) {
+      throw new NotFoundError("Estabelecimento não encontrado.");
+    }
+
+    const recipients = await this.resolveSegmentRecipients(tenantId, input.segment);
+    if (recipients.length === 0) {
+      throw new AppError("Nenhum cliente encontrado no segmento selecionado.", 400);
+    }
+
+    const profileIds = recipients.map((r) => r.consumer_profile_id);
+    const prefsRows = await db
+      .select()
+      .from(consumerNotificationPreferences)
+      .where(sql`${consumerNotificationPreferences.consumerProfileId} IN (${sql.join(
+        profileIds.map((pid) => sql`${pid}::uuid`),
+        sql`, `
+      )})`);
+
+    const prefsMap = new Map(prefsRows.map((p) => [p.consumerProfileId, p]));
+
+    const [campaign] = await db
+      .insert(notificationCampaigns)
+      .values({
+        tenantId,
+        createdBy: operatorId || null,
+        title: input.title,
+        message: input.message,
+        segment: input.segment,
+        sendEmail: input.sendEmail,
+        ctaLabel: input.ctaLabel?.trim() || null,
+        recipientsCount: recipients.length,
+        inAppSentCount: 0,
+        emailSentCount: 0,
+        status: "sent",
+      })
+      .returning();
+
+    const baseUrl = getConsumerPortalBaseUrl();
+    const ctaUrl = tenant.slug ? `${baseUrl}/painel/${tenant.slug}` : `${baseUrl}/painel`;
+    const preferencesUrl = `${baseUrl}/perfil`;
+
+    const notificationsToInsert: Array<typeof notifications.$inferInsert> = [];
+    const emailJobs: Array<{
+      consumerProfileId: string;
+      authUserId: string;
+      title: string;
+      body: string;
+    }> = [];
+
+    for (const r of recipients) {
+      const pref = prefsMap.get(r.consumer_profile_id);
+      const allowInApp = pref ? pref.inAppEnabled : true;
+      const allowEmail = pref ? pref.emailPromotions : true;
+
+      const vars = {
+        nome: r.name,
+        saldo: r.pontos_disponiveis,
+        pontos: r.pontos_disponiveis,
+        moeda: tenant.pointName || "pontos",
+        restaurante: tenant.name,
+      };
+
+      const renderedTitle = renderNotificationTemplate(input.title, vars).slice(0, 200);
+      const renderedBody = renderNotificationTemplate(input.message, vars);
+
+      if (allowInApp) {
+        notificationsToInsert.push({
+          tenantId,
+          consumerProfileId: r.consumer_profile_id,
+          campaignId: campaign.id,
+          type: "CUSTOM_CAMPAIGN",
+          title: renderedTitle,
+          body: renderedBody,
+          metadata: {
+            tenantSlug: tenant.slug,
+            tenantName: tenant.name,
+            tenantLogo: tenant.logoUrl,
+            ctaLabel: input.ctaLabel?.trim() || null,
+          },
+          isRead: false,
+          emailSent: false,
+        });
+      }
+
+      if (input.sendEmail && allowEmail && r.auth_user_id) {
+        emailJobs.push({
+          consumerProfileId: r.consumer_profile_id,
+          authUserId: r.auth_user_id,
+          title: renderedTitle,
+          body: renderedBody,
+        });
+      }
+    }
+
+    // Bulk insert das notificações in-app
+    if (notificationsToInsert.length > 0) {
+      await db.insert(notifications).values(notificationsToInsert);
+    }
+
+    // Envio de e-mails em lote via Resend Batch API (até 100 por chamada) com teto anti-abuso
+    let emailSentCount = 0;
+    if (emailJobs.length > 0) {
+      const cappedJobs = emailJobs.slice(0, MAX_EMAILS_PER_CAMPAIGN);
+      const emailMap = await this.fetchEmailsByAuthUserIds(cappedJobs.map((j) => j.authUserId));
+      const emailService = EmailService.getInstance();
+
+      const batchItems: Array<{
+        consumerProfileId: string;
+        to: string;
+        subject: string;
+        templateParams: {
+          tenantName: string;
+          badgeText: string;
+          title: string;
+          body: string;
+          ctaLabel: string;
+          ctaUrl: string;
+          preferencesUrl: string;
+          accentColor: "accent";
+        };
+      }> = [];
+
+      for (const job of cappedJobs) {
+        const to = emailMap.get(job.authUserId);
+        if (!to) continue;
+        batchItems.push({
+          consumerProfileId: job.consumerProfileId,
+          to,
+          subject: job.title,
+          templateParams: {
+            tenantName: tenant.name,
+            badgeText: "Novidade para você",
+            title: job.title,
+            body: job.body,
+            ctaLabel: input.ctaLabel?.trim() || "Acessar meus benefícios",
+            ctaUrl,
+            preferencesUrl,
+            accentColor: "accent",
+          },
+        });
+      }
+
+      const sentEmails = await emailService.sendConsumerNotificationBatch(
+        batchItems.map(({ to, subject, templateParams }) => ({ to, subject, templateParams }))
+      );
+      const sentEmailSet = new Set(sentEmails);
+      const sentProfileIds = batchItems
+        .filter((item) => sentEmailSet.has(item.to))
+        .map((item) => item.consumerProfileId);
+
+      emailSentCount = sentProfileIds.length;
+
+      if (sentProfileIds.length > 0) {
+        await db
+          .update(notifications)
+          .set({ emailSent: true })
+          .where(
+            and(
+              eq(notifications.campaignId, campaign.id),
+              sql`${notifications.consumerProfileId} IN (${sql.join(
+                sentProfileIds.map((pid) => sql`${pid}::uuid`),
+                sql`, `
+              )})`
+            )
+          );
+      }
+    }
+
+    const [updatedCampaign] = await db
+      .update(notificationCampaigns)
+      .set({
+        inAppSentCount: notificationsToInsert.length,
+        emailSentCount,
+      })
+      .where(eq(notificationCampaigns.id, campaign.id))
+      .returning();
+
+    await logAuditEvent({
+      tenantId,
+      operatorId,
+      action: "SEND_NOTIFICATION_CAMPAIGN",
+      entityType: "NOTIFICATION_CAMPAIGN",
+      entityId: campaign.id,
+      metadata: {
+        title: input.title,
+        segment: input.segment,
+        recipientsCount: recipients.length,
+        inAppSentCount: notificationsToInsert.length,
+        emailSentCount,
+      },
+      ipAddress,
+    });
+
+    return updatedCampaign;
+  }
+
+  async sendTestEmailToAdmin(
+    tenantId: string,
+    adminEmail: string,
+    payload: { title: string; body: string; ctaLabel?: string | null; badgeText?: string }
+  ) {
+    const tenant = await db.query.tenants.findFirst({
+      where: eq(tenants.id, tenantId),
+      columns: { name: true, slug: true, pointName: true },
+    });
+
+    if (!tenant) {
+      throw new NotFoundError("Estabelecimento não encontrado.");
+    }
+
+    const vars = {
+      nome: "Cliente Teste",
+      pontos: 25,
+      saldo: 120,
+      moeda: tenant.pointName || "pontos",
+      restaurante: tenant.name,
+      premio: "Sobremesa Especial",
+      dias: 7,
+    };
+
+    const renderedTitle = renderNotificationTemplate(payload.title, vars);
+    const renderedBody = renderNotificationTemplate(payload.body, vars);
+    const baseUrl = getConsumerPortalBaseUrl();
+    const ctaUrl = tenant.slug ? `${baseUrl}/painel/${tenant.slug}` : `${baseUrl}/painel`;
+
+    const sent = await EmailService.getInstance().sendConsumerNotification(
+      adminEmail,
+      `[Teste] ${renderedTitle}`,
+      {
+        tenantName: tenant.name,
+        badgeText: payload.badgeText || "Prévia de Notificação",
+        title: renderedTitle,
+        body: renderedBody,
+        ctaLabel: payload.ctaLabel?.trim() || "Ver meus pontos",
+        ctaUrl,
+        preferencesUrl: `${baseUrl}/perfil`,
+        accentColor: "primary",
+      }
+    );
+
+    if (!sent && env.NODE_ENV !== "test") {
+      throw new AppError("Não foi possível enviar o e-mail de teste pelo Resend. Verifique a RESEND_API_KEY e o domínio.", 502);
+    }
+
+    return { sentTo: adminEmail, renderedTitle, renderedBody };
+  }
+
+  // ---------------------------------------------------------------------------
+  // B2C: Inbox e Preferências LGPD do Consumidor
+  // ---------------------------------------------------------------------------
+
+  private async getConsumerProfileByAuthId(authUserId: string) {
+    const [profile] = await db
+      .select()
+      .from(consumerProfiles)
+      .where(and(eq(consumerProfiles.authUserId, authUserId), isNull(consumerProfiles.deletedAt)))
+      .limit(1);
+
+    if (!profile) {
+      throw new NotFoundError("Perfil de consumidor não encontrado.");
+    }
+    return profile;
+  }
+
+  async listConsumerNotifications(authUserId: string, page = 1, limit = 20) {
+    const profile = await this.getConsumerProfileByAuthId(authUserId);
+    const offset = (page - 1) * limit;
+
+    const [items, [{ unreadCount }], [{ total }]] = await Promise.all([
+      db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.consumerProfileId, profile.id))
+        .orderBy(desc(notifications.createdAt))
+        .limit(limit)
+        .offset(offset),
+      db
+        .select({ unreadCount: count() })
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.consumerProfileId, profile.id),
+            eq(notifications.isRead, false)
+          )
+        ),
+      db
+        .select({ total: count() })
+        .from(notifications)
+        .where(eq(notifications.consumerProfileId, profile.id)),
+    ]);
+
+    return {
+      items,
+      unreadCount,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  async markAsRead(authUserId: string, notificationId: string) {
+    const profile = await this.getConsumerProfileByAuthId(authUserId);
+    const now = new Date().toISOString();
+
+    const [updated] = await db
+      .update(notifications)
+      .set({ isRead: true, readAt: now })
+      .where(
+        and(
+          eq(notifications.id, notificationId),
+          eq(notifications.consumerProfileId, profile.id)
+        )
+      )
+      .returning();
+
+    if (!updated) {
+      throw new NotFoundError("Notificação não encontrada.");
+    }
+
+    return updated;
+  }
+
+  async markAllAsRead(authUserId: string) {
+    const profile = await this.getConsumerProfileByAuthId(authUserId);
+    const now = new Date().toISOString();
+
+    await db
+      .update(notifications)
+      .set({ isRead: true, readAt: now })
+      .where(
+        and(
+          eq(notifications.consumerProfileId, profile.id),
+          eq(notifications.isRead, false)
+        )
+      );
+
+    return { success: true };
+  }
+
+  async getConsumerPreferences(authUserId: string): Promise<ConsumerPreferencesInput> {
+    const profile = await this.getConsumerProfileByAuthId(authUserId);
+    const existing = await db.query.consumerNotificationPreferences.findFirst({
+      where: eq(consumerNotificationPreferences.consumerProfileId, profile.id),
+    });
+
+    if (!existing) {
+      return { ...DEFAULT_CONSUMER_PREFERENCES };
+    }
+
+    return {
+      inAppEnabled: existing.inAppEnabled,
+      emailPointsEarned: existing.emailPointsEarned,
+      emailRewardUnlocked: existing.emailRewardUnlocked,
+      emailRewardRedeemed: existing.emailRewardRedeemed,
+      emailPointsExpiring: existing.emailPointsExpiring,
+      emailPromotions: existing.emailPromotions,
+    };
+  }
+
+  async updateConsumerPreferences(
+    authUserId: string,
+    input: ConsumerPreferencesInput
+  ): Promise<ConsumerPreferencesInput> {
+    const profile = await this.getConsumerProfileByAuthId(authUserId);
+    const now = new Date().toISOString();
+
+    await db
+      .insert(consumerNotificationPreferences)
+      .values({
+        consumerProfileId: profile.id,
+        ...input,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: consumerNotificationPreferences.consumerProfileId,
+        set: {
+          ...input,
+          updatedAt: now,
+        },
+      });
+
+    return input;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gatilhos Automáticos (Non-blocking: chamados por Transações, Resgates e Cron)
+  // ---------------------------------------------------------------------------
+
+  private async dispatchSingleNotification(params: {
+    tenantId: string;
+    tenantName: string;
+    tenantSlug: string | null;
+    tenantLogo: string | null;
+    consumerProfileId: string;
+    authUserId: string | null;
+    type: "POINTS_EARNED" | "REWARD_UNLOCKED" | "REWARD_REDEEMED" | "POINTS_EXPIRING";
+    title: string;
+    body: string;
+    badgeText: string;
+    accentColor: "primary" | "accent";
+    shouldSendInApp: boolean;
+    shouldSendEmail: boolean;
+    dedupeKey?: string;
+    metadataExtra?: { points?: number; rewardName?: string };
+  }) {
+    let createdId: string | null = null;
+
+    if (params.shouldSendInApp) {
+      const inserted = await db
+        .insert(notifications)
+        .values({
+          tenantId: params.tenantId,
+          consumerProfileId: params.consumerProfileId,
+          type: params.type,
+          title: params.title.slice(0, 200),
+          body: params.body,
+          dedupeKey: params.dedupeKey || null,
+          metadata: {
+            tenantSlug: params.tenantSlug,
+            tenantName: params.tenantName,
+            tenantLogo: params.tenantLogo,
+            ...params.metadataExtra,
+          },
+          isRead: false,
+          emailSent: false,
+        })
+        .onConflictDoNothing()
+        .returning({ id: notifications.id });
+
+      if (params.dedupeKey && inserted.length === 0) {
+        // Já disparado anteriormente para essa chave de idempotência
+        return { inserted: false, emailSent: false };
+      }
+
+      createdId = inserted[0]?.id || null;
+    }
+
+    let emailSent = false;
+    if (params.shouldSendEmail && params.authUserId) {
+      const emailMap = await this.fetchEmailsByAuthUserIds([params.authUserId]);
+      const to = emailMap.get(params.authUserId);
+      if (to) {
+        const baseUrl = getConsumerPortalBaseUrl();
+        const ctaUrl = params.tenantSlug
+          ? `${baseUrl}/painel/${params.tenantSlug}`
+          : `${baseUrl}/painel`;
+
+        emailSent = await EmailService.getInstance().sendConsumerNotification(to, params.title, {
+          tenantName: params.tenantName,
+          badgeText: params.badgeText,
+          title: params.title,
+          body: params.body,
+          ctaLabel: "Ver no meu painel",
+          ctaUrl,
+          preferencesUrl: `${baseUrl}/perfil`,
+          accentColor: params.accentColor,
+        });
+
+        if (emailSent && createdId) {
+          await db
+            .update(notifications)
+            .set({ emailSent: true })
+            .where(eq(notifications.id, createdId));
+        }
+      }
+    }
+
+    return { inserted: Boolean(createdId), emailSent };
+  }
+
+  async notifyPointsEarned(input: {
+    tenantId: string;
+    customerId: number;
+    pointsEarned: number;
+  }) {
+    const [tenant, settings, customerRow] = await Promise.all([
+      db.query.tenants.findFirst({
+        where: eq(tenants.id, input.tenantId),
+        columns: { id: true, name: true, slug: true, logoUrl: true, pointName: true },
+      }),
+      this.getTenantSettings(input.tenantId),
+      db
+        .select({
+          customerId: customers.id,
+          profileId: consumerProfiles.id,
+          authUserId: consumerProfiles.authUserId,
+          name: consumerProfiles.name,
+        })
+        .from(customers)
+        .innerJoin(consumerProfiles, eq(customers.consumerProfileId, consumerProfiles.id))
+        .where(and(eq(customers.id, input.customerId), eq(customers.tenantId, input.tenantId)))
+        .limit(1),
+    ]);
+
+    const customer = customerRow[0];
+    if (!tenant || !customer) return;
+
+    const pref = await db.query.consumerNotificationPreferences.findFirst({
+      where: eq(consumerNotificationPreferences.consumerProfileId, customer.profileId),
+    });
+
+    const allowInApp = pref ? pref.inAppEnabled : true;
+    const nowIso = new Date().toISOString();
+
+    const { rows: balanceRows } = await db.execute<{ saldo: number }>(sql`
+      SELECT COALESCE(SUM(remaining_points), 0)::int AS saldo
+      FROM transactions
+      WHERE customer_id = ${customer.customerId}
+        AND tenant_id = ${tenant.id}
+        AND available_at <= ${nowIso}::timestamptz
+        AND expires_at > ${nowIso}::timestamptz
+        AND remaining_points > 0
+    `);
+    const currentBalance = balanceRows[0]?.saldo || 0;
+    const previousBalance = Math.max(0, currentBalance - input.pointsEarned);
+    const moeda = tenant.pointName || "pontos";
+
+    // 1. Notificação de Pontos Ganhos
+    if (settings.pointsEarnedEnabled) {
+      const vars = {
+        nome: customer.name,
+        pontos: input.pointsEarned,
+        saldo: currentBalance,
+        moeda,
+        restaurante: tenant.name,
+      };
+      const title = renderNotificationTemplate(settings.pointsEarnedTitle, vars);
+      const body = renderNotificationTemplate(settings.pointsEarnedBody, vars);
+      const allowEmail = settings.pointsEarnedEmail && (pref ? pref.emailPointsEarned : true);
+
+      await this.dispatchSingleNotification({
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        tenantSlug: tenant.slug,
+        tenantLogo: tenant.logoUrl,
+        consumerProfileId: customer.profileId,
+        authUserId: customer.authUserId,
+        type: "POINTS_EARNED",
+        title,
+        body,
+        badgeText: "Pontos creditados",
+        accentColor: "primary",
+        shouldSendInApp: allowInApp,
+        shouldSendEmail: allowEmail,
+        metadataExtra: { points: input.pointsEarned },
+      });
+    }
+
+    // 2. Notificação de Prêmio Recém-Desbloqueado
+    if (settings.rewardUnlockedEnabled && currentBalance > previousBalance) {
+      const activeRewards = await db
+        .select({ id: rewards.id, name: rewards.name, pointsCost: rewards.pointsCost })
+        .from(rewards)
+        .where(
+          and(
+            eq(rewards.tenantId, tenant.id),
+            eq(rewards.isActive, true),
+            isNull(rewards.deletedAt)
+          )
+        );
+
+      const newlyUnlocked = activeRewards
+        .filter((r) => r.pointsCost > previousBalance && r.pointsCost <= currentBalance)
+        .sort((a, b) => b.pointsCost - a.pointsCost)[0];
+
+      if (newlyUnlocked) {
+        const todayStr = nowIso.slice(0, 10);
+        const vars = {
+          nome: customer.name,
+          pontos: newlyUnlocked.pointsCost,
+          saldo: currentBalance,
+          moeda,
+          restaurante: tenant.name,
+          premio: newlyUnlocked.name,
+        };
+        const title = renderNotificationTemplate(settings.rewardUnlockedTitle, vars);
+        const body = renderNotificationTemplate(settings.rewardUnlockedBody, vars);
+        const allowEmail = settings.rewardUnlockedEmail && (pref ? pref.emailRewardUnlocked : true);
+
+        await this.dispatchSingleNotification({
+          tenantId: tenant.id,
+          tenantName: tenant.name,
+          tenantSlug: tenant.slug,
+          tenantLogo: tenant.logoUrl,
+          consumerProfileId: customer.profileId,
+          authUserId: customer.authUserId,
+          type: "REWARD_UNLOCKED",
+          title,
+          body,
+          badgeText: "Prêmio desbloqueado!",
+          accentColor: "accent",
+          shouldSendInApp: allowInApp,
+          shouldSendEmail: allowEmail,
+          dedupeKey: `reward-unlocked:${tenant.id}:${newlyUnlocked.id}:${todayStr}`,
+          metadataExtra: { rewardName: newlyUnlocked.name, points: newlyUnlocked.pointsCost },
+        });
+      }
+    }
+  }
+
+  async notifyRewardRedeemed(input: {
+    tenantId: string;
+    customerId: number;
+    rewardName: string;
+    pointsSpent: number;
+  }) {
+    const [tenant, settings, customerRow] = await Promise.all([
+      db.query.tenants.findFirst({
+        where: eq(tenants.id, input.tenantId),
+        columns: { id: true, name: true, slug: true, logoUrl: true, pointName: true },
+      }),
+      this.getTenantSettings(input.tenantId),
+      db
+        .select({
+          profileId: consumerProfiles.id,
+          authUserId: consumerProfiles.authUserId,
+          name: consumerProfiles.name,
+        })
+        .from(customers)
+        .innerJoin(consumerProfiles, eq(customers.consumerProfileId, consumerProfiles.id))
+        .where(and(eq(customers.id, input.customerId), eq(customers.tenantId, input.tenantId)))
+        .limit(1),
+    ]);
+
+    const customer = customerRow[0];
+    if (!tenant || !customer || !settings.rewardRedeemedEnabled) return;
+
+    const pref = await db.query.consumerNotificationPreferences.findFirst({
+      where: eq(consumerNotificationPreferences.consumerProfileId, customer.profileId),
+    });
+
+    const allowInApp = pref ? pref.inAppEnabled : true;
+    const allowEmail = settings.rewardRedeemedEmail && (pref ? pref.emailRewardRedeemed : true);
+
+    const vars = {
+      nome: customer.name,
+      pontos: input.pointsSpent,
+      moeda: tenant.pointName || "pontos",
+      restaurante: tenant.name,
+      premio: input.rewardName,
+    };
+
+    await this.dispatchSingleNotification({
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      tenantSlug: tenant.slug,
+      tenantLogo: tenant.logoUrl,
+      consumerProfileId: customer.profileId,
+      authUserId: customer.authUserId,
+      type: "REWARD_REDEEMED",
+      title: renderNotificationTemplate(settings.rewardRedeemedTitle, vars),
+      body: renderNotificationTemplate(settings.rewardRedeemedBody, vars),
+      badgeText: "Resgate confirmado",
+      accentColor: "accent",
+      shouldSendInApp: allowInApp,
+      shouldSendEmail: allowEmail,
+      metadataExtra: { rewardName: input.rewardName, points: input.pointsSpent },
+    });
+  }
+
+  async processExpiringPointsReminders(onlyTenantId?: string) {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const yearWeek = getIsoYearWeek(now);
+
+    const activeTenants = await db
+      .select({
+        id: tenants.id,
+        name: tenants.name,
+        slug: tenants.slug,
+        logoUrl: tenants.logoUrl,
+        pointName: tenants.pointName,
+      })
+      .from(tenants)
+      .where(
+        onlyTenantId
+          ? and(eq(tenants.isActive, true), eq(tenants.id, onlyTenantId))
+          : eq(tenants.isActive, true)
+      );
+
+    const allSettings = await db.select().from(tenantNotificationSettings);
+    const settingsMap = new Map(allSettings.map((s) => [s.tenantId, s]));
+
+    let notificationsCreated = 0;
+    let emailsSent = 0;
+
+    for (const tenant of activeTenants) {
+      const customSettings = settingsMap.get(tenant.id);
+      const settings: TenantNotificationSettingsInput = customSettings
+        ? {
+            pointsEarnedEnabled: customSettings.pointsEarnedEnabled,
+            pointsEarnedEmail: customSettings.pointsEarnedEmail,
+            pointsEarnedTitle: customSettings.pointsEarnedTitle,
+            pointsEarnedBody: customSettings.pointsEarnedBody,
+            rewardUnlockedEnabled: customSettings.rewardUnlockedEnabled,
+            rewardUnlockedEmail: customSettings.rewardUnlockedEmail,
+            rewardUnlockedTitle: customSettings.rewardUnlockedTitle,
+            rewardUnlockedBody: customSettings.rewardUnlockedBody,
+            rewardRedeemedEnabled: customSettings.rewardRedeemedEnabled,
+            rewardRedeemedEmail: customSettings.rewardRedeemedEmail,
+            rewardRedeemedTitle: customSettings.rewardRedeemedTitle,
+            rewardRedeemedBody: customSettings.rewardRedeemedBody,
+            pointsExpiringEnabled: customSettings.pointsExpiringEnabled,
+            pointsExpiringEmail: customSettings.pointsExpiringEmail,
+            pointsExpiringDaysBefore: customSettings.pointsExpiringDaysBefore,
+            pointsExpiringTitle: customSettings.pointsExpiringTitle,
+            pointsExpiringBody: customSettings.pointsExpiringBody,
+          }
+        : { ...DEFAULT_NOTIFICATION_SETTINGS };
+
+      if (!settings.pointsExpiringEnabled) continue;
+
+      const daysBefore = Math.max(1, Math.min(60, settings.pointsExpiringDaysBefore || 7));
+      const limitDateIso = new Date(now.getTime() + daysBefore * 24 * 60 * 60 * 1000).toISOString();
+
+      const { rows } = await db.execute<{
+        profile_id: string;
+        auth_user_id: string | null;
+        name: string | null;
+        expiring_points: number;
+      }>(sql`
+        SELECT
+          cp.id AS profile_id,
+          cp.auth_user_id,
+          cp.name,
+          SUM(tr.remaining_points)::int AS expiring_points
+        FROM transactions tr
+        INNER JOIN customers c ON tr.customer_id = c.id
+        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
+        WHERE tr.tenant_id = ${tenant.id}
+          AND c.deleted_at IS NULL
+          AND cp.deleted_at IS NULL
+          AND tr.remaining_points > 0
+          AND tr.available_at <= ${nowIso}::timestamptz
+          AND tr.expires_at > ${nowIso}::timestamptz
+          AND tr.expires_at <= ${limitDateIso}::timestamptz
+        GROUP BY cp.id, cp.auth_user_id, cp.name
+        HAVING SUM(tr.remaining_points) > 0
+      `);
+
+      if (rows.length === 0) continue;
+
+      const rowProfileIds = rows.map((r) => r.profile_id);
+      const prefsRows = await db
+        .select()
+        .from(consumerNotificationPreferences)
+        .where(
+          sql`${consumerNotificationPreferences.consumerProfileId} IN (${sql.join(
+            rowProfileIds.map((pid) => sql`${pid}::uuid`),
+            sql`, `
+          )})`
+        );
+      const prefsMap = new Map(prefsRows.map((p) => [p.consumerProfileId, p]));
+
+      for (const row of rows) {
+        const pref = prefsMap.get(row.profile_id);
+
+        const allowInApp = pref ? pref.inAppEnabled : true;
+        const allowEmail = settings.pointsExpiringEmail && (pref ? pref.emailPointsExpiring : true);
+        if (!allowInApp && !allowEmail) continue;
+
+        const vars = {
+          nome: row.name,
+          pontos: row.expiring_points,
+          moeda: tenant.pointName || "pontos",
+          restaurante: tenant.name,
+          dias: daysBefore,
+        };
+
+        const result = await this.dispatchSingleNotification({
+          tenantId: tenant.id,
+          tenantName: tenant.name,
+          tenantSlug: tenant.slug,
+          tenantLogo: tenant.logoUrl,
+          consumerProfileId: row.profile_id,
+          authUserId: row.auth_user_id,
+          type: "POINTS_EXPIRING",
+          title: renderNotificationTemplate(settings.pointsExpiringTitle, vars),
+          body: renderNotificationTemplate(settings.pointsExpiringBody, vars),
+          badgeText: "Aviso de expiração",
+          accentColor: "accent",
+          shouldSendInApp: allowInApp,
+          shouldSendEmail: allowEmail,
+          dedupeKey: `expiring:${tenant.id}:${yearWeek}`,
+          metadataExtra: { points: row.expiring_points },
+        });
+
+        if (result.inserted) notificationsCreated += 1;
+        if (result.emailSent) emailsSent += 1;
+      }
+    }
+
+    return { notificationsCreated, emailsSent };
+  }
+}
+
+export const notificacoesService = new NotificacoesService();

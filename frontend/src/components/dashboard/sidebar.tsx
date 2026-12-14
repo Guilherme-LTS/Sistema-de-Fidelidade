@@ -1,6 +1,6 @@
 "use client"
 
-import { LayoutDashboard, Users, Gift, Settings, Trophy, LogOut, ShieldCheck, UsersRound, UserCircle, CreditCard } from "lucide-react"
+import { LayoutDashboard, Users, Gift, Settings, Trophy, LogOut, ShieldCheck, UsersRound, UserCircle, CreditCard, Bell } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useState } from "react"
 import Link from "next/link"
@@ -23,6 +23,7 @@ const sidebarGroups = [
       { icon: Users, label: "Clientes", href: routes.admin.clientes, roles: ["admin", "operador", "novato"] },
       { icon: Trophy, label: "Fidelidade", href: routes.admin.fidelidade, roles: ["admin", "operador", "novato"] },
       { icon: Gift, label: "Recompensas", href: routes.admin.recompensas, roles: ["admin", "operador", "novato"] },
+      { icon: Bell, label: "Notificações", href: routes.admin.notificacoes, roles: ["admin"] },
     ]
   },
   {

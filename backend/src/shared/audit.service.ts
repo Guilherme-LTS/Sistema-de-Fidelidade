@@ -20,6 +20,8 @@ export type AuditAction =
   | 'DELETE_USER'
   | 'INVITE_USER'
   | 'LINK_GLOBAL_CUSTOMER'
+  | 'UPDATE_NOTIFICATION_CONFIG'
+  | 'SEND_NOTIFICATION_CAMPAIGN'
 
 export type AuditStatus = 'SUCESSO' | 'FALHA'
 

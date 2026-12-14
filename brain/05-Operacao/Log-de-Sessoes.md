@@ -4,7 +4,7 @@ tags:
   - pontus
   - operacao
   - changelog
-updated: 2026-11-23
+updated: 2026-12-13
 summary: Registro cronológico enxuto do que foi feito em cada sessão de desenvolvimento com IA.
 ---
 
@@ -15,6 +15,19 @@ Relacionado: [[00-INDEX]]
 > **Instrução para IA:** Ao finalizar uma implementação relevante, adicione uma entrada curta no topo desta lista com data, resumo do que mudou e arquivos principais afetados.
 
 ---
+
+## 2026-12-13 — Validação E2E de Notificações (Resend Batch + CTE) & Plano de Captação/Outbox
+- **Otimizações e Validações em `feat/notificacoes-personalizadas`**:
+  - Aplicada migration `0007_add_notifications_system.sql` diretamente no Supabase com verificação de RLS ativo nas 4 tabelas.
+  - Refatorado `getSegmentStats` para uma única consulta SQL com **CTE** e envio em massa migrado para `resend.batch.send` (chunks de até 100 destinatários).
+  - Validado envio real de e-mail via Resend (`no-reply@usepontus.com.br`) com entrega confirmada pelo usuário e suítes completas passando (`backend`: 14/14 suítes / 43 testes; `frontend`: `pnpm check` com 26 rotas).
+- **Documentação adicionada**: Criada nota [[02-Infra-e-Integracoes/WhatsApp-SMS-e-Captacao-Leads]] consolidando arquitetura de captação sem atrito, Meta Cloud API oficial e fila Outbox multicanal.
+
+## 2026-11-25 — Sistema de Notificações Personalizadas (`feat/notificacoes-personalizadas`)
+- **Arquitetura implementada**:
+  - **Banco & RLS**: 4 novas tabelas em `schema.ts` + migration `backend/drizzle/0007_add_notifications_system.sql` (`tenant_notification_settings`, `consumer_notification_preferences`, `notification_campaigns`, `notifications` com `dedupe_key` idempotente e RLS habilitado).
+  - **Backend (`backend/src/modules/notificacoes/`)**: motor seguro de variáveis (`{{nome}}`, `{{pontos}}`, `{{saldo}}`, `{{moeda}}`, `{{restaurante}}`, `{{premio}}`, `{{dias}}`), template HTML oficial Pontus no Resend (`notification.ts`), rotas B2B (`/notificacoes/*`) com anti-spam (5 campanhas/24h) + envio de e-mail teste (`/notificacoes/teste-email`), rotas B2C (`/consumer/notificacoes/*`), gatilhos assíncronos em `transacoes` e `resgates`, e webhook de cron `/webhooks/cron/notify-expiring`.
+  - **Frontend (`frontend/src/features/notificacoes/`)**: página `/admin/notificacoes` (Automáticas & Templates + Campanhas Segmentadas com prévia ao vivo), sininho `<ConsumerNotificationBell />` no header do consumidor e card funcional `<ConsumerPreferencesCard />` em `/perfil` (LGPD).
 
 ## 2026-11-24 — Revisão de Segurança (`security/revisao-seguranca`)
 - **Auditoria completa** de SQL Injection, XSS/HTML Injection, Open Redirect, IDOR, Mass Assignment, CORS, Rate Limiting e Security Headers.

@@ -13,6 +13,7 @@ export const routes = {
     clientes: "/admin/clientes",
     fidelidade: "/admin/fidelidade",
     recompensas: "/admin/recompensas",
+    notificacoes: "/admin/notificacoes",
     configuracoes: "/admin/configuracoes",
     assinatura: "/admin/assinatura",
     auditoria: "/admin/auditoria",

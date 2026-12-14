@@ -4,7 +4,7 @@ tags:
   - pontus
   - moc
   - index
-updated: 2026-11-23
+updated: 2026-12-13
 summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de planejar ou implementar mudanças no repositório Sistema-de-Fidelidade (Pontus).
 ---
 
@@ -27,9 +27,10 @@ summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de pla
 - [[01-Arquitetura/Mapa-de-Modulos|Mapa-de-Modulos]]: Estrutura de pastas do backend (`src/modules/*`, `src/infra/*`, `src/shared/*`) e frontend (`src/app/*`, `src/features/*`).
 
 ### 02. Infraestrutura e Integrações (`02-Infra-e-Integracoes/`)
-- [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage|Supabase-DB-RLS-Storage]]: Conexão dupla (`6543` pooler vs `5432` direct), 14 tabelas do Drizzle, status atual do RLS (`withTenantTransaction`), Auth e buckets `tenant-logos` / `tenant-rewards`.
+- [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage|Supabase-DB-RLS-Storage]]: Conexão dupla (`6543` pooler vs `5432` direct), 18 tabelas do Drizzle, status atual do RLS (`withTenantTransaction`), Auth e buckets `tenant-logos` / `tenant-rewards`.
 - [[02-Infra-e-Integracoes/Stripe-Billing-e-Planos|Stripe-Billing-e-Planos]]: Trial de 14 dias, plano `Pro` (`pro_mensal`, `pro_anual`), limites (`PlanLimitService`), webhooks com `FOR UPDATE` + idempotência, Test Clocks em dev.
 - [[02-Infra-e-Integracoes/Resend-Emails|Resend-Emails]]: Configuração DNS (Amazon SES `sa-east-1`, DKIM, SPF, DMARC), `EmailService` (`no-reply@usepontus.com.br`) e convites de equipe.
+- [[02-Infra-e-Integracoes/WhatsApp-SMS-e-Captacao-Leads|WhatsApp-SMS-e-Captacao-Leads]]: Captação de leads sem atrito (OTP/QR/NFC + bônus configuráveis), regras oficiais Meta Cloud API vs SMS GSM-7 e fila Outbox escalável.
 - [[02-Infra-e-Integracoes/Tags-SEO-e-Analytics|Tags-SEO-e-Analytics]]: `@vercel/analytics`, OpenGraph, JSON-LD `SoftwareApplication`, Google Site Verification e ausência atual de GTM/GA4/Meta Pixel.
 
 ### 03. Regras de Negócio (`03-Regras-de-Negocio/`)

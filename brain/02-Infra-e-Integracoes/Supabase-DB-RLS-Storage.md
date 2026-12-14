@@ -6,8 +6,8 @@ tags:
   - supabase
   - database
   - rls
-updated: 2026-11-23
-summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 14 tabelas, status real do RLS e buckets de storage.
+updated: 2026-12-13
+summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 18 tabelas, status real do RLS e buckets de storage.
 ---
 
 # 🗄️ Supabase — Banco de Dados, RLS, Auth e Storage
@@ -26,7 +26,7 @@ O backend instancia dois pools do `node-postgres` (`pg`) com Drizzle ORM:
 
 ## 2. Schema Completo (`backend/src/infra/database/schema.ts`)
 
-Total de **14 tabelas**:
+Total de **18 tabelas** (incluindo as 4 tabelas do sistema de notificações da migration `0007_add_notifications_system.sql`):
 
 ### Núcleo B2B (Restaurantes & Equipe)
 | Tabela | PK | Campos-Chave e Regras |
@@ -53,6 +53,14 @@ Total de **14 tabelas**:
 | `audit_logs` | `id` (`serial`) | `tenant_id`, `operator_id`, `action` (`ADD_POINTS`, `REDEEM_REWARD`, `POINTS_EXPIRED`, `UPDATE_PASSWORD`, etc.), `entity_type`, `entity_id`, `metadata` (JSON text), `status` (`SUCESSO`/`FALHA`), `ip_address`. |
 | `stripe_webhook_events` | `id` (`varchar`) | ID do evento Stripe (`evt_...`) e `processed_at` — garante idempotência de webhooks. |
 | `stripe_invoices` | `id` (`varchar`) | Espelho local das faturas (`in_...`): `tenant_id`, `amount` (em centavos), `status`, `pdf_url`, `receipt_url`, `created_at`. |
+
+### Notificações Personalizadas (`0007_add_notifications_system.sql`)
+| Tabela | PK | Campos-Chave e Regras |
+| :--- | :--- | :--- |
+| `tenant_notification_settings` | `id` (`uuid`) | 1:1 com `tenants`: toggles in-app/e-mail e templates customizáveis para 4 gatilhos (`points_earned`, `reward_unlocked`, `reward_redeemed`, `points_expiring` + `points_expiring_days_before`). |
+| `consumer_notification_preferences` | `id` (`uuid`) | 1:1 com `consumer_profiles`: opt-in/opt-out LGPD (`in_app_enabled`, `email_points_earned`, `email_reward_unlocked`, `email_reward_redeemed`, `email_points_expiring`, `email_promotions`). |
+| `notification_campaigns` | `id` (`uuid`) | Campanhas manuais B2B segmentadas (`all`, `with_points`, `active_30d`, `inactive_30d`), contadores de envio (`recipients_count`, `in_app_sent_count`, `email_sent_count`). |
+| `notifications` | `id` (`uuid`) | Inbox in-app do consumidor com `is_read`, `read_at`, `metadata` (jsonb) e índice único parcial `(consumer_profile_id, dedupe_key)` para idempotência. |
 
 ---
 

@@ -316,3 +316,129 @@ export const stripeInvoicesRelations = relations(stripeInvoices, ({ one }) => ({
   }),
 }));
 
+// -----------------------------------------------------------------------------
+// Notifications System (B2B Settings, Campaigns & B2C Inbox / Preferences)
+// -----------------------------------------------------------------------------
+
+export const tenantNotificationSettings = pgTable("tenant_notification_settings", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().unique().references(() => tenants.id, { onDelete: "cascade" }),
+  pointsEarnedEnabled: boolean("points_earned_enabled").default(true).notNull(),
+  pointsEarnedEmail: boolean("points_earned_email").default(true).notNull(),
+  pointsEarnedTitle: varchar("points_earned_title", { length: 160 }).default("Você ganhou {{pontos}} {{moeda}}!").notNull(),
+  pointsEarnedBody: text("points_earned_body").default("Olá {{nome}}! Sua compra em {{restaurante}} rendeu {{pontos}} {{moeda}}. Saldo disponível: {{saldo}} {{moeda}}.").notNull(),
+  rewardUnlockedEnabled: boolean("reward_unlocked_enabled").default(true).notNull(),
+  rewardUnlockedEmail: boolean("reward_unlocked_email").default(true).notNull(),
+  rewardUnlockedTitle: varchar("reward_unlocked_title", { length: 160 }).default("Prêmio desbloqueado em {{restaurante}}!").notNull(),
+  rewardUnlockedBody: text("reward_unlocked_body").default("Parabéns {{nome}}! Você já tem {{moeda}} suficientes para resgatar: {{premio}}.").notNull(),
+  rewardRedeemedEnabled: boolean("reward_redeemed_enabled").default(true).notNull(),
+  rewardRedeemedEmail: boolean("reward_redeemed_email").default(true).notNull(),
+  rewardRedeemedTitle: varchar("reward_redeemed_title", { length: 160 }).default("Resgate confirmado: {{premio}}").notNull(),
+  rewardRedeemedBody: text("reward_redeemed_body").default("Olá {{nome}}, seu resgate de {{premio}} ({{pontos}} {{moeda}}) em {{restaurante}} foi confirmado!").notNull(),
+  pointsExpiringEnabled: boolean("points_expiring_enabled").default(true).notNull(),
+  pointsExpiringEmail: boolean("points_expiring_email").default(true).notNull(),
+  pointsExpiringDaysBefore: integer("points_expiring_days_before").default(7).notNull(),
+  pointsExpiringTitle: varchar("points_expiring_title", { length: 160 }).default("Seus {{moeda}} estão quase vencendo!").notNull(),
+  pointsExpiringBody: text("points_expiring_body").default("Atenção {{nome}}! Você tem {{pontos}} {{moeda}} em {{restaurante}} que expiram nos próximos {{dias}} dias.").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow(),
+});
+
+export const consumerNotificationPreferences = pgTable("consumer_notification_preferences", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  consumerProfileId: uuid("consumer_profile_id").notNull().unique().references(() => consumerProfiles.id, { onDelete: "cascade" }),
+  inAppEnabled: boolean("in_app_enabled").default(true).notNull(),
+  emailPointsEarned: boolean("email_points_earned").default(true).notNull(),
+  emailRewardUnlocked: boolean("email_reward_unlocked").default(true).notNull(),
+  emailRewardRedeemed: boolean("email_reward_redeemed").default(true).notNull(),
+  emailPointsExpiring: boolean("email_points_expiring").default(true).notNull(),
+  emailPromotions: boolean("email_promotions").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow(),
+});
+
+export const notificationCampaigns = pgTable("notification_campaigns", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  createdBy: uuid("created_by"),
+  title: varchar("title", { length: 160 }).notNull(),
+  message: text("message").notNull(),
+  segment: varchar("segment", { length: 40 }).notNull().$type<"all" | "with_points" | "active_30d" | "inactive_30d">(),
+  sendEmail: boolean("send_email").default(false).notNull(),
+  ctaLabel: varchar("cta_label", { length: 80 }),
+  recipientsCount: integer("recipients_count").default(0).notNull(),
+  inAppSentCount: integer("in_app_sent_count").default(0).notNull(),
+  emailSentCount: integer("email_sent_count").default(0).notNull(),
+  status: varchar("status", { length: 30 }).default("sent").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxTenantCreated: index("idx_notification_campaigns_tenant_created").on(t.tenantId, t.createdAt),
+}));
+
+export const notifications = pgTable("notifications", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  consumerProfileId: uuid("consumer_profile_id").notNull().references(() => consumerProfiles.id, { onDelete: "cascade" }),
+  campaignId: uuid("campaign_id").references(() => notificationCampaigns.id, { onDelete: "set null" }),
+  type: varchar("type", { length: 40 }).notNull().$type<"POINTS_EARNED" | "REWARD_UNLOCKED" | "REWARD_REDEEMED" | "POINTS_EXPIRING" | "CUSTOM_CAMPAIGN">(),
+  title: varchar("title", { length: 200 }).notNull(),
+  body: text("body").notNull(),
+  metadata: jsonb("metadata").$type<{
+    tenantSlug?: string | null;
+    tenantName?: string | null;
+    tenantLogo?: string | null;
+    points?: number;
+    rewardName?: string;
+    ctaLabel?: string | null;
+  }>(),
+  dedupeKey: varchar("dedupe_key", { length: 160 }),
+  isRead: boolean("is_read").default(false).notNull(),
+  readAt: timestamp("read_at", { withTimezone: true, mode: "string" }),
+  emailSent: boolean("email_sent").default(false).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxConsumerCreated: index("idx_notifications_consumer_created").on(t.consumerProfileId, t.createdAt),
+  idxConsumerUnread: index("idx_notifications_consumer_unread").on(t.consumerProfileId, t.isRead),
+  idxTenantCreated: index("idx_notifications_tenant_created").on(t.tenantId, t.createdAt),
+  unqConsumerDedupe: uniqueIndex("idx_notifications_consumer_dedupe_unique")
+    .on(t.consumerProfileId, t.dedupeKey)
+    .where(sql`dedupe_key IS NOT NULL`),
+}));
+
+export const tenantNotificationSettingsRelations = relations(tenantNotificationSettings, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [tenantNotificationSettings.tenantId],
+    references: [tenants.id],
+  }),
+}));
+
+export const consumerNotificationPreferencesRelations = relations(consumerNotificationPreferences, ({ one }) => ({
+  consumerProfile: one(consumerProfiles, {
+    fields: [consumerNotificationPreferences.consumerProfileId],
+    references: [consumerProfiles.id],
+  }),
+}));
+
+export const notificationCampaignsRelations = relations(notificationCampaigns, ({ one, many }) => ({
+  tenant: one(tenants, {
+    fields: [notificationCampaigns.tenantId],
+    references: [tenants.id],
+  }),
+  notifications: many(notifications),
+}));
+
+export const notificationsRelations = relations(notifications, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [notifications.tenantId],
+    references: [tenants.id],
+  }),
+  consumerProfile: one(consumerProfiles, {
+    fields: [notifications.consumerProfileId],
+    references: [consumerProfiles.id],
+  }),
+  campaign: one(notificationCampaigns, {
+    fields: [notifications.campaignId],
+    references: [notificationCampaigns.id],
+  }),
+}));
+

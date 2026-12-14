@@ -4,7 +4,7 @@ tags:
   - pontus
   - arquitetura
   - modulos
-updated: 2026-11-23
+updated: 2026-12-13
 summary: Localização exata de cada módulo e responsabilidade no backend Fastify e no frontend Next.js.
 ---
 
@@ -18,8 +18,8 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 - `auth/supabase-auth.gateway.ts`: Validação de JWT (`getUser`), login para verificação de senha (`verifyPassword`), criação/atualização/deleção de usuários via `SUPABASE_SECRET_KEY`.
 - `database/db.ts`: Instâncias Drizzle `db` (`DATABASE_URL`) e `appDb` (`APP_DATABASE_URL`).
 - `database/rls.ts`: Helper `withTenantTransaction` que injeta `request.jwt.claims` e `app.current_tenant`.
-- `database/schema.ts`: Definição de todas as 14 tabelas e relações do Drizzle ORM.
-- `email/email.service.ts` + `templates/invitation.ts`: Singleton do Resend para envio de convites.
+- `database/schema.ts`: Definição de todas as 18 tabelas e relações do Drizzle ORM.
+- `email/email.service.ts` + `templates/`: Singleton do Resend para envio de convites (`invitation.ts`) e notificações/batch (`notification.ts`).
 - `storage/storage.gateway.ts`: Upload de imagens (`upsert: true`) para buckets do Supabase Storage.
 
 ### Middlewares e Helpers Compartilhados (`backend/src/shared/`)
@@ -45,7 +45,8 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 | `auditoria` | `/auditoria` | Listagem paginada e filtrada de `audit_logs` do tenant. |
 | `consumer` | `/consumer` | Portal autenticado do consumidor final (`/dashboard` multi-restaurantes, `/profile`, `/tenant/:slug`). |
 | `public` | `/public` | Consulta pública de pontos/extrato por CPF e dados públicos de parceiros. |
-| `cron` | `/cron` | Webhook protegido por `CRON_SECRET` para expirar pontos vencidos em background (`SKIP LOCKED`). |
+| `notificacoes` | `/notificacoes`, `/consumer/notificacoes` | Central B2B de notificações automáticas e campanhas segmentadas (Resend Batch API), preferências B2C (LGPD), sininho e gatilhos em transações/resgates. |
+| `cron` | `/webhooks/cron` | Webhooks protegidos por `CRON_SECRET` para expirar pontos vencidos (`/expire`) e lembrar pontos a vencer (`/notify-expiring`) via `SKIP LOCKED`. |
 
 ---
 
@@ -54,8 +55,8 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 ### Grupos de Rotas (`frontend/src/app/`)
 - `(public)/`: Landing page (`www.usepontus.com.br`) e páginas públicas.
 - `(auth)/`: Telas de autenticação B2B (`/login`, `/cadastro`, `/alterar-senha`, `/confirmacao-pendente`, `/convites`).
-- `(admin)/admin/`: Painel B2B do restaurante (`dashboard`, `clientes`, `fidelidade`, `recompensas`, `configuracoes`, `assinatura`, `auditoria`, `equipe`, `perfil`).
+- `(admin)/admin/`: Painel B2B do restaurante (`dashboard`, `clientes`, `fidelidade`, `recompensas`, `notificacoes`, `configuracoes`, `assinatura`, `auditoria`, `equipe`, `perfil`).
 - `(consumer)/`: Portal B2C do consumidor final (`/acesso`, `/painel`, `/perfil`).
 
 ### Features (`frontend/src/features/`)
-Organizadas de forma espelhada aos módulos do backend (`assinatura`, `auditoria`, `auth`, `clientes`, `configuracoes`, `consumer`, `dashboard`, `fidelidade`, `perfil`, `public`, `recompensas`, `resgates`, `usuarios`), contendo componentes de UI, hooks de query/mutation e serviços de chamada à API (`*.api.ts`).
+Organizadas de forma espelhada aos módulos do backend (`assinatura`, `auditoria`, `auth`, `clientes`, `configuracoes`, `consumer`, `dashboard`, `fidelidade`, `notificacoes`, `perfil`, `public`, `recompensas`, `resgates`, `usuarios`), contendo componentes de UI, hooks de query/mutation e serviços de chamada à API (`*.api.ts`).

@@ -4,6 +4,7 @@ import { successResponse, errorResponse } from "../../shared/http/response.js";
 import { db } from "../../infra/database/db.js";
 import { transactions, expirations, expirationItems, auditLogs, customers, consumerProfiles } from "../../infra/database/schema.js";
 import { sql, lt, and, gt, eq } from "drizzle-orm";
+import { notificacoesService } from "../notificacoes/notificacoes.service.js";
 
 function verifyBearerSecret(authHeader: string | undefined, expectedSecret: string | undefined): boolean {
   if (!authHeader || !expectedSecret) return false;
@@ -110,5 +111,25 @@ export const cronController = {
       request.log.error(error);
       return reply.status(500).send(errorResponse("Erro interno ao processar expirações", "INTERNAL_ERROR"));
     }
-  }
+  },
+
+  async notifyExpiringPoints(request: FastifyRequest, reply: FastifyReply) {
+    const authHeader = request.headers.authorization;
+    const cronSecret = process.env.CRON_SECRET;
+
+    if (!verifyBearerSecret(authHeader, cronSecret)) {
+      return reply.status(401).send(errorResponse("Acesso negado ao webhook de Cron", "UNAUTHORIZED"));
+    }
+
+    try {
+      const stats = await notificacoesService.processExpiringPointsReminders();
+      request.log.info(
+        `[CRON] Expiring points reminders processed. Notifications: ${stats.notificationsCreated}, Emails: ${stats.emailsSent}`
+      );
+      return successResponse(stats, "Avisos de expiração processados com sucesso.");
+    } catch (error) {
+      request.log.error(error);
+      return reply.status(500).send(errorResponse("Erro interno ao processar avisos de expiração", "INTERNAL_ERROR"));
+    }
+  },
 };

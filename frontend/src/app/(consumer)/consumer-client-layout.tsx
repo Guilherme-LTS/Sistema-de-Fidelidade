@@ -5,6 +5,7 @@ import { ConsumerAuthProvider } from "@/features/consumer/contexts/consumer-auth
 import { ConsumerAuthGuard } from "@/features/consumer/components/consumer-auth-guard"
 import { ConsumerUserNav } from "@/features/consumer/components/consumer-user-nav"
 import { ConsumerSidebar } from "@/features/consumer/components/consumer-sidebar"
+import { ConsumerNotificationBell } from "@/features/notificacoes/components/consumer-notification-bell"
 import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
 import { Menu } from "lucide-react"
@@ -46,7 +47,8 @@ export function ConsumerClientLayout({ children }: { children: ReactNode }) {
                   <Image src="/logo-dark.png" alt="Pontus Logo" width={90} height={23} className="hidden dark:block" style={{ width: "auto", height: "auto" }} />
                 </div>
               </div>
-              <div>
+              <div className="flex items-center gap-2">
+                <ConsumerNotificationBell />
                 <ConsumerUserNav />
               </div>
             </div>
@@ -55,7 +57,8 @@ export function ConsumerClientLayout({ children }: { children: ReactNode }) {
           {/* Main Content Area */}
           <div className="md:pl-64 flex flex-col flex-1">
             {/* Desktop header to show User Nav on right */}
-            <header className="hidden md:flex h-14 items-center justify-end px-6 lg:px-8 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+            <header className="hidden md:flex h-14 items-center justify-end gap-3 px-6 lg:px-8 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+              <ConsumerNotificationBell />
               <ConsumerUserNav />
             </header>
 

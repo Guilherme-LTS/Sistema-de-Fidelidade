@@ -5,6 +5,7 @@ import { AppError } from "../../shared/errors/app-error.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
 import { clientesService } from "../clientes/clientes.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
+import { notificacoesService } from "../notificacoes/notificacoes.service.js";
 
 type LancarPontosInput = {
   tenantId: string;
@@ -105,6 +106,17 @@ export class TransacoesService {
       },
       ipAddress: input.ipAddress,
     });
+
+    // Disparo assíncrono (non-blocking) de notificação ao consumidor para não impactar a velocidade do caixa
+    void notificacoesService
+      .notifyPointsEarned({
+        tenantId: input.tenantId,
+        customerId: cliente.id,
+        pointsEarned: pontosGanhos,
+      })
+      .catch((err) => {
+        console.error("[TransacoesService] Falha ao disparar notificação de pontos ganhos:", err);
+      });
 
     return {
       pontosGanhos,

@@ -4,6 +4,7 @@ import { rewards, redemptions, transactions, customers, redemptionItems } from "
 import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
 import { clientesService } from "../clientes/clientes.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
+import { notificacoesService } from "../notificacoes/notificacoes.service.js";
 
 type ResgatarPremioInput = {
   tenantId: string;
@@ -145,6 +146,18 @@ export class ResgatesService {
       },
       ipAddress: input.ipAddress,
     });
+
+    // Disparo assíncrono (non-blocking) de notificação de resgate confirmado
+    void notificacoesService
+      .notifyRewardRedeemed({
+        tenantId: input.tenantId,
+        customerId: result.cliente.id,
+        rewardName: result.recompensa.name,
+        pointsSpent: result.recompensa.pointsCost,
+      })
+      .catch((err) => {
+        console.error("[ResgatesService] Falha ao disparar notificação de resgate:", err);
+      });
 
     return result;
   }

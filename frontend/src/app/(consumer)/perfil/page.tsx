@@ -17,9 +17,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getPasswordStrength } from "@/lib/masks"
-import { Switch } from "@/components/ui/switch"
-import { Badge } from "@/components/ui/badge"
-import { Bell, Eye, EyeOff } from "lucide-react"
+import { Eye, EyeOff } from "lucide-react"
+import { ConsumerPreferencesCard } from "@/features/notificacoes/components/consumer-preferences-card"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -357,43 +356,7 @@ export default function PerfilPage() {
         </CardContent>
       </Card>
 
-      <Card className="border-dashed bg-muted/20">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <div className="space-y-1">
-            <CardTitle className="flex items-center gap-2">
-              <Bell className="h-5 w-5 text-muted-foreground" />
-              Notificações e Preferências
-            </CardTitle>
-            <CardDescription>Configure como deseja receber novidades e alertas de seus pontos.</CardDescription>
-          </div>
-          <Badge variant="secondary" className="bg-primary/10 text-primary border-none">Em breve</Badge>
-        </CardHeader>
-        <CardContent className="space-y-4 pt-4 opacity-60 pointer-events-none">
-          <div className="flex items-center justify-between rounded-lg border p-3 bg-card shadow-sm">
-            <div className="space-y-0.5">
-              <Label className="text-sm font-medium">Alertas de Pontos Expirando</Label>
-              <p className="text-xs text-muted-foreground">Receba avisos por e-mail 30 dias antes dos seus pontos expirarem.</p>
-            </div>
-            <Switch checked disabled />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border p-3 bg-card shadow-sm">
-            <div className="space-y-0.5">
-              <Label className="text-sm font-medium">Promoções e Vantagens</Label>
-              <p className="text-xs text-muted-foreground">Receba ofertas especiais dos seus estabelecimentos parceiros.</p>
-            </div>
-            <Switch checked disabled />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border p-3 bg-card shadow-sm">
-            <div className="space-y-0.5">
-              <Label className="text-sm font-medium">Alertas via WhatsApp</Label>
-              <p className="text-xs text-muted-foreground">Receba comprovantes de pontuação e resgate diretamente no celular.</p>
-            </div>
-            <Switch disabled />
-          </div>
-        </CardContent>
-      </Card>
+      <ConsumerPreferencesCard />
 
       <AlertDialog open={showConfirmModal} onOpenChange={setShowConfirmModal}>
         <AlertDialogContent>
