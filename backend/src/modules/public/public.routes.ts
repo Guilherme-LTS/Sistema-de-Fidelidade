@@ -1,11 +1,12 @@
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { db } from "../../infra/database/db.js";
-import { consumerProfiles, tenants, customers, transactions, rewards } from "../../infra/database/schema.js";
-import { eq, sql, and, desc } from "drizzle-orm";
+import { consumerProfiles, tenants, customers, transactions, rewards, tenantBonusSettings, customerBonusClaims } from "../../infra/database/schema.js";
+import { eq, sql, and, desc, inArray } from "drizzle-orm";
 import { successResponse, errorResponse } from "../../shared/http/response.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
+import { maskEmail, maskPhone } from "../captacao/otp.utils.js";
 
 export async function publicRoutes(app: FastifyInstance) {
   app.get("/tenants/:slug", async (request, reply) => {
@@ -75,7 +76,15 @@ export async function publicRoutes(app: FastifyInstance) {
 
     try {
       const [profile] = await db
-        .select({ id: consumerProfiles.id, name: consumerProfiles.name })
+        .select({
+          id: consumerProfiles.id,
+          name: consumerProfiles.name,
+          contactEmail: consumerProfiles.contactEmail,
+          emailVerifiedAt: consumerProfiles.emailVerifiedAt,
+          phone: consumerProfiles.phone,
+          phoneVerifiedAt: consumerProfiles.phoneVerifiedAt,
+          whatsappOptIn: consumerProfiles.whatsappOptIn,
+        })
         .from(consumerProfiles)
         .where(eq(consumerProfiles.document, document))
         .limit(1);
@@ -150,9 +159,58 @@ export async function publicRoutes(app: FastifyInstance) {
 
       const firstName = profile.name ? profile.name.split(" ")[0] : "Cliente";
 
+      const tenantIds = (rows as Array<{ tenant_id: string }>).map((r) => r.tenant_id);
+      const [bonusSettingsRows, claimRows] = tenantIds.length > 0
+        ? await Promise.all([
+            db
+              .select()
+              .from(tenantBonusSettings)
+              .where(inArray(tenantBonusSettings.tenantId, tenantIds)),
+            db
+              .select({
+                tenantId: customerBonusClaims.tenantId,
+                bonusType: customerBonusClaims.bonusType,
+              })
+              .from(customerBonusClaims)
+              .where(
+                and(
+                  eq(customerBonusClaims.consumerProfileId, profile.id),
+                  inArray(customerBonusClaims.tenantId, tenantIds)
+                )
+              ),
+          ])
+        : [[], []];
+
+      const bonusByTenant = new Map(bonusSettingsRows.map((s) => [s.tenantId, s]));
+      const claimsSet = new Set(claimRows.map((c) => `${c.tenantId}:${c.bonusType}`));
+
+      const membershipsWithOffers = (rows as Array<Record<string, unknown>>).map((m) => {
+        const tId = String(m.tenant_id);
+        const s = bonusByTenant.get(tId);
+        return {
+          ...m,
+          bonusOffers: s
+            ? {
+                emailBonusPoints: s.emailCaptureEnabled ? s.emailCaptureBonusPoints : 0,
+                phoneBonusPoints: s.phoneCaptureEnabled ? s.phoneCaptureBonusPoints : 0,
+                reviewBonusPoints: s.reviewCaptureEnabled ? s.reviewCaptureBonusPoints : 0,
+                emailClaimed: claimsSet.has(`${tId}:email_verified`),
+                phoneClaimed: claimsSet.has(`${tId}:phone_verified`),
+              }
+            : null,
+        };
+      });
+
       return successResponse({
         firstName,
-        memberships: rows,
+        contactStatus: {
+          hasVerifiedEmail: Boolean(profile.contactEmail && profile.emailVerifiedAt),
+          hasPhone: Boolean(profile.phone),
+          whatsappOptIn: Boolean(profile.whatsappOptIn),
+          maskedEmail: profile.contactEmail ? maskEmail(profile.contactEmail) : null,
+          maskedPhone: profile.phone ? maskPhone(profile.phone) : null,
+        },
+        memberships: membershipsWithOffers,
       });
     } catch (error) {
       request.log.error(error);
@@ -198,7 +256,15 @@ export async function publicRoutes(app: FastifyInstance) {
       }
 
       const [profile] = await db
-        .select({ id: consumerProfiles.id, name: consumerProfiles.name })
+        .select({
+          id: consumerProfiles.id,
+          name: consumerProfiles.name,
+          contactEmail: consumerProfiles.contactEmail,
+          emailVerifiedAt: consumerProfiles.emailVerifiedAt,
+          phone: consumerProfiles.phone,
+          phoneVerifiedAt: consumerProfiles.phoneVerifiedAt,
+          whatsappOptIn: consumerProfiles.whatsappOptIn,
+        })
         .from(consumerProfiles)
         .where(eq(consumerProfiles.document, document))
         .limit(1);
@@ -257,6 +323,24 @@ export async function publicRoutes(app: FastifyInstance) {
 
       const firstName = profile.name ? profile.name.split(" ")[0] : "Cliente";
 
+      const [[bonusSettingsRow], claimsRows] = await Promise.all([
+        db
+          .select()
+          .from(tenantBonusSettings)
+          .where(eq(tenantBonusSettings.tenantId, tenant.id))
+          .limit(1),
+        db
+          .select({ bonusType: customerBonusClaims.bonusType })
+          .from(customerBonusClaims)
+          .where(
+            and(
+              eq(customerBonusClaims.tenantId, tenant.id),
+              eq(customerBonusClaims.consumerProfileId, profile.id)
+            )
+          ),
+      ]);
+      const claimedTypes = new Set(claimsRows.map((c) => c.bonusType));
+
       return successResponse({
         tenant: {
           name: tenant.name,
@@ -265,7 +349,29 @@ export async function publicRoutes(app: FastifyInstance) {
         },
         firstName,
         points: pontos_disponiveis,
-        rewards: activeRewards
+        rewards: activeRewards,
+        contactStatus: {
+          hasVerifiedEmail: Boolean(profile.contactEmail && profile.emailVerifiedAt),
+          hasPhone: Boolean(profile.phone),
+          whatsappOptIn: Boolean(profile.whatsappOptIn),
+          maskedEmail: profile.contactEmail ? maskEmail(profile.contactEmail) : null,
+          maskedPhone: profile.phone ? maskPhone(profile.phone) : null,
+        },
+        bonusOffers: bonusSettingsRow
+          ? {
+              emailBonusPoints: bonusSettingsRow.emailCaptureEnabled
+                ? bonusSettingsRow.emailCaptureBonusPoints
+                : 0,
+              phoneBonusPoints: bonusSettingsRow.phoneCaptureEnabled
+                ? bonusSettingsRow.phoneCaptureBonusPoints
+                : 0,
+              reviewBonusPoints: bonusSettingsRow.reviewCaptureEnabled
+                ? bonusSettingsRow.reviewCaptureBonusPoints
+                : 0,
+              emailClaimed: claimedTypes.has("email_verified"),
+              phoneClaimed: claimedTypes.has("phone_verified"),
+            }
+          : null,
       });
     } catch (error) {
       request.log.error(error);

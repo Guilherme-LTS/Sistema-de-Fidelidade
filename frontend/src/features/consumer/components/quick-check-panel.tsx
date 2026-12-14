@@ -16,6 +16,7 @@ import { formatCPF, isValidCPF } from "@/lib/masks"
 import { checkPointsGlobally, checkPointsForTenant, QuickCheckGlobalResult, QuickCheckTenantResult } from "../consumer.api"
 import Link from "next/link"
 import { getPointName } from "@/lib/utils"
+import { QuickContactCaptureCard } from "@/features/captacao/components/quick-contact-capture-card"
 
 const searchSchema = z.object({
   cpf: z.string()
@@ -34,6 +35,7 @@ interface QuickCheckPanelProps {
 
 export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanelProps) {
   const [loading, setLoading] = useState(false)
+  const [searchedCpf, setSearchedCpf] = useState("")
   const [globalResult, setGlobalResult] = useState<QuickCheckGlobalResult | null>(null)
   const [tenantResult, setTenantResult] = useState<QuickCheckTenantResult | null>(null)
   const [expandedTenants, setExpandedTenants] = useState<Record<string, boolean>>({})
@@ -47,6 +49,25 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
     defaultValues: { cpf: "" },
   })
 
+  const fetchLookup = async (cleanCpf: string) => {
+    if (tenantSlug && tenantSlug !== 'Geral') {
+      const result = await checkPointsForTenant(tenantSlug, cleanCpf)
+      setTenantResult(result)
+    } else {
+      const result = await checkPointsGlobally(cleanCpf)
+      setGlobalResult(result)
+    }
+  }
+
+  const refreshLookup = async () => {
+    if (!searchedCpf) return
+    try {
+      await fetchLookup(searchedCpf)
+    } catch {
+      // Silencioso no refresh automático pós-bônus
+    }
+  }
+
   const onSubmit = async (values: SearchFormValues) => {
     setLoading(true)
     setGlobalResult(null)
@@ -54,14 +75,8 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
     
     try {
       const cleanCpf = values.cpf.replace(/\D/g, '')
-      
-      if (tenantSlug && tenantSlug !== 'Geral') {
-        const result = await checkPointsForTenant(tenantSlug, cleanCpf)
-        setTenantResult(result)
-      } else {
-        const result = await checkPointsGlobally(cleanCpf)
-        setGlobalResult(result)
-      }
+      setSearchedCpf(cleanCpf)
+      await fetchLookup(cleanCpf)
     } catch (err: any) {
       const msg = err.response?.data?.error?.message || err.response?.data?.message || err.message || "Erro ao consultar CPF."
       toast.error(msg)
@@ -153,6 +168,17 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
               })}
             </div>
           </div>
+        )}
+
+        {tenantSlug && tenantSlug !== "Geral" && searchedCpf && (
+          <QuickContactCaptureCard
+            tenantSlug={tenantSlug}
+            cpf={searchedCpf}
+            pointName={tenantPointName}
+            contactStatus={tenantResult.contactStatus}
+            bonusOffers={tenantResult.bonusOffers}
+            onBonusAwarded={refreshLookup}
+          />
         )}
 
         <div className="pt-4 border-t border-border flex flex-col gap-2">
@@ -307,6 +333,26 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
             })}
           </div>
         )}
+
+        {searchedCpf && globalResult.memberships.length > 0 && (() => {
+          const targetMembership =
+            globalResult.memberships.find(
+              (m) =>
+                (m.bonusOffers?.emailBonusPoints ?? 0) > 0 ||
+                (m.bonusOffers?.phoneBonusPoints ?? 0) > 0
+            ) || globalResult.memberships[0]
+          if (!targetMembership?.tenant_slug) return null
+          return (
+            <QuickContactCaptureCard
+              tenantSlug={targetMembership.tenant_slug}
+              cpf={searchedCpf}
+              pointName={getPointName(targetMembership.tenant_point_name)}
+              contactStatus={globalResult.contactStatus}
+              bonusOffers={targetMembership.bonusOffers}
+              onBonusAwarded={refreshLookup}
+            />
+          )
+        })()}
 
         <div className="pt-4 border-t border-border flex flex-col gap-2">
           {onSwitchToLogin && (

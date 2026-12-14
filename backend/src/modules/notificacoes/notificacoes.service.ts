@@ -175,6 +175,7 @@ export class NotificacoesService {
     let rows: Array<{
       consumer_profile_id: string;
       auth_user_id: string | null;
+      contact_email: string | null;
       name: string | null;
       pontos_disponiveis: number;
     }> = [];
@@ -183,12 +184,14 @@ export class NotificacoesService {
       const res = await db.execute<{
         consumer_profile_id: string;
         auth_user_id: string | null;
+        contact_email: string | null;
         name: string | null;
         pontos_disponiveis: number;
       }>(sql`
         SELECT
           cp.id AS consumer_profile_id,
           cp.auth_user_id,
+          cp.contact_email,
           cp.name,
           COALESCE(SUM(CASE
             WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
@@ -200,19 +203,21 @@ export class NotificacoesService {
         WHERE c.tenant_id = ${tenantId}
           AND c.deleted_at IS NULL
           AND cp.deleted_at IS NULL
-        GROUP BY cp.id, cp.auth_user_id, cp.name
+        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
       `);
       rows = res.rows;
     } else if (segment === "with_points") {
       const res = await db.execute<{
         consumer_profile_id: string;
         auth_user_id: string | null;
+        contact_email: string | null;
         name: string | null;
         pontos_disponiveis: number;
       }>(sql`
         SELECT
           cp.id AS consumer_profile_id,
           cp.auth_user_id,
+          cp.contact_email,
           cp.name,
           COALESCE(SUM(CASE
             WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
@@ -224,7 +229,7 @@ export class NotificacoesService {
         WHERE c.tenant_id = ${tenantId}
           AND c.deleted_at IS NULL
           AND cp.deleted_at IS NULL
-        GROUP BY cp.id, cp.auth_user_id, cp.name
+        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
         HAVING COALESCE(SUM(CASE
           WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
           THEN tr.remaining_points ELSE 0
@@ -235,12 +240,14 @@ export class NotificacoesService {
       const res = await db.execute<{
         consumer_profile_id: string;
         auth_user_id: string | null;
+        contact_email: string | null;
         name: string | null;
         pontos_disponiveis: number;
       }>(sql`
         SELECT
           cp.id AS consumer_profile_id,
           cp.auth_user_id,
+          cp.contact_email,
           cp.name,
           COALESCE(SUM(CASE
             WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
@@ -258,7 +265,7 @@ export class NotificacoesService {
               AND t2.tenant_id = ${tenantId}
               AND t2.created_at >= ${thirtyDaysAgoIso}::timestamptz
           )
-        GROUP BY cp.id, cp.auth_user_id, cp.name
+        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
       `);
       rows = res.rows;
     } else {
@@ -266,12 +273,14 @@ export class NotificacoesService {
       const res = await db.execute<{
         consumer_profile_id: string;
         auth_user_id: string | null;
+        contact_email: string | null;
         name: string | null;
         pontos_disponiveis: number;
       }>(sql`
         SELECT
           cp.id AS consumer_profile_id,
           cp.auth_user_id,
+          cp.contact_email,
           cp.name,
           COALESCE(SUM(CASE
             WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
@@ -289,7 +298,7 @@ export class NotificacoesService {
               AND t2.tenant_id = ${tenantId}
               AND t2.created_at >= ${thirtyDaysAgoIso}::timestamptz
           )
-        GROUP BY cp.id, cp.auth_user_id, cp.name
+        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
       `);
       rows = res.rows;
     }
@@ -329,10 +338,14 @@ export class NotificacoesService {
       with_points_count: number;
       active_30d_count: number;
       inactive_30d_count: number;
+      with_email_count: number;
+      with_whatsapp_count: number;
     }>(sql`
       WITH customer_summary AS (
         SELECT
           c.id,
+          (cp.contact_email IS NOT NULL OR cp.auth_user_id IS NOT NULL) AS has_email,
+          (cp.phone IS NOT NULL AND cp.whatsapp_opt_in = true) AS has_whatsapp,
           COALESCE(SUM(CASE
             WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
             THEN tr.remaining_points ELSE 0
@@ -344,22 +357,30 @@ export class NotificacoesService {
         WHERE c.tenant_id = ${tenantId}
           AND c.deleted_at IS NULL
           AND cp.deleted_at IS NULL
-        GROUP BY c.id
+        GROUP BY c.id, cp.contact_email, cp.auth_user_id, cp.phone, cp.whatsapp_opt_in
       )
       SELECT
         COUNT(*)::int AS all_count,
         COUNT(*) FILTER (WHERE pontos_disponiveis > 0)::int AS with_points_count,
         COUNT(*) FILTER (WHERE COALESCE(is_active_30d, false) = true)::int AS active_30d_count,
-        COUNT(*) FILTER (WHERE COALESCE(is_active_30d, false) = false)::int AS inactive_30d_count
+        COUNT(*) FILTER (WHERE COALESCE(is_active_30d, false) = false)::int AS inactive_30d_count,
+        COUNT(*) FILTER (WHERE has_email)::int AS with_email_count,
+        COUNT(*) FILTER (WHERE has_whatsapp)::int AS with_whatsapp_count
       FROM customer_summary
     `);
 
     const stats = rows[0];
+    const totalCustomers = stats?.all_count ?? 0;
     return {
-      all: stats?.all_count ?? 0,
+      all: totalCustomers,
       with_points: stats?.with_points_count ?? 0,
       active_30d: stats?.active_30d_count ?? 0,
       inactive_30d: stats?.inactive_30d_count ?? 0,
+      reach: {
+        totalCustomers,
+        withEmail: stats?.with_email_count ?? 0,
+        withPhoneWhatsapp: stats?.with_whatsapp_count ?? 0,
+      },
     };
   }
 
@@ -446,7 +467,8 @@ export class NotificacoesService {
     const notificationsToInsert: Array<typeof notifications.$inferInsert> = [];
     const emailJobs: Array<{
       consumerProfileId: string;
-      authUserId: string;
+      authUserId: string | null;
+      contactEmail: string | null;
       title: string;
       body: string;
     }> = [];
@@ -486,10 +508,11 @@ export class NotificacoesService {
         });
       }
 
-      if (input.sendEmail && allowEmail && r.auth_user_id) {
+      if (input.sendEmail && allowEmail && (r.contact_email || r.auth_user_id)) {
         emailJobs.push({
           consumerProfileId: r.consumer_profile_id,
           authUserId: r.auth_user_id,
+          contactEmail: r.contact_email,
           title: renderedTitle,
           body: renderedBody,
         });
@@ -505,7 +528,10 @@ export class NotificacoesService {
     let emailSentCount = 0;
     if (emailJobs.length > 0) {
       const cappedJobs = emailJobs.slice(0, MAX_EMAILS_PER_CAMPAIGN);
-      const emailMap = await this.fetchEmailsByAuthUserIds(cappedJobs.map((j) => j.authUserId));
+      const authIdsToLookup = cappedJobs
+        .filter((j) => !j.contactEmail && j.authUserId)
+        .map((j) => j.authUserId as string);
+      const emailMap = await this.fetchEmailsByAuthUserIds(authIdsToLookup);
       const emailService = EmailService.getInstance();
 
       const batchItems: Array<{
@@ -525,7 +551,7 @@ export class NotificacoesService {
       }> = [];
 
       for (const job of cappedJobs) {
-        const to = emailMap.get(job.authUserId);
+        const to = job.contactEmail || (job.authUserId ? emailMap.get(job.authUserId) : undefined);
         if (!to) continue;
         batchItems.push({
           consumerProfileId: job.consumerProfileId,
@@ -800,6 +826,7 @@ export class NotificacoesService {
     tenantLogo: string | null;
     consumerProfileId: string;
     authUserId: string | null;
+    contactEmail?: string | null;
     type: "POINTS_EARNED" | "REWARD_UNLOCKED" | "REWARD_REDEEMED" | "POINTS_EXPIRING";
     title: string;
     body: string;
@@ -843,9 +870,12 @@ export class NotificacoesService {
     }
 
     let emailSent = false;
-    if (params.shouldSendEmail && params.authUserId) {
-      const emailMap = await this.fetchEmailsByAuthUserIds([params.authUserId]);
-      const to = emailMap.get(params.authUserId);
+    if (params.shouldSendEmail && (params.contactEmail || params.authUserId)) {
+      let to: string | undefined = params.contactEmail || undefined;
+      if (!to && params.authUserId) {
+        const emailMap = await this.fetchEmailsByAuthUserIds([params.authUserId]);
+        to = emailMap.get(params.authUserId);
+      }
       if (to) {
         const baseUrl = getConsumerPortalBaseUrl();
         const ctaUrl = params.tenantSlug
@@ -891,6 +921,7 @@ export class NotificacoesService {
           customerId: customers.id,
           profileId: consumerProfiles.id,
           authUserId: consumerProfiles.authUserId,
+          contactEmail: consumerProfiles.contactEmail,
           name: consumerProfiles.name,
         })
         .from(customers)
@@ -942,6 +973,7 @@ export class NotificacoesService {
         tenantLogo: tenant.logoUrl,
         consumerProfileId: customer.profileId,
         authUserId: customer.authUserId,
+        contactEmail: customer.contactEmail,
         type: "POINTS_EARNED",
         title,
         body,
@@ -991,6 +1023,7 @@ export class NotificacoesService {
           tenantLogo: tenant.logoUrl,
           consumerProfileId: customer.profileId,
           authUserId: customer.authUserId,
+          contactEmail: customer.contactEmail,
           type: "REWARD_UNLOCKED",
           title,
           body,
@@ -1021,6 +1054,7 @@ export class NotificacoesService {
         .select({
           profileId: consumerProfiles.id,
           authUserId: consumerProfiles.authUserId,
+          contactEmail: consumerProfiles.contactEmail,
           name: consumerProfiles.name,
         })
         .from(customers)
@@ -1054,6 +1088,7 @@ export class NotificacoesService {
       tenantLogo: tenant.logoUrl,
       consumerProfileId: customer.profileId,
       authUserId: customer.authUserId,
+      contactEmail: customer.contactEmail,
       type: "REWARD_REDEEMED",
       title: renderNotificationTemplate(settings.rewardRedeemedTitle, vars),
       body: renderNotificationTemplate(settings.rewardRedeemedBody, vars),
@@ -1123,12 +1158,14 @@ export class NotificacoesService {
       const { rows } = await db.execute<{
         profile_id: string;
         auth_user_id: string | null;
+        contact_email: string | null;
         name: string | null;
         expiring_points: number;
       }>(sql`
         SELECT
           cp.id AS profile_id,
           cp.auth_user_id,
+          cp.contact_email,
           cp.name,
           SUM(tr.remaining_points)::int AS expiring_points
         FROM transactions tr
@@ -1141,7 +1178,7 @@ export class NotificacoesService {
           AND tr.available_at <= ${nowIso}::timestamptz
           AND tr.expires_at > ${nowIso}::timestamptz
           AND tr.expires_at <= ${limitDateIso}::timestamptz
-        GROUP BY cp.id, cp.auth_user_id, cp.name
+        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
         HAVING SUM(tr.remaining_points) > 0
       `);
 
@@ -1181,6 +1218,7 @@ export class NotificacoesService {
           tenantLogo: tenant.logoUrl,
           consumerProfileId: row.profile_id,
           authUserId: row.auth_user_id,
+          contactEmail: row.contact_email,
           type: "POINTS_EXPIRING",
           title: renderNotificationTemplate(settings.pointsExpiringTitle, vars),
           body: renderNotificationTemplate(settings.pointsExpiringBody, vars),

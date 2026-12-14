@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import {
   Bell,
   Mail,
@@ -14,6 +15,7 @@ import {
   CheckCircle2,
   FlaskConical,
   Megaphone,
+  MessageCircle,
 } from "lucide-react"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
@@ -386,6 +388,26 @@ export function NotificacoesAdminView() {
               <CardContent className="space-y-5">
                 <div className="space-y-2">
                   <Label>Público-alvo (Segmento)</Label>
+                  {segmentsQuery.data?.reach && (
+                    <div className="rounded-xl border bg-muted/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                          <Mail className="w-3.5 h-3.5 text-primary" />
+                          <strong>{segmentsQuery.data.reach.withEmail}</strong>/{segmentsQuery.data.reach.totalCustomers} com e-mail
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                          <MessageCircle className="w-3.5 h-3.5 text-primary" />
+                          <strong>{segmentsQuery.data.reach.withPhoneWhatsapp}</strong>/{segmentsQuery.data.reach.totalCustomers} com WhatsApp (opt-in)
+                        </span>
+                      </div>
+                      <Link
+                        href="/admin/configuracoes?tab=captacao"
+                        className="text-primary hover:underline font-semibold"
+                      >
+                        Captar mais contatos →
+                      </Link>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {SEGMENT_OPTIONS.map((opt) => {
                       const total = segmentsQuery.data ? segmentsQuery.data[opt.value] : 0

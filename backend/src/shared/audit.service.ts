@@ -22,6 +22,7 @@ export type AuditAction =
   | 'LINK_GLOBAL_CUSTOMER'
   | 'UPDATE_NOTIFICATION_CONFIG'
   | 'SEND_NOTIFICATION_CAMPAIGN'
+  | 'UPDATE_BONUS_CONFIG'
 
 export type AuditStatus = 'SUCESSO' | 'FALHA'
 

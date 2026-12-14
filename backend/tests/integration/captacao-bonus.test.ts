@@ -1,0 +1,307 @@
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { db } from "../../src/infra/database/db.js";
+import {
+  consumerProfiles,
+  contactVerifications,
+  customerBonusClaims,
+  customers,
+  notifications,
+  tenantBonusSettings,
+  tenantReviews,
+  tenants,
+  transactions,
+} from "../../src/infra/database/schema.js";
+import { EmailService } from "../../src/infra/email/email.service.js";
+import { captacaoService } from "../../src/modules/captacao/captacao.service.js";
+import { notificacoesService } from "../../src/modules/notificacoes/notificacoes.service.js";
+
+const TENANT_ID = "eeeeeeee-eeee-4000-8000-000000000001";
+const TENANT_SLUG = "bistro-captacao-test-ci";
+
+function buildValidCpf(prefix9: string): string {
+  const digits = prefix9.split("").map((d) => Number(d));
+  let sum1 = 0;
+  for (let i = 0; i < 9; i++) sum1 += digits[i] * (10 - i);
+  const r1 = sum1 % 11;
+  const d9 = r1 < 2 ? 0 : 11 - r1;
+  digits.push(d9);
+
+  let sum2 = 0;
+  for (let i = 0; i < 10; i++) sum2 += digits[i] * (11 - i);
+  const r2 = sum2 % 11;
+  const d10 = r2 < 2 ? 0 : 11 - r2;
+  digits.push(d10);
+  return digits.join("");
+}
+
+const CPF_LEAD_1 = buildValidCpf("741852963");
+const CPF_LEAD_2 = buildValidCpf("852963741");
+
+describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => {
+  const cleanupTestData = async () => {
+    const profiles = await db
+      .select({ id: consumerProfiles.id })
+      .from(consumerProfiles)
+      .where(
+        eq(consumerProfiles.document, CPF_LEAD_1)
+      );
+    const profiles2 = await db
+      .select({ id: consumerProfiles.id })
+      .from(consumerProfiles)
+      .where(eq(consumerProfiles.document, CPF_LEAD_2));
+
+    const profileIds = [...profiles, ...profiles2].map((p) => p.id);
+
+    await db.delete(notifications).where(eq(notifications.tenantId, TENANT_ID));
+    await db.delete(tenantReviews).where(eq(tenantReviews.tenantId, TENANT_ID));
+    await db.delete(customerBonusClaims).where(eq(customerBonusClaims.tenantId, TENANT_ID));
+    await db.delete(contactVerifications).where(eq(contactVerifications.tenantId, TENANT_ID));
+    await db.delete(transactions).where(eq(transactions.tenantId, TENANT_ID));
+    await db.delete(customers).where(eq(customers.tenantId, TENANT_ID));
+    for (const pid of profileIds) {
+      await db.delete(customers).where(eq(customers.consumerProfileId, pid));
+    }
+    await db.delete(tenantBonusSettings).where(eq(tenantBonusSettings.tenantId, TENANT_ID));
+    await db.delete(tenants).where(eq(tenants.id, TENANT_ID));
+    for (const pid of profileIds) {
+      await db.delete(consumerProfiles).where(eq(consumerProfiles.id, pid));
+    }
+  };
+
+  beforeAll(async () => {
+    await cleanupTestData();
+
+    await db.insert(tenants).values({
+      id: TENANT_ID,
+      name: "Bistrô Captação Teste",
+      slug: TENANT_SLUG,
+      pointName: "Moedas",
+      loyaltyExpirationDays: 90,
+      isActive: true,
+    });
+  });
+
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    await cleanupTestData();
+  });
+
+  it("returns default bonus settings and saves restaurant-configurable rules", async () => {
+    const initial = await captacaoService.getBonusSettings(TENANT_ID);
+    expect(initial.emailCaptureEnabled).toBe(false);
+    expect(initial.tenantSlug).toBe(TENANT_SLUG);
+
+    await captacaoService.updateBonusSettings(TENANT_ID, {
+      emailCaptureEnabled: true,
+      emailCaptureBonusPoints: 15,
+      phoneCaptureEnabled: true,
+      phoneCaptureBonusPoints: 20,
+      reviewCaptureEnabled: true,
+      reviewCaptureBonusPoints: 10,
+      reviewCooldownDays: 30,
+      requirePurchaseBeforeBonus: false,
+    });
+
+    const updated = await captacaoService.getBonusSettings(TENANT_ID);
+    expect(updated.emailCaptureEnabled).toBe(true);
+    expect(updated.emailCaptureBonusPoints).toBe(15);
+    expect(updated.phoneCaptureBonusPoints).toBe(20);
+    expect(updated.reviewCaptureBonusPoints).toBe(10);
+  });
+
+  it("verifies email via 6-digit OTP without password, awards bonus once, and increments wrong attempts", async () => {
+    let capturedCode = "";
+    const otpSpy = vi
+      .spyOn(EmailService.getInstance(), "sendOtpEmail")
+      .mockImplementation(async (_to, _tenant, code) => {
+        capturedCode = code;
+        return true;
+      });
+
+    const reqRes = await captacaoService.requestEmailOtp({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_1,
+      email: "lead1@example.com",
+      name: "Lead Um",
+      lgpdConsent: true,
+    });
+
+    expect(reqRes.sent).toBe(true);
+    expect(reqRes.maskedEmail).toBe("le***@example.com");
+    expect(otpSpy).toHaveBeenCalledTimes(1);
+    expect(capturedCode).toMatch(/^\d{6}$/);
+
+    // Wrong code increments attempts
+    await expect(
+      captacaoService.verifyEmailOtp({
+        tenantSlug: TENANT_SLUG,
+        cpf: CPF_LEAD_1,
+        email: "lead1@example.com",
+        code: "000000" === capturedCode ? "111111" : "000000",
+      })
+    ).rejects.toThrow(/Código incorreto/i);
+
+    // Correct code verifies email and grants configured 15 bonus points
+    const verifyRes = await captacaoService.verifyEmailOtp({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_1,
+      email: "lead1@example.com",
+      code: capturedCode,
+    });
+
+    expect(verifyRes.verified).toBe(true);
+    expect(verifyRes.bonusPointsAwarded).toBe(15);
+    expect(verifyRes.alreadyClaimed).toBe(false);
+
+    // Re-verifying a second email later must NOT grant duplicate email bonus
+    // Remove cooldown timestamp on previous verification row so a new OTP can be requested in test
+    const [profile] = await db
+      .select()
+      .from(consumerProfiles)
+      .where(eq(consumerProfiles.document, CPF_LEAD_1))
+      .limit(1);
+
+    await db
+      .update(contactVerifications)
+      .set({ createdAt: new Date(Date.now() - 120 * 1000).toISOString() })
+      .where(eq(contactVerifications.consumerProfileId, profile.id));
+
+    await captacaoService.requestEmailOtp({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_1,
+      email: "lead1-alt@example.com",
+      lgpdConsent: true,
+    });
+
+    const secondVerify = await captacaoService.verifyEmailOtp({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_1,
+      email: "lead1-alt@example.com",
+      code: capturedCode,
+    });
+
+    expect(secondVerify.verified).toBe(true);
+    expect(secondVerify.bonusPointsAwarded).toBe(0);
+    expect(secondVerify.alreadyClaimed).toBe(true);
+  }, 15000);
+
+  it("captures WhatsApp with LGPD opt-in, awards bonus once, and blocks unauthenticated overwrite", async () => {
+    const res = await captacaoService.capturePhone({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_1,
+      phone: "(11) 98888-7777",
+      whatsappOptIn: true,
+      lgpdConsent: true,
+    });
+
+    expect(res.saved).toBe(true);
+    expect(res.bonusPointsAwarded).toBe(20);
+    expect(res.maskedPhone).toBe("(11) *****-7777");
+
+    // Re-submitting same phone returns 0 bonus (alreadyClaimed)
+    const repeatRes = await captacaoService.capturePhone({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_1,
+      phone: "(11) 98888-7777",
+      whatsappOptIn: true,
+      lgpdConsent: true,
+    });
+    expect(repeatRes.bonusPointsAwarded).toBe(0);
+    expect(repeatRes.alreadyClaimed).toBe(true);
+
+    // Trying to hijack an already-verified CPF with a different phone fails with 409
+    await expect(
+      captacaoService.capturePhone({
+        tenantSlug: TENANT_SLUG,
+        cpf: CPF_LEAD_1,
+        phone: "(21) 97777-6666",
+        whatsappOptIn: true,
+      })
+    ).rejects.toMatchObject({ statusCode: 409 });
+  }, 15000);
+
+  it("enforces requirePurchaseBeforeBonus anti-fraud guard and review cooldown", async () => {
+    await captacaoService.updateBonusSettings(TENANT_ID, {
+      emailCaptureEnabled: true,
+      emailCaptureBonusPoints: 15,
+      phoneCaptureEnabled: true,
+      phoneCaptureBonusPoints: 20,
+      reviewCaptureEnabled: true,
+      reviewCaptureBonusPoints: 10,
+      reviewCooldownDays: 30,
+      requirePurchaseBeforeBonus: true,
+    });
+
+    // Lead 2 has 0 purchases -> review saved but 0 bonus awarded
+    const noPurchaseReview = await captacaoService.submitReview({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_2,
+      rating: 5,
+      comment: "Comida excelente!",
+      phone: "(31) 99123-4567",
+      whatsappOptIn: true,
+      name: "Lead Dois",
+      lgpdConsent: true,
+    });
+
+    expect(noPurchaseReview.rating).toBe(5);
+    expect(noPurchaseReview.bonusPointsAwarded).toBe(0);
+    expect(noPurchaseReview.requiresPurchaseForBonus).toBe(true);
+
+    // Record a real purchase for Lead 2
+    const [profile2] = await db
+      .select()
+      .from(consumerProfiles)
+      .where(eq(consumerProfiles.document, CPF_LEAD_2))
+      .limit(1);
+    const [customer2] = await db
+      .select()
+      .from(customers)
+      .where(
+        and(eq(customers.tenantId, TENANT_ID), eq(customers.consumerProfileId, profile2.id))
+      )
+      .limit(1);
+
+    const now = new Date();
+    await db.insert(transactions).values({
+      tenantId: TENANT_ID,
+      customerId: customer2.id,
+      amountSpent: "50.00",
+      pointsEarned: 50,
+      remainingPoints: 50,
+      source: "purchase",
+      availableAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + 90 * 86400 * 1000).toISOString(),
+    });
+
+    // Now review awards configured 10 bonus points
+    const validReview = await captacaoService.submitReview({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_2,
+      rating: 4,
+      comment: "Voltei e comprei!",
+    });
+    expect(validReview.bonusPointsAwarded).toBe(10);
+    expect(validReview.cooldownActive).toBe(false);
+
+    // Immediate next review hits 30-day cooldown -> saved with 0 bonus
+    const cooldownReview = await captacaoService.submitReview({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_2,
+      rating: 5,
+    });
+    expect(cooldownReview.bonusPointsAwarded).toBe(0);
+    expect(cooldownReview.cooldownActive).toBe(true);
+
+    // Verify listReviews and channel reach stats include OTP-verified email + WhatsApp opt-in
+    const list = await captacaoService.listReviews(TENANT_ID, 1, 10);
+    expect(list.summary.totalReviews).toBe(3);
+
+    const stats = await notificacoesService.getSegmentStats(TENANT_ID);
+    expect(stats.all).toBe(2);
+    expect(stats.reach.totalCustomers).toBe(2);
+    expect(stats.reach.withEmail).toBe(1);
+    expect(stats.reach.withPhoneWhatsapp).toBe(2);
+  }, 15000);
+});

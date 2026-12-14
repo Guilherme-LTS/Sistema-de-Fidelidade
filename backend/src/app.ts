@@ -79,6 +79,10 @@ import {
   notificacoesAdminRoutes,
   notificacoesConsumerRoutes,
 } from "./modules/notificacoes/notificacoes.routes.js";
+import {
+  captacaoAdminRoutes,
+  captacaoPublicRoutes,
+} from "./modules/captacao/captacao.routes.js";
 
 // Rota de Health Check (/health)
 app.get("/health", async (_request, _reply) => {
@@ -105,4 +109,6 @@ app.register(cronRoutes, { prefix: "/webhooks/cron" });
 app.register(dashboardRoutes, { prefix: "/dashboard" });
 app.register(billingRoutes, { prefix: "/billing" });
 app.register(notificacoesAdminRoutes, { prefix: "/notificacoes" });
+app.register(captacaoAdminRoutes, { prefix: "/captacao" });
+app.register(captacaoPublicRoutes, { prefix: "/public/captacao" });
 app.register(notificacoesConsumerRoutes, { prefix: "/consumer/notificacoes" });

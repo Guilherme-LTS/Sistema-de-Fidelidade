@@ -1,5 +1,21 @@
 import { api } from "@/lib/api/client"
 
+export interface QuickCheckContactStatus {
+  hasVerifiedEmail: boolean
+  hasPhone: boolean
+  whatsappOptIn: boolean
+  maskedEmail: string | null
+  maskedPhone: string | null
+}
+
+export interface QuickCheckBonusOffers {
+  emailBonusPoints: number
+  phoneBonusPoints: number
+  reviewBonusPoints: number
+  emailClaimed: boolean
+  phoneClaimed: boolean
+}
+
 export interface ConsumerMembership {
   tenant_id: string
   tenant_name: string
@@ -11,6 +27,7 @@ export interface ConsumerMembership {
   pontos_pendentes: number
   pontos_expirando: number
   has_redeemable_reward?: boolean
+  bonusOffers?: QuickCheckBonusOffers | null
   rewards?: {
     id: number
     name: string
@@ -103,6 +120,7 @@ export async function carregarExtratoConsumer(slug: string): Promise<{ history: 
 
 export interface QuickCheckGlobalResult {
   firstName: string
+  contactStatus?: QuickCheckContactStatus
   memberships: ConsumerMembership[]
 }
 
@@ -119,6 +137,8 @@ export interface QuickCheckTenantResult {
   }
   firstName: string
   points: number
+  contactStatus?: QuickCheckContactStatus
+  bonusOffers?: QuickCheckBonusOffers | null
   rewards: {
     id: number
     name: string

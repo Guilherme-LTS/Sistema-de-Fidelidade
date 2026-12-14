@@ -27,6 +27,11 @@ export type NotificationSegmentStats = {
   with_points: number
   active_30d: number
   inactive_30d: number
+  reach?: {
+    totalCustomers: number
+    withEmail: number
+    withPhoneWhatsapp: number
+  }
 }
 
 export type NotificationCampaign = {

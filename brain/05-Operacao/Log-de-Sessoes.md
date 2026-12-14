@@ -16,6 +16,12 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-13 — Etapa 1: Captação de Leads Sem Atrito, Bônus Configuráveis e QR/NFC (`feat/captura-leads-bonus`)
+- **Banco & RLS (`0008_add_lead_capture_and_bonus.sql`)**: Adicionadas colunas `contact_email`, `email_verified_at`, `phone_verified_at`, `email_opt_in`, `whatsapp_opt_in`, `whatsapp_opt_in_at`, `sms_opt_in` em `consumer_profiles`, coluna `source` em `transactions` e 4 novas tabelas com RLS (`tenant_bonus_settings`, `customer_bonus_claims`, `contact_verifications`, `tenant_reviews`).
+- **Backend (`backend/src/modules/captacao/`)**: Verificação rápida de e-mail via OTP 6 dígitos no Resend (`otp.ts`, sem senha), cadastro de WhatsApp com opt-in LGPD + trava contra sobrescrita não autenticada (HTTP 409), avaliação 1–5 estrelas QR/NFC com cooldown configurável e trava opcional de 1ª compra (`requirePurchaseBeforeBonus`), além de métricas de alcance por canal (`reach`) e suporte a `contact_email` em campanhas.
+- **Frontend (`frontend/src/features/captacao/`)**: Nova aba `Captação & Bônus` em `/admin/configuracoes` com gerador/download de QR Code + link NFC e lista de avaliações, barra de alcance por canal em `/admin/notificacoes`, card pós-consulta no `<QuickCheckPanel />` e página pública mobile-first `/fidelidade/[slug]/avaliar`.
+- **QA**: Testes unitários (`captacao-otp.test.ts`), testes de integração no Supabase (`captacao-bonus.test.ts`), `npm run check` (52/52 testes), `pnpm check` (27 rotas) e QA ao vivo no navegador validados.
+
 ## 2026-12-13 — Validação E2E de Notificações (Resend Batch + CTE) & Plano de Captação/Outbox
 - **Otimizações e Validações em `feat/notificacoes-personalizadas`**:
   - Aplicada migration `0007_add_notifications_system.sql` diretamente no Supabase com verificação de RLS ativo nas 4 tabelas.

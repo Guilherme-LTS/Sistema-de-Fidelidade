@@ -7,7 +7,7 @@ tags:
   - database
   - rls
 updated: 2026-12-13
-summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 18 tabelas, status real do RLS e buckets de storage.
+summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 22 tabelas, status real do RLS e buckets de storage.
 ---
 
 # 🗄️ Supabase — Banco de Dados, RLS, Auth e Storage
@@ -26,7 +26,7 @@ O backend instancia dois pools do `node-postgres` (`pg`) com Drizzle ORM:
 
 ## 2. Schema Completo (`backend/src/infra/database/schema.ts`)
 
-Total de **18 tabelas** (incluindo as 4 tabelas do sistema de notificações da migration `0007_add_notifications_system.sql`):
+Total de **22 tabelas** (incluindo as 4 tabelas de notificações da migration `0007` e as 4 tabelas de captação/bônus da migration `0008_add_lead_capture_and_bonus.sql`):
 
 ### Núcleo B2B (Restaurantes & Equipe)
 | Tabela | PK | Campos-Chave e Regras |
@@ -38,9 +38,9 @@ Total de **18 tabelas** (incluindo as 4 tabelas do sistema de notificações da 
 ### Núcleo B2C e Fidelidade (Consumidores, Pontos e Resgates)
 | Tabela | PK | Campos-Chave e Regras |
 | :--- | :--- | :--- |
-| `consumer_profiles` | `id` (`uuid`) | **Perfil global do consumidor na plataforma**: `document` (CPF único de 11 dígitos), `auth_user_id` (FK `auth.users.id`, preenchido quando o cliente cria conta no portal B2C), `name`, `phone`, `lgpd_consent`, `consent_date`, `consent_ip`, `consent_user_agent`, `consent_operator_id`. |
+| `consumer_profiles` | `id` (`uuid`) | **Perfil global do consumidor na plataforma**: `document` (CPF único de 11 dígitos), `auth_user_id` (FK `auth.users.id`), `name`, `phone`, `contact_email` (verificado por OTP sem senha), `email_verified_at`, `phone_verified_at`, `email_opt_in`, `whatsapp_opt_in`, `whatsapp_opt_in_at`, `sms_opt_in`, `lgpd_consent`, `consent_date`, `consent_ip`, `consent_user_agent`, `consent_operator_id`. |
 | `customers` | `id` (`serial`) | **Vínculo local do consumidor com um restaurante específico**: `tenant_id`, `consumer_profile_id` (FK `consumer_profiles.id`), `deleted_at`. Índice único parcial `idx_customers_tenant_consumer_unique` onde `deleted_at IS NULL`. |
-| `transactions` | `id` (`serial`) | Lançamento de pontos: `customer_id`, `tenant_id`, `operator_id`, `amount_spent` (numeric), `points_earned`, `remaining_points` (saldo restante deste lote para FIFO), `available_at`, `expires_at`. |
+| `transactions` | `id` (`serial`) | Lançamento de pontos: `customer_id`, `tenant_id`, `operator_id`, `amount_spent` (numeric), `points_earned`, `remaining_points` (saldo restante deste lote para FIFO), `source` (`purchase` \| `bonus_email` \| `bonus_phone` \| `bonus_review` \| `manual`), `available_at`, `expires_at`. |
 | `rewards` | `id` (`serial`) | Catálogo de prêmios do tenant: `tenant_id`, `name`, `description`, `image_url`, `points_cost`, `is_active`, `deleted_at`. |
 | `redemptions` | `id` (`serial`) | Cabeçalho de resgate: `customer_id`, `reward_id`, `points_spent`, `operator_id`, `tenant_id`. |
 | `redemption_items` | `id` (`serial`) | **Ledger FIFO de resgate**: `redemption_id`, `transaction_id`, `points_deducted` (rastreia de qual transação vieram os pontos gastos). |
@@ -61,6 +61,14 @@ Total de **18 tabelas** (incluindo as 4 tabelas do sistema de notificações da 
 | `consumer_notification_preferences` | `id` (`uuid`) | 1:1 com `consumer_profiles`: opt-in/opt-out LGPD (`in_app_enabled`, `email_points_earned`, `email_reward_unlocked`, `email_reward_redeemed`, `email_points_expiring`, `email_promotions`). |
 | `notification_campaigns` | `id` (`uuid`) | Campanhas manuais B2B segmentadas (`all`, `with_points`, `active_30d`, `inactive_30d`), contadores de envio (`recipients_count`, `in_app_sent_count`, `email_sent_count`). |
 | `notifications` | `id` (`uuid`) | Inbox in-app do consumidor com `is_read`, `read_at`, `metadata` (jsonb) e índice único parcial `(consumer_profile_id, dedupe_key)` para idempotência. |
+
+### Captação de Leads, Bônus Configuráveis e Avaliações (`0008_add_lead_capture_and_bonus.sql`)
+| Tabela | PK | Campos-Chave e Regras |
+| :--- | :--- | :--- |
+| `tenant_bonus_settings` | `id` (`uuid`) | Regras por restaurante (`email_capture_enabled`/`bonus_points`, `phone_capture_enabled`/`bonus_points`, `review_capture_enabled`/`bonus_points`, `review_cooldown_days`, `require_purchase_before_bonus`). |
+| `customer_bonus_claims` | `id` (`uuid`) | Idempotência transacional de bônus (`email_verified`, `phone_verified`, `review_submitted`) com índice único parcial em `(tenant_id, consumer_profile_id, bonus_type)` para e-mail/telefone. |
+| `contact_verifications` | `id` (`uuid`) | Tokens OTP 6 dígitos (hash SHA-256) com `attempts`, `max_attempts`, `expires_at` e `consumed_at` (RLS habilitado). |
+| `tenant_reviews` | `id` (`uuid`) | Avaliações 1–5 estrelas via QR Code / Tag NFC na mesa com comentário opcional e bônus creditado. |
 
 ---
 

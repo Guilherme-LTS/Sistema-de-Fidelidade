@@ -27,7 +27,7 @@ summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de pla
 - [[01-Arquitetura/Mapa-de-Modulos|Mapa-de-Modulos]]: Estrutura de pastas do backend (`src/modules/*`, `src/infra/*`, `src/shared/*`) e frontend (`src/app/*`, `src/features/*`).
 
 ### 02. Infraestrutura e Integrações (`02-Infra-e-Integracoes/`)
-- [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage|Supabase-DB-RLS-Storage]]: Conexão dupla (`6543` pooler vs `5432` direct), 18 tabelas do Drizzle, status atual do RLS (`withTenantTransaction`), Auth e buckets `tenant-logos` / `tenant-rewards`.
+- [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage|Supabase-DB-RLS-Storage]]: Conexão dupla (`6543` pooler vs `5432` direct), 22 tabelas do Drizzle, status atual do RLS (`withTenantTransaction`), Auth e buckets `tenant-logos` / `tenant-rewards`.
 - [[02-Infra-e-Integracoes/Stripe-Billing-e-Planos|Stripe-Billing-e-Planos]]: Trial de 14 dias, plano `Pro` (`pro_mensal`, `pro_anual`), limites (`PlanLimitService`), webhooks com `FOR UPDATE` + idempotência, Test Clocks em dev.
 - [[02-Infra-e-Integracoes/Resend-Emails|Resend-Emails]]: Configuração DNS (Amazon SES `sa-east-1`, DKIM, SPF, DMARC), `EmailService` (`no-reply@usepontus.com.br`) e convites de equipe.
 - [[02-Infra-e-Integracoes/WhatsApp-SMS-e-Captacao-Leads|WhatsApp-SMS-e-Captacao-Leads]]: Captação de leads sem atrito (OTP/QR/NFC + bônus configuráveis), regras oficiais Meta Cloud API vs SMS GSM-7 e fila Outbox escalável.

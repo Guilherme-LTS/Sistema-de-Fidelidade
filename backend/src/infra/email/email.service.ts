@@ -2,6 +2,7 @@ import { Resend } from 'resend';
 import { env } from '../../config/env.js';
 import { invitationTemplate } from './templates/invitation.js';
 import { notificationEmailTemplate, NotificationEmailTemplateParams } from './templates/notification.js';
+import { otpEmailTemplate } from './templates/otp.js';
 
 export class EmailService {
   private static instance: EmailService;
@@ -122,5 +123,33 @@ export class EmailService {
     }
 
     return sentRecipients;
+  }
+
+  /**
+   * Envia código OTP de 6 dígitos para verificação rápida de e-mail do consumidor sem senha.
+   */
+  async sendOtpEmail(to: string, tenantName: string, code: string, expiresInMinutes = 15): Promise<boolean> {
+    if (env.NODE_ENV === 'test') {
+      return true;
+    }
+
+    try {
+      const { error } = await this.resend.emails.send({
+        from: 'Pontus <no-reply@usepontus.com.br>',
+        to,
+        subject: `${code} é seu código de verificação — ${tenantName}`,
+        html: otpEmailTemplate({ tenantName, code, expiresInMinutes }),
+      });
+
+      if (error) {
+        console.error('[EmailService] Erro ao enviar e-mail OTP:', error);
+        return false;
+      }
+
+      return true;
+    } catch (error) {
+      console.error('[EmailService] Exceção ao enviar e-mail OTP:', error);
+      return false;
+    }
   }
 }

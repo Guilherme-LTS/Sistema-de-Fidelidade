@@ -74,6 +74,13 @@ export const consumerProfiles = pgTable("consumer_profiles", {
   document: varchar("document", { length: 14 }).notNull().unique(),
   name: varchar("name", { length: 255 }),
   phone: varchar("phone"),
+  contactEmail: varchar("contact_email", { length: 255 }),
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true, mode: "string" }),
+  phoneVerifiedAt: timestamp("phone_verified_at", { withTimezone: true, mode: "string" }),
+  emailOptIn: boolean("email_opt_in").default(false).notNull(),
+  whatsappOptIn: boolean("whatsapp_opt_in").default(false).notNull(),
+  whatsappOptInAt: timestamp("whatsapp_opt_in_at", { withTimezone: true, mode: "string" }),
+  smsOptIn: boolean("sms_opt_in").default(false).notNull(),
   lgpdConsent: boolean("lgpd_consent").default(false),
   consentDate: timestamp("consent_date", { withTimezone: true, mode: "string" }),
   consentIp: varchar("consent_ip", { length: 45 }),
@@ -138,6 +145,7 @@ export const transactions = pgTable("transactions", {
   amountSpent: numeric("amount_spent").notNull(),
   pointsEarned: integer("points_earned").notNull(),
   remainingPoints: integer("remaining_points").notNull().default(0),
+  source: varchar("source", { length: 40 }).default("purchase").notNull(), // 'purchase' | 'bonus_email' | 'bonus_phone' | 'bonus_review' | 'manual'
   availableAt: timestamp("available_at", { withTimezone: true, mode: "string" }),
   expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }),
   operatorId: uuid("operator_id"),
@@ -439,6 +447,105 @@ export const notificationsRelations = relations(notifications, ({ one }) => ({
   campaign: one(notificationCampaigns, {
     fields: [notifications.campaignId],
     references: [notificationCampaigns.id],
+  }),
+}));
+
+// -----------------------------------------------------------------------------
+// Lead Capture, Configurable Bonus Points & QR/NFC Reviews (Migration 0008)
+// -----------------------------------------------------------------------------
+
+export const tenantBonusSettings = pgTable("tenant_bonus_settings", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().unique().references(() => tenants.id, { onDelete: "cascade" }),
+  emailCaptureEnabled: boolean("email_capture_enabled").default(false).notNull(),
+  emailCaptureBonusPoints: integer("email_capture_bonus_points").default(10).notNull(),
+  phoneCaptureEnabled: boolean("phone_capture_enabled").default(false).notNull(),
+  phoneCaptureBonusPoints: integer("phone_capture_bonus_points").default(10).notNull(),
+  reviewCaptureEnabled: boolean("review_capture_enabled").default(false).notNull(),
+  reviewCaptureBonusPoints: integer("review_capture_bonus_points").default(5).notNull(),
+  reviewCooldownDays: integer("review_cooldown_days").default(30).notNull(),
+  requirePurchaseBeforeBonus: boolean("require_purchase_before_bonus").default(false).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow(),
+});
+
+export const customerBonusClaims = pgTable("customer_bonus_claims", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  customerId: integer("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  consumerProfileId: uuid("consumer_profile_id").notNull().references(() => consumerProfiles.id, { onDelete: "cascade" }),
+  bonusType: varchar("bonus_type", { length: 40 }).notNull(), // 'email_verified' | 'phone_verified' | 'review_submitted'
+  pointsAwarded: integer("points_awarded").notNull(),
+  transactionId: integer("transaction_id").references(() => transactions.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxClaimsOnce: uniqueIndex("idx_customer_bonus_claims_once")
+    .on(t.tenantId, t.consumerProfileId, t.bonusType)
+    .where(sql`bonus_type IN ('email_verified', 'phone_verified')`),
+  idxClaimsLookup: index("idx_customer_bonus_claims_lookup").on(t.tenantId, t.consumerProfileId, t.createdAt),
+}));
+
+export const contactVerifications = pgTable("contact_verifications", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  consumerProfileId: uuid("consumer_profile_id").notNull().references(() => consumerProfiles.id, { onDelete: "cascade" }),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+  channel: varchar("channel", { length: 20 }).notNull(), // 'email'
+  targetValue: varchar("target_value", { length: 255 }).notNull(),
+  codeHash: varchar("code_hash", { length: 128 }).notNull(),
+  attempts: integer("attempts").default(0).notNull(),
+  maxAttempts: integer("max_attempts").default(5).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true, mode: "string" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxContactVerifTarget: index("idx_contact_verifications_target").on(t.consumerProfileId, t.targetValue, t.createdAt),
+}));
+
+export const tenantReviews = pgTable("tenant_reviews", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
+  consumerProfileId: uuid("consumer_profile_id").notNull().references(() => consumerProfiles.id, { onDelete: "cascade" }),
+  rating: integer("rating").notNull(),
+  comment: text("comment"),
+  source: varchar("source", { length: 30 }).default("qr_nfc").notNull(), // 'qr_nfc' | 'web'
+  bonusPointsAwarded: integer("bonus_points_awarded").default(0).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxReviewsTenantCreated: index("idx_tenant_reviews_tenant_created").on(t.tenantId, t.createdAt),
+  idxReviewsTenantConsumer: index("idx_tenant_reviews_tenant_consumer").on(t.tenantId, t.consumerProfileId, t.createdAt),
+}));
+
+export const tenantBonusSettingsRelations = relations(tenantBonusSettings, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [tenantBonusSettings.tenantId],
+    references: [tenants.id],
+  }),
+}));
+
+export const customerBonusClaimsRelations = relations(customerBonusClaims, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [customerBonusClaims.tenantId],
+    references: [tenants.id],
+  }),
+  customer: one(customers, {
+    fields: [customerBonusClaims.customerId],
+    references: [customers.id],
+  }),
+  consumerProfile: one(consumerProfiles, {
+    fields: [customerBonusClaims.consumerProfileId],
+    references: [consumerProfiles.id],
+  }),
+}));
+
+export const tenantReviewsRelations = relations(tenantReviews, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [tenantReviews.tenantId],
+    references: [tenants.id],
+  }),
+  consumerProfile: one(consumerProfiles, {
+    fields: [tenantReviews.consumerProfileId],
+    references: [consumerProfiles.id],
   }),
 }));
 

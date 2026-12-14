@@ -3,10 +3,11 @@
 import { useState, useEffect } from "react"
 import { useSearchParams } from "next/navigation"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Building2, Gift } from "lucide-react"
+import { Building2, Gift, Sparkles } from "lucide-react"
 
 import { PerfilRestauranteTab } from "./tabs/perfil-restaurante-tab"
 import { ProgramaFidelidadeTab } from "./tabs/programa-fidelidade-tab"
+import { CaptacaoBonusTab } from "@/features/captacao/components/captacao-bonus-tab"
 
 export function ConfiguracoesView() {
   const searchParams = useSearchParams()
@@ -14,7 +15,7 @@ export function ConfiguracoesView() {
 
   useEffect(() => {
     const tabParam = searchParams.get("tab")
-    if (tabParam === "fidelidade") {
+    if (tabParam === "fidelidade" || tabParam === "captacao") {
       setActiveTab(tabParam)
     } else {
       setActiveTab("restaurante")
@@ -34,6 +35,11 @@ export function ConfiguracoesView() {
             <Gift className="w-4 h-4 mr-2" />
             Programa de Fidelidade
           </TabsTrigger>
+
+          <TabsTrigger value="captacao" className="data-[state=active]:bg-background">
+            <Sparkles className="w-4 h-4 mr-2" />
+            Captação &amp; Bônus
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="restaurante" className="focus-visible:outline-none">
@@ -42,6 +48,10 @@ export function ConfiguracoesView() {
 
         <TabsContent value="fidelidade" className="focus-visible:outline-none">
           <ProgramaFidelidadeTab />
+        </TabsContent>
+
+        <TabsContent value="captacao" className="focus-visible:outline-none">
+          <CaptacaoBonusTab />
         </TabsContent>
       </Tabs>
     </div>
