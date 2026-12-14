@@ -55,3 +55,19 @@ export async function notificacoesConsumerRoutes(app: FastifyInstance) {
   app.get("/preferencias", (req, rep) => notificacoesController.getConsumerPreferences(req, rep));
   app.put("/preferencias", (req, rep) => notificacoesController.updateConsumerPreferences(req, rep));
 }
+
+/**
+ * Rotas públicas LGPD registradas sob prefixo `/public/notificacoes`
+ */
+export async function notificacoesPublicRoutes(app: FastifyInstance) {
+  app.get(
+    "/unsubscribe",
+    { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
+    (req, rep) => notificacoesController.unsubscribeByToken(req, rep)
+  );
+  app.post(
+    "/unsubscribe",
+    { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
+    (req, rep) => notificacoesController.unsubscribeByToken(req, rep)
+  );
+}

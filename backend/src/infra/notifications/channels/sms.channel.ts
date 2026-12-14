@@ -72,6 +72,7 @@ export class SmsChannel implements INotificationChannel {
           to: toDigits,
           contents: [{ type: "text", text }],
         }),
+        signal: AbortSignal.timeout(10_000),
       });
 
       const data = (await response.json().catch(() => null)) as

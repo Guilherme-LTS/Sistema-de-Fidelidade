@@ -16,7 +16,7 @@ export function generateNumericOtp(length = 6): string {
  * Hash SHA-256 com salt determinístico vinculado ao perfil + alvo + segredo da aplicação.
  */
 export function hashOtpCode(code: string, consumerProfileId: string, targetEmail: string): string {
-  const pepper = process.env.CRON_SECRET || env.SUPABASE_SECRET_KEY || "pontus-otp-fallback-pepper";
+  const pepper = env.OTP_SECRET || env.CRON_SECRET || "pontus-otp-dev-pepper";
   const normalized = `${pepper}:${consumerProfileId}:${targetEmail.trim().toLowerCase()}:${code.trim()}`;
   return crypto.createHash("sha256").update(normalized).digest("hex");
 }

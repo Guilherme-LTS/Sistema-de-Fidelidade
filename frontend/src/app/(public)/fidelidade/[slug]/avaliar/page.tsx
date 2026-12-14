@@ -1,3 +1,4 @@
+import { cache } from "react"
 import { Metadata } from "next"
 import { notFound } from "next/navigation"
 import Link from "next/link"
@@ -8,7 +9,7 @@ interface PageProps {
   params: Promise<{ slug: string }>
 }
 
-async function getTenantBonusOffers(slug: string): Promise<PublicBonusOffersResponse | null> {
+const getTenantBonusOffers = cache(async (slug: string): Promise<PublicBonusOffersResponse | null> => {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4001"
   try {
     const res = await fetch(`${apiUrl}/public/captacao/tenants/${encodeURIComponent(slug)}/bonus-offers`, {
@@ -20,7 +21,7 @@ async function getTenantBonusOffers(slug: string): Promise<PublicBonusOffersResp
   } catch {
     return null
   }
-}
+})
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params

@@ -78,6 +78,7 @@ import { billingRoutes } from "./modules/billing/billing.routes.js";
 import {
   notificacoesAdminRoutes,
   notificacoesConsumerRoutes,
+  notificacoesPublicRoutes,
 } from "./modules/notificacoes/notificacoes.routes.js";
 import {
   captacaoAdminRoutes,
@@ -109,6 +110,7 @@ app.register(cronRoutes, { prefix: "/webhooks/cron" });
 app.register(dashboardRoutes, { prefix: "/dashboard" });
 app.register(billingRoutes, { prefix: "/billing" });
 app.register(notificacoesAdminRoutes, { prefix: "/notificacoes" });
+app.register(notificacoesPublicRoutes, { prefix: "/public/notificacoes" });
 app.register(captacaoAdminRoutes, { prefix: "/captacao" });
 app.register(captacaoPublicRoutes, { prefix: "/public/captacao" });
 app.register(notificacoesConsumerRoutes, { prefix: "/consumer/notificacoes" });

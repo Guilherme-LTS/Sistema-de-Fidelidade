@@ -18,16 +18,17 @@ import {
 
 interface QuickContactCaptureCardProps {
   tenantSlug: string
+  tenantName?: string
   cpf: string
   pointName: string
   contactStatus?: {
     hasVerifiedEmail: boolean
     hasPhone: boolean
     whatsappOptIn: boolean
-    maskedEmail: string | null
-    maskedPhone: string | null
   }
   bonusOffers?: {
+    emailCaptureEnabled?: boolean
+    phoneCaptureEnabled?: boolean
     emailBonusPoints: number
     phoneBonusPoints: number
     emailClaimed: boolean
@@ -38,6 +39,7 @@ interface QuickContactCaptureCardProps {
 
 export function QuickContactCaptureCard({
   tenantSlug,
+  tenantName,
   cpf,
   pointName,
   contactStatus,
@@ -56,21 +58,28 @@ export function QuickContactCaptureCard({
   const [savingPhone, setSavingPhone] = useState(false)
   const [phoneSavedNow, setPhoneSavedNow] = useState(false)
 
+  const canCaptureEmail = Boolean(bonusOffers?.emailCaptureEnabled)
+  const canCapturePhone = Boolean(bonusOffers?.phoneCaptureEnabled)
+
   const hasEmailDone = emailVerifiedNow || Boolean(contactStatus?.hasVerifiedEmail)
   const hasPhoneDone = phoneSavedNow || Boolean(contactStatus?.hasPhone && contactStatus?.whatsappOptIn)
+
+  const showEmailForm = canCaptureEmail && !hasEmailDone
+  const showPhoneForm = canCapturePhone && !hasPhoneDone
+
+  if (!canCaptureEmail && !canCapturePhone) {
+    return null
+  }
 
   const emailPoints = !bonusOffers?.emailClaimed ? (bonusOffers?.emailBonusPoints ?? 0) : 0
   const phonePoints = !bonusOffers?.phoneClaimed ? (bonusOffers?.phoneBonusPoints ?? 0) : 0
   const pointLabel = pointName.toLowerCase()
 
-  // Só mostra se ainda faltar algum contato ou houver bônus disponível para resgatar
-  if (hasEmailDone && hasPhoneDone && emailPoints === 0 && phonePoints === 0) {
+  if (!showEmailForm && !showPhoneForm) {
     return (
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 dark:bg-emerald-950/20 px-4 py-3 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
         <CheckCircle2 className="w-4 h-4 shrink-0" />
-        <span>
-          Contatos verificados ({contactStatus?.maskedEmail || "e-mail ok"} • {contactStatus?.maskedPhone || "WhatsApp ok"}).
-        </span>
+        <span>Seus contatos elegíveis para bônus já estão verificados.</span>
       </div>
     )
   }
@@ -163,17 +172,24 @@ export function QuickContactCaptureCard({
     <div className="rounded-xl border border-primary/25 bg-primary/[0.03] p-4 space-y-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-accent" />
-          <p className="text-sm font-bold text-foreground">
-            {emailPoints > 0 || phonePoints > 0
-              ? "Complete seus contatos e ganhe bônus!"
-              : "Mantenha seus contatos atualizados"}
-          </p>
+          <Sparkles className="w-4 h-4 text-accent shrink-0" />
+          <div>
+            <p className="text-sm font-bold text-foreground">
+              {emailPoints > 0 || phonePoints > 0
+                ? "Complete seus contatos e ganhe bônus!"
+                : "Mantenha seus contatos atualizados"}
+            </p>
+            {tenantName && (
+              <p className="text-[11px] text-muted-foreground">
+                Bônus válido em <strong>{tenantName}</strong>
+              </p>
+            )}
+          </div>
         </div>
       </div>
 
       {/* E-mail OTP sem senha */}
-      {!hasEmailDone && (
+      {showEmailForm && (
         <div className="space-y-2 rounded-lg bg-background p-3 border">
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="quick-email-input" className="text-xs font-semibold flex items-center gap-1.5">
@@ -235,7 +251,7 @@ export function QuickContactCaptureCard({
       )}
 
       {/* WhatsApp / Celular com opt-in LGPD */}
-      {!hasPhoneDone && (
+      {showPhoneForm && (
         <form onSubmit={handleSavePhone} className="space-y-2.5 rounded-lg bg-background p-3 border">
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="quick-phone-input" className="text-xs font-semibold flex items-center gap-1.5">

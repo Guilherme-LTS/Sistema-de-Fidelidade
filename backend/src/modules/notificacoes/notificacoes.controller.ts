@@ -46,6 +46,8 @@ const consumerPreferencesSchema = z.object({
   emailRewardRedeemed: z.boolean(),
   emailPointsExpiring: z.boolean(),
   emailPromotions: z.boolean(),
+  whatsappOptIn: z.boolean().optional(),
+  smsOptIn: z.boolean().optional(),
 });
 
 const paginationQuerySchema = z.object({
@@ -146,6 +148,59 @@ export class NotificacoesController {
       body
     );
     return successResponse(data, "Preferências de notificação atualizadas.");
+  }
+
+  // Público LGPD 1-clique sem exigir login
+  async unsubscribeByToken(request: FastifyRequest, reply: FastifyReply) {
+    const tokenSchema = z.object({
+      token: z.string().min(10, "Token de descadastro inválido."),
+    });
+    const rawQuery = (request.query || {}) as Record<string, unknown>;
+    const rawBody = (request.body || {}) as Record<string, unknown>;
+    const parsed = tokenSchema.safeParse({
+      token: rawQuery.token || rawBody.token || "",
+    });
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { message: "Token de descadastro ausente ou inválido.", code: "INVALID_TOKEN" },
+      });
+    }
+
+    const ok = await notificacoesService.unsubscribePromotionsByToken(parsed.data.token);
+    if (!ok) {
+      return reply.status(400).send({
+        success: false,
+        error: { message: "Token de descadastro inválido ou expirado.", code: "INVALID_TOKEN" },
+      });
+    }
+
+    const accept = String(request.headers.accept || "");
+    if (accept.includes("application/json") || request.method === "POST") {
+      return reply.send(
+        successResponse({ unsubscribed: true }, "Descadastro realizado com sucesso.")
+      );
+    }
+
+    return reply
+      .type("text/html; charset=utf-8")
+      .send(`<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Descadastro confirmado — Pontus</title>
+</head>
+<body style="margin:0;padding:32px 16px;background:#F4FAF6;font-family:Inter,system-ui,sans-serif;color:#0D1F16;">
+  <div style="max-width:480px;margin:48px auto;background:#FFFFFF;border:1px solid #D1E3D8;border-radius:16px;padding:32px;text-align:center;">
+    <div style="font-size:22px;font-weight:700;color:#006323;margin-bottom:16px;">Pont<span style="color:#E8762C;">us</span></div>
+    <h1 style="font-size:20px;margin:0 0 12px 0;">Descadastro confirmado</h1>
+    <p style="font-size:14px;line-height:1.6;color:#334E3E;margin:0;">
+      Você não receberá mais e-mails promocionais de campanhas da plataforma Pontus. Você ainda pode gerenciar suas preferências a qualquer momento em seu painel.
+    </p>
+  </div>
+</body>
+</html>`);
   }
 }
 

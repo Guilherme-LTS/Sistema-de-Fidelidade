@@ -6,7 +6,7 @@ import { eq, sql, and, desc, inArray } from "drizzle-orm";
 import { successResponse, errorResponse } from "../../shared/http/response.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
-import { maskEmail, maskPhone } from "../captacao/otp.utils.js";
+import { maskEmail } from "../captacao/otp.utils.js";
 
 export async function publicRoutes(app: FastifyInstance) {
   app.get("/tenants/:slug", async (request, reply) => {
@@ -78,6 +78,7 @@ export async function publicRoutes(app: FastifyInstance) {
       const [profile] = await db
         .select({
           id: consumerProfiles.id,
+          authUserId: consumerProfiles.authUserId,
           name: consumerProfiles.name,
           contactEmail: consumerProfiles.contactEmail,
           emailVerifiedAt: consumerProfiles.emailVerifiedAt,
@@ -191,6 +192,8 @@ export async function publicRoutes(app: FastifyInstance) {
           ...m,
           bonusOffers: s
             ? {
+                emailCaptureEnabled: Boolean(s.emailCaptureEnabled),
+                phoneCaptureEnabled: Boolean(s.phoneCaptureEnabled),
                 emailBonusPoints: s.emailCaptureEnabled ? s.emailCaptureBonusPoints : 0,
                 phoneBonusPoints: s.phoneCaptureEnabled ? s.phoneCaptureBonusPoints : 0,
                 reviewBonusPoints: s.reviewCaptureEnabled ? s.reviewCaptureBonusPoints : 0,
@@ -204,11 +207,11 @@ export async function publicRoutes(app: FastifyInstance) {
       return successResponse({
         firstName,
         contactStatus: {
-          hasVerifiedEmail: Boolean(profile.contactEmail && profile.emailVerifiedAt),
+          hasVerifiedEmail: Boolean(
+            (profile.contactEmail && profile.emailVerifiedAt) || profile.authUserId
+          ),
           hasPhone: Boolean(profile.phone),
           whatsappOptIn: Boolean(profile.whatsappOptIn),
-          maskedEmail: profile.contactEmail ? maskEmail(profile.contactEmail) : null,
-          maskedPhone: profile.phone ? maskPhone(profile.phone) : null,
         },
         memberships: membershipsWithOffers,
       });
@@ -258,6 +261,7 @@ export async function publicRoutes(app: FastifyInstance) {
       const [profile] = await db
         .select({
           id: consumerProfiles.id,
+          authUserId: consumerProfiles.authUserId,
           name: consumerProfiles.name,
           contactEmail: consumerProfiles.contactEmail,
           emailVerifiedAt: consumerProfiles.emailVerifiedAt,
@@ -351,14 +355,16 @@ export async function publicRoutes(app: FastifyInstance) {
         points: pontos_disponiveis,
         rewards: activeRewards,
         contactStatus: {
-          hasVerifiedEmail: Boolean(profile.contactEmail && profile.emailVerifiedAt),
+          hasVerifiedEmail: Boolean(
+            (profile.contactEmail && profile.emailVerifiedAt) || profile.authUserId
+          ),
           hasPhone: Boolean(profile.phone),
           whatsappOptIn: Boolean(profile.whatsappOptIn),
-          maskedEmail: profile.contactEmail ? maskEmail(profile.contactEmail) : null,
-          maskedPhone: profile.phone ? maskPhone(profile.phone) : null,
         },
         bonusOffers: bonusSettingsRow
           ? {
+              emailCaptureEnabled: Boolean(bonusSettingsRow.emailCaptureEnabled),
+              phoneCaptureEnabled: Boolean(bonusSettingsRow.phoneCaptureEnabled),
               emailBonusPoints: bonusSettingsRow.emailCaptureEnabled
                 ? bonusSettingsRow.emailCaptureBonusPoints
                 : 0,
@@ -520,14 +526,18 @@ export async function publicRoutes(app: FastifyInstance) {
       if (user) {
         createdUserId = user.id;
 
-        // Update the consumer profile created by the trigger to store the LGPD consent info
+        // Update the consumer profile created by the trigger to store LGPD consent & contact_email
+        const nowIso = new Date().toISOString();
         await db.update(consumerProfiles)
           .set({
+            contactEmail: email.trim().toLowerCase(),
+            emailVerifiedAt: nowIso,
+            emailOptIn: true,
             lgpdConsent: true,
-            consentDate: new Date().toISOString(),
+            consentDate: nowIso,
             consentIp: request.ip,
             consentUserAgent: request.headers['user-agent'] || null,
-            updatedAt: new Date().toISOString(),
+            updatedAt: nowIso,
           })
           .where(eq(consumerProfiles.authUserId, user.id));
       }
@@ -552,16 +562,6 @@ export async function publicRoutes(app: FastifyInstance) {
       return reply.status(500).send(errorResponse("Erro interno ao processar o cadastro.", "INTERNAL_ERROR"));
     }
   });
-
-  // Função auxiliar para mascarar o e-mail preservando privacidade (LGPD)
-  function maskEmail(emailStr: string): string {
-    const [localPart, domain] = emailStr.split("@");
-    if (!localPart || !domain) return emailStr;
-    if (localPart.length <= 2) {
-      return `${localPart[0]}***@${domain}`;
-    }
-    return `${localPart.substring(0, 3)}***@${domain}`;
-  }
 
   app.post("/consumer/recover-password", {
     config: {

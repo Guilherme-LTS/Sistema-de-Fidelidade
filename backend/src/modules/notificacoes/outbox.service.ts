@@ -229,10 +229,16 @@ export class OutboxService {
       }
     }
 
-    // 3. Persiste resultados (sent, pending com backoff ou dead_letter) e sincroniza notificações/campanhas
-    let sent = 0;
-    let retried = 0;
-    let deadLettered = 0;
+    // 3. Persiste resultados em lote via jsonb_to_recordset (evita N+1 updates no Postgres)
+    const sentUpdates: Array<{ id: string; attempts: number; provider_message_id: string | null }> = [];
+    const retryUpdates: Array<{
+      id: string;
+      attempts: number;
+      next_attempt_at: string;
+      last_error: string;
+    }> = [];
+    const deadUpdates: Array<{ id: string; attempts: number; last_error: string }> = [];
+
     const sentEmailNotificationIds: string[] = [];
     const sentEmailCampaignCounts = new Map<string, number>();
     const nowIso = new Date().toISOString();
@@ -244,19 +250,11 @@ export class OutboxService {
       const nextAttempts = row.attempts + 1;
 
       if (res.success) {
-        sent += 1;
-        await db
-          .update(notificationOutbox)
-          .set({
-            status: "sent",
-            attempts: nextAttempts,
-            sentAt: nowIso,
-            lockedAt: null,
-            providerMessageId: res.providerMessageId || null,
-            lastError: null,
-            updatedAt: nowIso,
-          })
-          .where(eq(notificationOutbox.id, row.id));
+        sentUpdates.push({
+          id: row.id,
+          attempts: nextAttempts,
+          provider_message_id: res.providerMessageId || null,
+        });
 
         if (row.channel === "email") {
           if (row.notification_id) {
@@ -270,32 +268,67 @@ export class OutboxService {
           }
         }
       } else if (res.retryable && nextAttempts < row.max_attempts) {
-        retried += 1;
-        const nextAttemptAt = computeNextAttemptAt(nextAttempts).toISOString();
-        await db
-          .update(notificationOutbox)
-          .set({
-            status: "pending",
-            attempts: nextAttempts,
-            nextAttemptAt,
-            lockedAt: null,
-            lastError: res.error || "TRANSIENT_FAILURE",
-            updatedAt: nowIso,
-          })
-          .where(eq(notificationOutbox.id, row.id));
+        retryUpdates.push({
+          id: row.id,
+          attempts: nextAttempts,
+          next_attempt_at: computeNextAttemptAt(nextAttempts).toISOString(),
+          last_error: res.error || "TRANSIENT_FAILURE",
+        });
       } else {
-        deadLettered += 1;
-        await db
-          .update(notificationOutbox)
-          .set({
-            status: "dead_letter",
-            attempts: nextAttempts,
-            lockedAt: null,
-            lastError: res.error || "MAX_ATTEMPTS_REACHED",
-            updatedAt: nowIso,
-          })
-          .where(eq(notificationOutbox.id, row.id));
+        deadUpdates.push({
+          id: row.id,
+          attempts: nextAttempts,
+          last_error: res.error || "MAX_ATTEMPTS_REACHED",
+        });
       }
+    }
+
+    if (sentUpdates.length > 0) {
+      await db.execute(sql`
+        UPDATE notification_outbox o
+        SET
+          status = 'sent',
+          attempts = u.attempts,
+          sent_at = ${nowIso}::timestamptz,
+          locked_at = NULL,
+          provider_message_id = u.provider_message_id,
+          last_error = NULL,
+          updated_at = ${nowIso}::timestamptz
+        FROM jsonb_to_recordset(${JSON.stringify(sentUpdates)}::jsonb)
+          AS u(id uuid, attempts int, provider_message_id text)
+        WHERE o.id = u.id
+      `);
+    }
+
+    if (retryUpdates.length > 0) {
+      await db.execute(sql`
+        UPDATE notification_outbox o
+        SET
+          status = 'pending',
+          attempts = u.attempts,
+          next_attempt_at = u.next_attempt_at::timestamptz,
+          locked_at = NULL,
+          last_error = u.last_error,
+          updated_at = ${nowIso}::timestamptz
+        FROM jsonb_to_recordset(${JSON.stringify(retryUpdates)}::jsonb)
+          AS u(id uuid, attempts int, next_attempt_at text, last_error text)
+        WHERE o.id = u.id
+      `);
+    }
+
+    if (deadUpdates.length > 0) {
+      await db.execute(sql`
+        UPDATE notification_outbox o
+        SET
+          status = 'dead_letter',
+          attempts = u.attempts,
+          locked_at = NULL,
+          last_error = u.last_error,
+          updated_at = ${nowIso}::timestamptz
+        FROM jsonb_to_recordset(${JSON.stringify(deadUpdates)}::jsonb)
+          AS u(id uuid, attempts int, last_error text)
+        WHERE o.id = u.id
+      `);
     }
 
     if (sentEmailNotificationIds.length > 0) {
@@ -316,9 +349,9 @@ export class OutboxService {
 
     return {
       claimed: claimedRows.length,
-      sent,
-      retried,
-      deadLettered,
+      sent: sentUpdates.length,
+      retried: retryUpdates.length,
+      deadLettered: deadUpdates.length,
     };
   }
 }

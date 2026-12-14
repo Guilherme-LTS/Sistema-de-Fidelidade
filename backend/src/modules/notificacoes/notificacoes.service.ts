@@ -19,6 +19,7 @@ import {
   renderNotificationTemplate,
 } from "./template-engine.js";
 import { outboxService, type OutboxEnqueueItem } from "./outbox.service.js";
+import { createUnsubscribeToken, verifyUnsubscribeToken } from "./unsubscribe-token.js";
 
 export type NotificationSegment = "all" | "with_points" | "active_30d" | "inactive_30d";
 
@@ -49,6 +50,8 @@ export type ConsumerPreferencesInput = {
   emailRewardRedeemed: boolean;
   emailPointsExpiring: boolean;
   emailPromotions: boolean;
+  whatsappOptIn?: boolean;
+  smsOptIn?: boolean;
 };
 
 export type SendCampaignInput = {
@@ -68,6 +71,8 @@ const DEFAULT_CONSUMER_PREFERENCES: ConsumerPreferencesInput = {
   emailRewardRedeemed: true,
   emailPointsExpiring: true,
   emailPromotions: true,
+  whatsappOptIn: false,
+  smsOptIn: false,
 };
 
 function getConsumerPortalBaseUrl(): string {
@@ -76,6 +81,15 @@ function getConsumerPortalBaseUrl(): string {
     return env.FRONTEND_URL.replace("://app.", "://www.");
   }
   return env.FRONTEND_URL;
+}
+
+function buildPublicUnsubscribeUrl(consumerProfileId: string): string {
+  const apiBase =
+    env.NODE_ENV === "production"
+      ? "https://api.usepontus.com.br"
+      : `http://localhost:${env.PORT}`;
+  const token = createUnsubscribeToken(consumerProfileId);
+  return `${apiBase}/public/notificacoes/unsubscribe?token=${encodeURIComponent(token)}`;
 }
 
 function getIsoYearWeek(date: Date): string {
@@ -172,138 +186,52 @@ export class NotificacoesService {
     const nowIso = new Date().toISOString();
     const thirtyDaysAgoIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-    let rows: Array<{
+    const segmentFilter =
+      segment === "with_points"
+        ? sql`WHERE pontos_disponiveis > 0`
+        : segment === "active_30d"
+          ? sql`WHERE COALESCE(is_active_30d, false) = true`
+          : segment === "inactive_30d"
+            ? sql`WHERE COALESCE(is_active_30d, false) = false`
+            : sql``;
+
+    const res = await db.execute<{
       consumer_profile_id: string;
       auth_user_id: string | null;
       contact_email: string | null;
       name: string | null;
       pontos_disponiveis: number;
-    }> = [];
+    }>(sql`
+      WITH customer_balances AS (
+        SELECT
+          cp.id AS consumer_profile_id,
+          cp.auth_user_id,
+          cp.contact_email,
+          cp.name,
+          COALESCE(SUM(CASE
+            WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
+            THEN tr.remaining_points ELSE 0
+          END), 0)::int AS pontos_disponiveis,
+          BOOL_OR(tr.created_at >= ${thirtyDaysAgoIso}::timestamptz) AS is_active_30d
+        FROM customers c
+        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
+        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
+        WHERE c.tenant_id = ${tenantId}
+          AND c.deleted_at IS NULL
+          AND cp.deleted_at IS NULL
+        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
+      )
+      SELECT
+        consumer_profile_id,
+        auth_user_id,
+        contact_email,
+        name,
+        pontos_disponiveis
+      FROM customer_balances
+      ${segmentFilter}
+    `);
 
-    if (segment === "all") {
-      const res = await db.execute<{
-        consumer_profile_id: string;
-        auth_user_id: string | null;
-        contact_email: string | null;
-        name: string | null;
-        pontos_disponiveis: number;
-      }>(sql`
-        SELECT
-          cp.id AS consumer_profile_id,
-          cp.auth_user_id,
-          cp.contact_email,
-          cp.name,
-          COALESCE(SUM(CASE
-            WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
-            THEN tr.remaining_points ELSE 0
-          END), 0)::int AS pontos_disponiveis
-        FROM customers c
-        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
-        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
-        WHERE c.tenant_id = ${tenantId}
-          AND c.deleted_at IS NULL
-          AND cp.deleted_at IS NULL
-        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
-      `);
-      rows = res.rows;
-    } else if (segment === "with_points") {
-      const res = await db.execute<{
-        consumer_profile_id: string;
-        auth_user_id: string | null;
-        contact_email: string | null;
-        name: string | null;
-        pontos_disponiveis: number;
-      }>(sql`
-        SELECT
-          cp.id AS consumer_profile_id,
-          cp.auth_user_id,
-          cp.contact_email,
-          cp.name,
-          COALESCE(SUM(CASE
-            WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
-            THEN tr.remaining_points ELSE 0
-          END), 0)::int AS pontos_disponiveis
-        FROM customers c
-        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
-        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
-        WHERE c.tenant_id = ${tenantId}
-          AND c.deleted_at IS NULL
-          AND cp.deleted_at IS NULL
-        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
-        HAVING COALESCE(SUM(CASE
-          WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
-          THEN tr.remaining_points ELSE 0
-        END), 0) > 0
-      `);
-      rows = res.rows;
-    } else if (segment === "active_30d") {
-      const res = await db.execute<{
-        consumer_profile_id: string;
-        auth_user_id: string | null;
-        contact_email: string | null;
-        name: string | null;
-        pontos_disponiveis: number;
-      }>(sql`
-        SELECT
-          cp.id AS consumer_profile_id,
-          cp.auth_user_id,
-          cp.contact_email,
-          cp.name,
-          COALESCE(SUM(CASE
-            WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
-            THEN tr.remaining_points ELSE 0
-          END), 0)::int AS pontos_disponiveis
-        FROM customers c
-        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
-        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
-        WHERE c.tenant_id = ${tenantId}
-          AND c.deleted_at IS NULL
-          AND cp.deleted_at IS NULL
-          AND EXISTS (
-            SELECT 1 FROM transactions t2
-            WHERE t2.customer_id = c.id
-              AND t2.tenant_id = ${tenantId}
-              AND t2.created_at >= ${thirtyDaysAgoIso}::timestamptz
-          )
-        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
-      `);
-      rows = res.rows;
-    } else {
-      // inactive_30d
-      const res = await db.execute<{
-        consumer_profile_id: string;
-        auth_user_id: string | null;
-        contact_email: string | null;
-        name: string | null;
-        pontos_disponiveis: number;
-      }>(sql`
-        SELECT
-          cp.id AS consumer_profile_id,
-          cp.auth_user_id,
-          cp.contact_email,
-          cp.name,
-          COALESCE(SUM(CASE
-            WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
-            THEN tr.remaining_points ELSE 0
-          END), 0)::int AS pontos_disponiveis
-        FROM customers c
-        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
-        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
-        WHERE c.tenant_id = ${tenantId}
-          AND c.deleted_at IS NULL
-          AND cp.deleted_at IS NULL
-          AND NOT EXISTS (
-            SELECT 1 FROM transactions t2
-            WHERE t2.customer_id = c.id
-              AND t2.tenant_id = ${tenantId}
-              AND t2.created_at >= ${thirtyDaysAgoIso}::timestamptz
-          )
-        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
-      `);
-      rows = res.rows;
-    }
-
-    return rows;
+    return res.rows;
   }
 
   private async fetchEmailsByAuthUserIds(authUserIds: string[]): Promise<Map<string, string>> {
@@ -462,7 +390,6 @@ export class NotificacoesService {
 
     const baseUrl = getConsumerPortalBaseUrl();
     const ctaUrl = tenant.slug ? `${baseUrl}/painel/${tenant.slug}` : `${baseUrl}/painel`;
-    const preferencesUrl = `${baseUrl}/perfil`;
 
     const notificationsToInsert: Array<typeof notifications.$inferInsert> = [];
     const emailJobs: Array<{
@@ -471,6 +398,7 @@ export class NotificacoesService {
       contactEmail: string | null;
       title: string;
       body: string;
+      preferencesUrl: string;
     }> = [];
 
     for (const r of recipients) {
@@ -515,6 +443,9 @@ export class NotificacoesService {
           contactEmail: r.contact_email,
           title: renderedTitle,
           body: renderedBody,
+          preferencesUrl: r.auth_user_id
+            ? `${baseUrl}/perfil`
+            : buildPublicUnsubscribeUrl(r.consumer_profile_id),
         });
       }
     }
@@ -536,6 +467,7 @@ export class NotificacoesService {
 
     // Enfileira e-mails no Outbox Transacional (suporta qualquer volume; cron drena lotes restantes)
     let emailSentCount = 0;
+    let remainingInQueue = false;
     if (emailJobs.length > 0) {
       const authIdsToLookup = emailJobs
         .filter((j) => !j.contactEmail && j.authUserId)
@@ -563,7 +495,7 @@ export class NotificacoesService {
               body: job.body,
               ctaLabel: input.ctaLabel?.trim() || "Acessar meus benefícios",
               ctaUrl,
-              preferencesUrl,
+              preferencesUrl: job.preferencesUrl,
               accentColor: "accent" as const,
             },
           },
@@ -578,6 +510,9 @@ export class NotificacoesService {
             campaignId: campaign.id,
           });
           emailSentCount = outboxRes.sent;
+          remainingInQueue = outboxItems.length > 100;
+        } else {
+          remainingInQueue = outboxItems.length > 0;
         }
       }
     }
@@ -586,6 +521,7 @@ export class NotificacoesService {
       .update(notificationCampaigns)
       .set({
         inAppSentCount: notificationsToInsert.length,
+        ...(remainingInQueue ? { status: "queued" } : {}),
       })
       .where(eq(notificationCampaigns.id, campaign.id))
       .returning();
@@ -762,7 +698,11 @@ export class NotificacoesService {
     });
 
     if (!existing) {
-      return { ...DEFAULT_CONSUMER_PREFERENCES };
+      return {
+        ...DEFAULT_CONSUMER_PREFERENCES,
+        whatsappOptIn: Boolean(profile.whatsappOptIn),
+        smsOptIn: Boolean(profile.smsOptIn),
+      };
     }
 
     return {
@@ -772,6 +712,8 @@ export class NotificacoesService {
       emailRewardRedeemed: existing.emailRewardRedeemed,
       emailPointsExpiring: existing.emailPointsExpiring,
       emailPromotions: existing.emailPromotions,
+      whatsappOptIn: Boolean(profile.whatsappOptIn),
+      smsOptIn: Boolean(profile.smsOptIn),
     };
   }
 
@@ -782,22 +724,91 @@ export class NotificacoesService {
     const profile = await this.getConsumerProfileByAuthId(authUserId);
     const now = new Date().toISOString();
 
+    const { whatsappOptIn, smsOptIn, ...emailInAppPrefs } = input;
+
     await db
       .insert(consumerNotificationPreferences)
       .values({
         consumerProfileId: profile.id,
-        ...input,
+        ...emailInAppPrefs,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         target: consumerNotificationPreferences.consumerProfileId,
         set: {
-          ...input,
+          ...emailInAppPrefs,
           updatedAt: now,
         },
       });
 
-    return input;
+    if (typeof whatsappOptIn === "boolean" || typeof smsOptIn === "boolean") {
+      await db
+        .update(consumerProfiles)
+        .set({
+          ...(typeof whatsappOptIn === "boolean"
+            ? {
+                whatsappOptIn,
+                whatsappOptInAt: whatsappOptIn ? now : null,
+              }
+            : {}),
+          ...(typeof smsOptIn === "boolean" ? { smsOptIn } : {}),
+          updatedAt: now,
+        })
+        .where(eq(consumerProfiles.id, profile.id));
+    }
+
+    return {
+      ...emailInAppPrefs,
+      whatsappOptIn:
+        typeof whatsappOptIn === "boolean" ? whatsappOptIn : Boolean(profile.whatsappOptIn),
+      smsOptIn: typeof smsOptIn === "boolean" ? smsOptIn : Boolean(profile.smsOptIn),
+    };
+  }
+
+  async unsubscribePromotionsByToken(token: string): Promise<boolean> {
+    const consumerProfileId = verifyUnsubscribeToken(token);
+    if (!consumerProfileId) {
+      return false;
+    }
+
+    const [profile] = await db
+      .select({ id: consumerProfiles.id })
+      .from(consumerProfiles)
+      .where(and(eq(consumerProfiles.id, consumerProfileId), isNull(consumerProfiles.deletedAt)))
+      .limit(1);
+
+    if (!profile) {
+      return false;
+    }
+
+    const now = new Date().toISOString();
+    await Promise.all([
+      db
+        .insert(consumerNotificationPreferences)
+        .values({
+          consumerProfileId: profile.id,
+          inAppEnabled: DEFAULT_CONSUMER_PREFERENCES.inAppEnabled,
+          emailPointsEarned: DEFAULT_CONSUMER_PREFERENCES.emailPointsEarned,
+          emailRewardUnlocked: DEFAULT_CONSUMER_PREFERENCES.emailRewardUnlocked,
+          emailRewardRedeemed: DEFAULT_CONSUMER_PREFERENCES.emailRewardRedeemed,
+          emailPointsExpiring: DEFAULT_CONSUMER_PREFERENCES.emailPointsExpiring,
+          emailPromotions: false,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: consumerNotificationPreferences.consumerProfileId,
+          set: {
+            emailPromotions: false,
+            updatedAt: now,
+          },
+        }),
+      db
+        .update(consumerProfiles)
+        .set({ emailOptIn: false, updatedAt: now })
+        .where(eq(consumerProfiles.id, profile.id)),
+    ]);
+
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -866,23 +877,37 @@ export class NotificacoesService {
         const ctaUrl = params.tenantSlug
           ? `${baseUrl}/painel/${params.tenantSlug}`
           : `${baseUrl}/painel`;
+        const preferencesUrl = params.authUserId
+          ? `${baseUrl}/perfil`
+          : buildPublicUnsubscribeUrl(params.consumerProfileId);
 
-        emailSent = await EmailService.getInstance().sendConsumerNotification(to, params.title, {
-          tenantName: params.tenantName,
-          badgeText: params.badgeText,
-          title: params.title,
-          body: params.body,
-          ctaLabel: "Ver no meu painel",
-          ctaUrl,
-          preferencesUrl: `${baseUrl}/perfil`,
-          accentColor: params.accentColor,
-        });
+        const insertedCount = await outboxService.enqueue([
+          {
+            tenantId: params.tenantId,
+            consumerProfileId: params.consumerProfileId,
+            notificationId: createdId,
+            channel: "email",
+            recipientAddress: to,
+            subject: params.title,
+            dedupeKey: params.dedupeKey ? `${params.dedupeKey}:email` : null,
+            payload: {
+              templateParams: {
+                tenantName: params.tenantName,
+                badgeText: params.badgeText,
+                title: params.title,
+                body: params.body,
+                ctaLabel: "Ver no meu painel",
+                ctaUrl,
+                preferencesUrl,
+                accentColor: params.accentColor,
+              },
+            },
+          },
+        ]);
 
-        if (emailSent && createdId) {
-          await db
-            .update(notifications)
-            .set({ emailSent: true })
-            .where(eq(notifications.id, createdId));
+        if (insertedCount > 0 && env.NODE_ENV !== "test") {
+          const batchRes = await outboxService.processPendingBatch({ limit: 20 });
+          emailSent = batchRes.sent > 0;
         }
       }
     }

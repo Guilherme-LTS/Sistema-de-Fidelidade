@@ -317,9 +317,19 @@ export class CaptacaoService {
           consentIp: params.ipAddress || null,
           consentUserAgent: params.userAgent || null,
         })
+        .onConflictDoNothing({ target: consumerProfiles.document })
         .returning();
 
-      profile = createdProfile;
+      if (createdProfile) {
+        profile = createdProfile;
+      } else {
+        const [retriedProfile] = await tx
+          .select()
+          .from(consumerProfiles)
+          .where(eq(consumerProfiles.document, cleanedCpf))
+          .limit(1);
+        profile = retriedProfile;
+      }
     } else if (params.name?.trim() && !profile.name) {
       const [updatedProfile] = await tx
         .update(consumerProfiles)
@@ -355,9 +365,25 @@ export class CaptacaoService {
           tenantId: params.tenantId,
           consumerProfileId: profile.id,
         })
+        .onConflictDoNothing()
         .returning();
 
-      customer = createdCustomer;
+      if (createdCustomer) {
+        customer = createdCustomer;
+      } else {
+        const [retriedCustomer] = await tx
+          .select()
+          .from(customers)
+          .where(
+            and(
+              eq(customers.tenantId, params.tenantId),
+              eq(customers.consumerProfileId, profile.id),
+              isNull(customers.deletedAt)
+            )
+          )
+          .limit(1);
+        customer = retriedCustomer;
+      }
     }
 
     // Lock no cliente para serializar claims concorrentes de bônus
@@ -532,6 +558,18 @@ export class CaptacaoService {
         userAgent: input.userAgent,
       });
 
+      if (
+        resolvedProfile.authUserId ||
+        (resolvedProfile.contactEmail &&
+          resolvedProfile.emailVerifiedAt &&
+          resolvedProfile.contactEmail !== normalizedEmail)
+      ) {
+        throw new AppError(
+          "Este CPF já possui um e-mail verificado cadastrado. Para alterá-lo, acesse seu perfil com senha.",
+          409
+        );
+      }
+
       // Cooldown de reenvio (60s) + limite por hora (5)
       const cooldownMs = Date.now() - OTP_RESEND_COOLDOWN_SECONDS * 1000;
       const hourAgoIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
@@ -569,14 +607,17 @@ export class CaptacaoService {
     const codeHash = hashOtpCode(code, profile.id, normalizedEmail);
     const expiresAt = new Date(Date.now() + OTP_EXPIRATION_MINUTES * 60 * 1000).toISOString();
 
-    await db.insert(contactVerifications).values({
-      consumerProfileId: profile.id,
-      tenantId: tenant.id,
-      channel: "email",
-      targetValue: normalizedEmail,
-      codeHash,
-      expiresAt,
-    });
+    const [insertedVerif] = await db
+      .insert(contactVerifications)
+      .values({
+        consumerProfileId: profile.id,
+        tenantId: tenant.id,
+        channel: "email",
+        targetValue: normalizedEmail,
+        codeHash,
+        expiresAt,
+      })
+      .returning({ id: contactVerifications.id });
 
     const sent = await EmailService.getInstance().sendOtpEmail(
       normalizedEmail,
@@ -586,6 +627,7 @@ export class CaptacaoService {
     );
 
     if (!sent) {
+      await db.delete(contactVerifications).where(eq(contactVerifications.id, insertedVerif.id));
       throw new AppError(
         "Não foi possível enviar o e-mail de verificação no momento. Tente novamente em instantes.",
         502
@@ -645,28 +687,35 @@ export class CaptacaoService {
 
       await tx.execute(sql`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`);
 
+      if (
+        profile.authUserId ||
+        (profile.contactEmail && profile.emailVerifiedAt && profile.contactEmail !== normalizedEmail)
+      ) {
+        throw new AppError(
+          "Este CPF já possui um e-mail verificado cadastrado. Para alterá-lo, acesse seu perfil com senha.",
+          409
+        );
+      }
+
       const [verification] = await tx
         .select()
         .from(contactVerifications)
         .where(
           and(
             eq(contactVerifications.consumerProfileId, profile.id),
+            eq(contactVerifications.tenantId, tenant.id),
             eq(contactVerifications.channel, "email"),
             eq(contactVerifications.targetValue, normalizedEmail),
             isNull(contactVerifications.consumedAt)
           )
         )
         .orderBy(desc(contactVerifications.createdAt))
-        .limit(1);
+        .limit(1)
+        .for("update");
 
       if (!verification) {
         throw new AppError("Nenhum código pendente encontrado. Solicite um novo código.", 400);
       }
-
-      // Lock na verificação
-      await tx.execute(
-        sql`SELECT id FROM contact_verifications WHERE id = ${verification.id} FOR UPDATE`
-      );
 
       const nowIso = new Date().toISOString();
       if (new Date(verification.expiresAt).getTime() <= Date.now()) {
@@ -914,6 +963,22 @@ export class CaptacaoService {
         ipAddress: input.ipAddress,
         userAgent: input.userAgent,
       });
+
+      const recentReviewRes = await tx.execute<{ has_recent: boolean }>(sql`
+        SELECT EXISTS (
+          SELECT 1 FROM tenant_reviews
+          WHERE tenant_id = ${tenant.id}
+            AND consumer_profile_id = ${profile.id}
+            AND created_at >= NOW() - INTERVAL '24 hours'
+        ) AS has_recent
+      `);
+
+      if (recentReviewRes.rows[0]?.has_recent) {
+        throw new AppError(
+          "Você já enviou uma avaliação nas últimas 24 horas. Obrigado pelo seu feedback!",
+          429
+        );
+      }
 
       const nowIso = new Date().toISOString();
       let phoneBonusAwarded = 0;

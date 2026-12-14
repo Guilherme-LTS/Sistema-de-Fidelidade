@@ -4,6 +4,7 @@ import { successResponse, errorResponse } from "../../shared/http/response.js";
 import { db } from "../../infra/database/db.js";
 import { transactions, expirations, expirationItems, auditLogs, customers, consumerProfiles } from "../../infra/database/schema.js";
 import { sql, lt, and, gt, eq } from "drizzle-orm";
+import { env } from "../../config/env.js";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
 import { outboxService } from "../notificacoes/outbox.service.js";
 
@@ -18,7 +19,7 @@ function verifyBearerSecret(authHeader: string | undefined, expectedSecret: stri
 export const cronController = {
   async processExpirations(request: FastifyRequest, reply: FastifyReply) {
     const authHeader = request.headers.authorization;
-    const cronSecret = process.env.CRON_SECRET;
+    const cronSecret = process.env.CRON_SECRET || env.CRON_SECRET;
 
     if (!verifyBearerSecret(authHeader, cronSecret)) {
       return reply.status(401).send(errorResponse("Acesso negado ao webhook de Cron", "UNAUTHORIZED"));
@@ -116,7 +117,7 @@ export const cronController = {
 
   async notifyExpiringPoints(request: FastifyRequest, reply: FastifyReply) {
     const authHeader = request.headers.authorization;
-    const cronSecret = process.env.CRON_SECRET;
+    const cronSecret = process.env.CRON_SECRET || env.CRON_SECRET;
 
     if (!verifyBearerSecret(authHeader, cronSecret)) {
       return reply.status(401).send(errorResponse("Acesso negado ao webhook de Cron", "UNAUTHORIZED"));
@@ -136,7 +137,7 @@ export const cronController = {
 
   async processOutbox(request: FastifyRequest, reply: FastifyReply) {
     const authHeader = request.headers.authorization;
-    const cronSecret = process.env.CRON_SECRET;
+    const cronSecret = process.env.CRON_SECRET || env.CRON_SECRET;
 
     if (!verifyBearerSecret(authHeader, cronSecret)) {
       return reply.status(401).send(errorResponse("Acesso negado ao webhook de Cron", "UNAUTHORIZED"));

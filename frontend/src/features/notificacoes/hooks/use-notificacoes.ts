@@ -61,9 +61,15 @@ export function useNotificationCampaigns(tenantId?: string) {
     mutationFn: (payload: SendCampaignPayload) => sendNotificationCampaign(payload),
     onSuccess: (campaign) => {
       queryClient.invalidateQueries({ queryKey: ["notificacoes-campanhas", tenantId] })
-      toast.success(
-        `Campanha enviada! ${campaign.inAppSentCount} notificações no painel e ${campaign.emailSentCount} e-mails disparados.`
-      )
+      if (campaign.status === "queued") {
+        toast.success(
+          `Campanha iniciada! ${campaign.inAppSentCount} no painel; primeiros ${campaign.emailSentCount} e-mails processados e o restante segue na fila automática.`
+        )
+      } else {
+        toast.success(
+          `Campanha enviada! ${campaign.inAppSentCount} notificações no painel e ${campaign.emailSentCount} e-mails disparados.`
+        )
+      }
     },
     onError: (err: Error) => {
       toast.error(err.message || "Erro ao enviar campanha.")

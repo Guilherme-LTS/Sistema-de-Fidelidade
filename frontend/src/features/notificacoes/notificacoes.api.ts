@@ -95,6 +95,8 @@ export type ConsumerNotificationPreferences = {
   emailRewardRedeemed: boolean
   emailPointsExpiring: boolean
   emailPromotions: boolean
+  whatsappOptIn?: boolean
+  smsOptIn?: boolean
 }
 
 // B2B Admin APIs

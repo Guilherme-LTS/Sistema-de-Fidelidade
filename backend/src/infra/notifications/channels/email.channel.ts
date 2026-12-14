@@ -34,7 +34,7 @@ export class EmailChannel implements INotificationChannel {
       };
     }
 
-    const ok = await EmailService.getInstance().sendConsumerNotification(
+    const res = await EmailService.getInstance().sendConsumerNotificationDetailed(
       msg.recipientAddress,
       msg.subject || templateParams.title,
       templateParams
@@ -42,10 +42,10 @@ export class EmailChannel implements INotificationChannel {
 
     return {
       id: msg.id,
-      success: ok,
-      retryable: !ok,
-      providerMessageId: ok ? `resend:${msg.id}` : null,
-      error: ok ? null : "RESEND_SEND_FAILED",
+      success: res.ok,
+      retryable: !res.ok,
+      providerMessageId: res.id || (res.ok ? `resend:${msg.id}` : null),
+      error: res.ok ? null : "RESEND_SEND_FAILED",
     };
   }
 
@@ -90,19 +90,19 @@ export class EmailChannel implements INotificationChannel {
     }
 
     if (validItems.length > 0) {
-      const sentAddresses = await EmailService.getInstance().sendConsumerNotificationBatch(
+      const batchResults = await EmailService.getInstance().sendConsumerNotificationBatchDetailed(
         validItems.map(({ to, subject, templateParams }) => ({ to, subject, templateParams }))
       );
-      const sentSet = new Set(sentAddresses);
 
-      for (const item of validItems) {
-        const ok = sentSet.has(item.to);
+      for (const entry of batchResults) {
+        const item = validItems[entry.index];
+        if (!item) continue;
         resultsMap.set(item.msgId, {
           id: item.msgId,
-          success: ok,
-          retryable: !ok,
-          providerMessageId: ok ? `resend-batch:${item.msgId}` : null,
-          error: ok ? null : "RESEND_BATCH_DELIVERY_FAILED",
+          success: entry.ok,
+          retryable: !entry.ok,
+          providerMessageId: entry.id || (entry.ok ? `resend-batch:${item.msgId}` : null),
+          error: entry.ok ? null : "RESEND_BATCH_DELIVERY_FAILED",
         });
       }
     }

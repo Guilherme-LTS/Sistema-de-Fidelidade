@@ -172,6 +172,7 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
 
         {tenantSlug && tenantSlug !== "Geral" && searchedCpf && (
           <QuickContactCaptureCard
+            key={`${tenantSlug}-${searchedCpf}`}
             tenantSlug={tenantSlug}
             cpf={searchedCpf}
             pointName={tenantPointName}
@@ -337,14 +338,14 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
         {searchedCpf && globalResult.memberships.length > 0 && (() => {
           const targetMembership =
             globalResult.memberships.find(
-              (m) =>
-                (m.bonusOffers?.emailBonusPoints ?? 0) > 0 ||
-                (m.bonusOffers?.phoneBonusPoints ?? 0) > 0
-            ) || globalResult.memberships[0]
+              (m) => m.bonusOffers?.emailCaptureEnabled || m.bonusOffers?.phoneCaptureEnabled
+            )
           if (!targetMembership?.tenant_slug) return null
           return (
             <QuickContactCaptureCard
+              key={`${targetMembership.tenant_slug}-${searchedCpf}`}
               tenantSlug={targetMembership.tenant_slug}
+              tenantName={targetMembership.tenant_name}
               cpf={searchedCpf}
               pointName={getPointName(targetMembership.tenant_point_name)}
               contactStatus={globalResult.contactStatus}

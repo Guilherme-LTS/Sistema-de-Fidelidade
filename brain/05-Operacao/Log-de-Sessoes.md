@@ -16,6 +16,15 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-13 — Hardening Completo Pós-Regressão (P0 + P1 + P2) (`fix/hardening-notificacoes-captacao`)
+- **Segurança & Privacidade (P0)**:
+  - Bloqueado sequestro de `contact_email` via CPF (`requestEmailOtp`/`verifyEmailOtp` retornam HTTP `409` caso já exista e-mail verificado diferente ou `authUserId`).
+  - Lock atômico `.for("update")` + filtro `tenant_id` no OTP (impede replay cross-tenant), inserções idempotentes `onConflictDoNothing` em `resolveOrCreateCustomerInTx`, trava anti-review-bombing (1 avaliação/CPF/24h por tenant) e remoção de `maskedEmail`/`maskedPhone` dos endpoints públicos de `quick-check` (além de sincronização de `contact_email` no signup).
+- **Confiabilidade, LGPD & Performance (P1/P2)**:
+  - `EmailChannel` com mapeamento exato por índice (`sendConsumerNotificationBatchDetailed`) e `OutboxService` com atualização em lote via `jsonb_to_recordset` (fim do N+1 de `UPDATE`s) + `AbortSignal.timeout(10s)` nos adaptadores Meta Cloud API e Zenvia.
+  - Descadastro LGPD 1-clique assinado por HMAC-SHA256 (`GET/POST /public/notificacoes/unsubscribe`, `unsubscribe-token.ts`) para leads sem senha, toggle real de revogação WhatsApp/SMS em `/perfil`, roteamento de e-mails transacionais pelo Outbox, `OTP_SECRET`/`CRON_SECRET` validados em `env.ts` e workflow `.github/workflows/cron.yml`.
+- **QA**: `backend npm run check` (19/19 suítes, 63/63 testes com `http-routes-hardening.test.ts` via `app.inject`) e `frontend pnpm check` aprovados.
+
 ## 2026-12-13 — Etapa 2: Arquitetura Outbox Multi-Canal (`feat/notificacoes-outbox-multicanal`)
 - **Banco & RLS (`0009_add_notification_outbox.sql`)**: Criada tabela `notification_outbox` com RLS ativo, índice parcial único em `dedupe_key` e índice composto `(status, next_attempt_at)`.
 - **Adaptadores Oficiais (`backend/src/infra/notifications/channels/`)**: Criada interface `INotificationChannel` com `EmailChannel` (Resend Batch), `WhatsAppCloudChannel` (exclusivamente **Meta Cloud API** oficial via templates aprovados) e `SmsChannel` (Zenvia v2 com normalizador GSM-7 `normalizeSmsTextGsm7` de 160 chars). Variáveis opcionais adicionadas em `env.ts` e `.env.example`.

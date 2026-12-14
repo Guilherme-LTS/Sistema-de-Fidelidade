@@ -1,0 +1,48 @@
+name: Pontus Background Cron Jobs
+
+on:
+  schedule:
+    # Drena fila outbox multicanal (E-mail / WhatsApp / SMS) a cada 5 minutos
+    - cron: "*/5 * * * *"
+    # Expira pontos vencidos e envia lembretes de expiração diariamente às 06:00 UTC (03:00 BRT)
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  process-outbox:
+    name: Process Notification Outbox
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /webhooks/cron/process-outbox
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$BACKEND_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Skipping process-outbox: BACKEND_URL or CRON_SECRET secret is not configured."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 30 \
+            -X POST "${BACKEND_URL%/}/webhooks/cron/process-outbox" \
+            -H "Authorization: Bearer ${CRON_SECRET}"
+
+  daily-loyalty-crons:
+    name: Expire Points & Notify Expiring
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 6 * * *'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /webhooks/cron/expire and /notify-expiring
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$BACKEND_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Skipping daily crons: BACKEND_URL or CRON_SECRET secret is not configured."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 30 \
+            -X POST "${BACKEND_URL%/}/webhooks/cron/expire" \
+            -H "Authorization: Bearer ${CRON_SECRET}"
+          curl --fail --silent --show-error --max-time 30 \
+            -X POST "${BACKEND_URL%/}/webhooks/cron/notify-expiring" \
+            -H "Authorization: Bearer ${CRON_SECRET}"

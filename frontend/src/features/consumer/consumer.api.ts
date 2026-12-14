@@ -4,11 +4,11 @@ export interface QuickCheckContactStatus {
   hasVerifiedEmail: boolean
   hasPhone: boolean
   whatsappOptIn: boolean
-  maskedEmail: string | null
-  maskedPhone: string | null
 }
 
 export interface QuickCheckBonusOffers {
+  emailCaptureEnabled?: boolean
+  phoneCaptureEnabled?: boolean
   emailBonusPoints: number
   phoneBonusPoints: number
   reviewBonusPoints: number

@@ -99,6 +99,7 @@ export class WhatsAppCloudChannel implements INotificationChannel {
           Authorization: `Bearer ${env.META_WHATSAPP_ACCESS_TOKEN}`,
         },
         body: JSON.stringify(bodyPayload),
+        signal: AbortSignal.timeout(10_000),
       });
 
       const data = (await response.json().catch(() => null)) as

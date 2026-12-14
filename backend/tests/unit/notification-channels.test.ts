@@ -8,6 +8,10 @@ import {
   buildWhatsAppTemplatePayload,
 } from "../../src/infra/notifications/channels/whatsapp-cloud.channel.js";
 import { computeNextAttemptAt } from "../../src/modules/notificacoes/outbox.service.js";
+import {
+  createUnsubscribeToken,
+  verifyUnsubscribeToken,
+} from "../../src/modules/notificacoes/unsubscribe-token.js";
 
 describe("Multi-Channel Notification Adapters & Outbox Backoff", () => {
   it("normalizes Portuguese SMS text into GSM-7 ASCII and enforces 160-char ceiling", () => {
@@ -89,5 +93,16 @@ describe("Multi-Channel Notification Adapters & Outbox Backoff", () => {
       expect(res.retryable).toBe(false);
       expect(res.error).toBe("ZENVIA_SMS_NOT_CONFIGURED");
     }
+  });
+
+  it("signs and verifies LGPD unsubscribe HMAC tokens cleanly", () => {
+    const profileId = "11111111-1111-4000-8000-000000000099";
+    const token = createUnsubscribeToken(profileId);
+    expect(verifyUnsubscribeToken(token)).toBe(profileId);
+
+    const [payload, sig] = token.split(".");
+    const tampered = `${payload}.${sig.slice(0, -2)}AA`;
+    expect(verifyUnsubscribeToken(tampered)).toBeNull();
+    expect(verifyUnsubscribeToken("invalid-token")).toBeNull();
   });
 });

@@ -4,7 +4,6 @@ import { Bell } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useConsumerNotificationPreferences } from "../hooks/use-notificacoes"
 import type { ConsumerNotificationPreferences } from "../notificacoes.api"
@@ -117,17 +116,24 @@ export function ConsumerPreferencesCard() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4 rounded-lg border p-3.5 bg-muted/30">
+            <div className="flex items-center justify-between gap-4 rounded-lg border p-3.5 bg-card shadow-sm">
               <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <Label className="text-sm font-medium text-muted-foreground">Alertas via WhatsApp</Label>
-                  <Badge variant="secondary" className="text-[10px]">Em breve</Badge>
-                </div>
+                <Label className="text-sm font-medium">Alertas e Novidades via WhatsApp / SMS</Label>
                 <p className="text-xs text-muted-foreground">
-                  Receba comprovantes de pontuação e resgate diretamente no celular.
+                  Autorize ou revogue a qualquer momento o recebimento de avisos e promoções no seu celular (LGPD).
                 </p>
               </div>
-              <Switch disabled />
+              <Switch
+                checked={Boolean(prefs.whatsappOptIn)}
+                disabled={mutation.isPending}
+                onCheckedChange={(v) => {
+                  mutation.mutate({
+                    ...prefs,
+                    whatsappOptIn: v,
+                    smsOptIn: v,
+                  })
+                }}
+              />
             </div>
           </>
         )}

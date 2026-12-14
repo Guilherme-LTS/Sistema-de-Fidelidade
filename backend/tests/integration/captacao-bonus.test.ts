@@ -18,6 +18,8 @@ import { notificacoesService } from "../../src/modules/notificacoes/notificacoes
 
 const TENANT_ID = "eeeeeeee-eeee-4000-8000-000000000001";
 const TENANT_SLUG = "bistro-captacao-test-ci";
+const TENANT_B_ID = "eeeeeeee-eeee-4000-8000-000000000002";
+const TENANT_B_SLUG = "bistro-captacao-b-test-ci";
 
 function buildValidCpf(prefix9: string): string {
   const digits = prefix9.split("").map((d) => Number(d));
@@ -54,16 +56,24 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
     const profileIds = [...profiles, ...profiles2].map((p) => p.id);
 
     await db.delete(notifications).where(eq(notifications.tenantId, TENANT_ID));
+    await db.delete(notifications).where(eq(notifications.tenantId, TENANT_B_ID));
     await db.delete(tenantReviews).where(eq(tenantReviews.tenantId, TENANT_ID));
+    await db.delete(tenantReviews).where(eq(tenantReviews.tenantId, TENANT_B_ID));
     await db.delete(customerBonusClaims).where(eq(customerBonusClaims.tenantId, TENANT_ID));
+    await db.delete(customerBonusClaims).where(eq(customerBonusClaims.tenantId, TENANT_B_ID));
     await db.delete(contactVerifications).where(eq(contactVerifications.tenantId, TENANT_ID));
+    await db.delete(contactVerifications).where(eq(contactVerifications.tenantId, TENANT_B_ID));
     await db.delete(transactions).where(eq(transactions.tenantId, TENANT_ID));
+    await db.delete(transactions).where(eq(transactions.tenantId, TENANT_B_ID));
     await db.delete(customers).where(eq(customers.tenantId, TENANT_ID));
+    await db.delete(customers).where(eq(customers.tenantId, TENANT_B_ID));
     for (const pid of profileIds) {
       await db.delete(customers).where(eq(customers.consumerProfileId, pid));
     }
     await db.delete(tenantBonusSettings).where(eq(tenantBonusSettings.tenantId, TENANT_ID));
+    await db.delete(tenantBonusSettings).where(eq(tenantBonusSettings.tenantId, TENANT_B_ID));
     await db.delete(tenants).where(eq(tenants.id, TENANT_ID));
+    await db.delete(tenants).where(eq(tenants.id, TENANT_B_ID));
     for (const pid of profileIds) {
       await db.delete(consumerProfiles).where(eq(consumerProfiles.id, pid));
     }
@@ -72,14 +82,24 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
   beforeAll(async () => {
     await cleanupTestData();
 
-    await db.insert(tenants).values({
-      id: TENANT_ID,
-      name: "Bistrô Captação Teste",
-      slug: TENANT_SLUG,
-      pointName: "Moedas",
-      loyaltyExpirationDays: 90,
-      isActive: true,
-    });
+    await db.insert(tenants).values([
+      {
+        id: TENANT_ID,
+        name: "Bistrô Captação Teste",
+        slug: TENANT_SLUG,
+        pointName: "Moedas",
+        loyaltyExpirationDays: 90,
+        isActive: true,
+      },
+      {
+        id: TENANT_B_ID,
+        name: "Bistrô Captação B Teste",
+        slug: TENANT_B_SLUG,
+        pointName: "Pontos",
+        loyaltyExpirationDays: 90,
+        isActive: true,
+      },
+    ]);
   });
 
   afterAll(async () => {
@@ -119,6 +139,18 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         return true;
       });
 
+    // P2-2: Failed email send (502) must remove OTP row so immediate retry does not hit 60s cooldown
+    otpSpy.mockResolvedValueOnce(false);
+    await expect(
+      captacaoService.requestEmailOtp({
+        tenantSlug: TENANT_SLUG,
+        cpf: CPF_LEAD_1,
+        email: "lead1@example.com",
+        name: "Lead Um",
+        lgpdConsent: true,
+      })
+    ).rejects.toMatchObject({ statusCode: 502 });
+
     const reqRes = await captacaoService.requestEmailOtp({
       tenantSlug: TENANT_SLUG,
       cpf: CPF_LEAD_1,
@@ -129,8 +161,28 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
 
     expect(reqRes.sent).toBe(true);
     expect(reqRes.maskedEmail).toBe("le***@example.com");
-    expect(otpSpy).toHaveBeenCalledTimes(1);
+    expect(otpSpy).toHaveBeenCalledTimes(2);
     expect(capturedCode).toMatch(/^\d{6}$/);
+
+    // P0-3a: Link Lead 1 to Tenant B, then prove OTP issued for Tenant A cannot verify on Tenant B
+    const [lead1Profile] = await db
+      .select({ id: consumerProfiles.id })
+      .from(consumerProfiles)
+      .where(eq(consumerProfiles.document, CPF_LEAD_1))
+      .limit(1);
+    await db
+      .insert(customers)
+      .values({ tenantId: TENANT_B_ID, consumerProfileId: lead1Profile.id })
+      .onConflictDoNothing();
+
+    await expect(
+      captacaoService.verifyEmailOtp({
+        tenantSlug: TENANT_B_SLUG,
+        cpf: CPF_LEAD_1,
+        email: "lead1@example.com",
+        code: capturedCode,
+      })
+    ).rejects.toMatchObject({ statusCode: 400 });
 
     // Wrong code increments attempts
     await expect(
@@ -154,8 +206,7 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
     expect(verifyRes.bonusPointsAwarded).toBe(15);
     expect(verifyRes.alreadyClaimed).toBe(false);
 
-    // Re-verifying a second email later must NOT grant duplicate email bonus
-    // Remove cooldown timestamp on previous verification row so a new OTP can be requested in test
+    // P0-1: Trying to overwrite an already-verified CPF email with a different address must fail with 409
     const [profile] = await db
       .select()
       .from(consumerProfiles)
@@ -167,17 +218,27 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
       .set({ createdAt: new Date(Date.now() - 120 * 1000).toISOString() })
       .where(eq(contactVerifications.consumerProfileId, profile.id));
 
+    await expect(
+      captacaoService.requestEmailOtp({
+        tenantSlug: TENANT_SLUG,
+        cpf: CPF_LEAD_1,
+        email: "attacker@example.com",
+        lgpdConsent: true,
+      })
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    // Re-verifying the SAME email later must NOT grant duplicate email bonus
     await captacaoService.requestEmailOtp({
       tenantSlug: TENANT_SLUG,
       cpf: CPF_LEAD_1,
-      email: "lead1-alt@example.com",
+      email: "lead1@example.com",
       lgpdConsent: true,
     });
 
     const secondVerify = await captacaoService.verifyEmailOtp({
       tenantSlug: TENANT_SLUG,
       cpf: CPF_LEAD_1,
-      email: "lead1-alt@example.com",
+      email: "lead1@example.com",
       code: capturedCode,
     });
 
@@ -249,7 +310,17 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
     expect(noPurchaseReview.bonusPointsAwarded).toBe(0);
     expect(noPurchaseReview.requiresPurchaseForBonus).toBe(true);
 
-    // Record a real purchase for Lead 2
+    // P0-3c: Immediate 2nd review within 24h is blocked with 429 (anti review-bombing)
+    await expect(
+      captacaoService.submitReview({
+        tenantSlug: TENANT_SLUG,
+        cpf: CPF_LEAD_2,
+        rating: 1,
+        comment: "Spam review bombing",
+      })
+    ).rejects.toMatchObject({ statusCode: 429 });
+
+    // Record a real purchase for Lead 2 and backdate first review > 24h (still inside 30d bonus cooldown window)
     const [profile2] = await db
       .select()
       .from(consumerProfiles)
@@ -262,6 +333,11 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         and(eq(customers.tenantId, TENANT_ID), eq(customers.consumerProfileId, profile2.id))
       )
       .limit(1);
+
+    await db
+      .update(tenantReviews)
+      .set({ createdAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString() })
+      .where(eq(tenantReviews.id, noPurchaseReview.reviewId));
 
     const now = new Date();
     await db.insert(transactions).values({
@@ -285,7 +361,12 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
     expect(validReview.bonusPointsAwarded).toBe(10);
     expect(validReview.cooldownActive).toBe(false);
 
-    // Immediate next review hits 30-day cooldown -> saved with 0 bonus
+    // Backdate validReview > 24h so a new review is allowed, but still inside 30d bonus cooldown window
+    await db
+      .update(tenantReviews)
+      .set({ createdAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString() })
+      .where(eq(tenantReviews.id, validReview.reviewId));
+
     const cooldownReview = await captacaoService.submitReview({
       tenantSlug: TENANT_SLUG,
       cpf: CPF_LEAD_2,

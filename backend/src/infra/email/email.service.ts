@@ -43,20 +43,20 @@ export class EmailService {
     }
   }
 
-  async sendConsumerNotification(
+  async sendConsumerNotificationDetailed(
     to: string,
     subject: string,
     templateParams: NotificationEmailTemplateParams
-  ): Promise<boolean> {
+  ): Promise<{ ok: boolean; id: string | null }> {
     // Em testes automatizados não dispara chamadas reais à API do Resend
     if (env.NODE_ENV === 'test') {
-      return false;
+      return { ok: false, id: null };
     }
 
     const htmlContent = notificationEmailTemplate(templateParams);
 
     try {
-      const { error } = await this.resend.emails.send({
+      const { data, error } = await this.resend.emails.send({
         from: 'Pontus <no-reply@usepontus.com.br>',
         to,
         subject,
@@ -65,33 +65,44 @@ export class EmailService {
 
       if (error) {
         console.error('[EmailService] Erro ao enviar notificação via Resend:', error);
-        return false;
+        return { ok: false, id: null };
       }
 
-      return true;
+      return { ok: true, id: data?.id || null };
     } catch (error) {
       console.error('[EmailService] Exceção ao enviar notificação via Resend:', error);
-      return false;
+      return { ok: false, id: null };
     }
+  }
+
+  async sendConsumerNotification(
+    to: string,
+    subject: string,
+    templateParams: NotificationEmailTemplateParams
+  ): Promise<boolean> {
+    const res = await this.sendConsumerNotificationDetailed(to, subject, templateParams);
+    return res.ok;
   }
 
   /**
    * Dispara notificações por e-mail em lote utilizando a Batch API do Resend
-   * (até 100 e-mails por requisição HTTP), reduzindo drasticamente a latência de campanhas.
+   * preservando o índice exato de cada destinatário e o ID real retornado pelo provedor.
    */
-  async sendConsumerNotificationBatch(
+  async sendConsumerNotificationBatchDetailed(
     items: Array<{
       to: string;
       subject: string;
       templateParams: NotificationEmailTemplateParams;
     }>
-  ): Promise<string[]> {
+  ): Promise<Array<{ index: number; to: string; ok: boolean; id: string | null }>> {
     if (env.NODE_ENV === 'test' || items.length === 0) {
-      return [];
+      return items.map((item, index) => ({ index, to: item.to, ok: false, id: null }));
     }
 
     const RESEND_BATCH_LIMIT = 100;
-    const sentRecipients: string[] = [];
+    const results: Array<{ index: number; to: string; ok: boolean; id: string | null }> = items.map(
+      (item, index) => ({ index, to: item.to, ok: false, id: null })
+    );
 
     for (let i = 0; i < items.length; i += RESEND_BATCH_LIMIT) {
       const chunk = items.slice(i, i + RESEND_BATCH_LIMIT);
@@ -109,20 +120,45 @@ export class EmailService {
           continue;
         }
         if (data?.data && Array.isArray(data.data)) {
-          data.data.forEach((entry, idx) => {
-            if (entry?.id && chunk[idx]) {
-              sentRecipients.push(chunk[idx].to);
+          data.data.forEach((entry, chunkIdx) => {
+            const globalIdx = i + chunkIdx;
+            if (entry?.id && results[globalIdx]) {
+              results[globalIdx] = {
+                index: globalIdx,
+                to: items[globalIdx].to,
+                ok: true,
+                id: entry.id,
+              };
             }
           });
         } else {
-          sentRecipients.push(...chunk.map((item) => item.to));
+          chunk.forEach((item, chunkIdx) => {
+            const globalIdx = i + chunkIdx;
+            results[globalIdx] = {
+              index: globalIdx,
+              to: item.to,
+              ok: true,
+              id: null,
+            };
+          });
         }
       } catch (error) {
         console.error('[EmailService] Exceção ao enviar lote via Resend Batch:', error);
       }
     }
 
-    return sentRecipients;
+    return results;
+  }
+
+  async sendConsumerNotificationBatch(
+    items: Array<{
+      to: string;
+      subject: string;
+      templateParams: NotificationEmailTemplateParams;
+    }>
+  ): Promise<string[]> {
+    const detailed = await this.sendConsumerNotificationBatchDetailed(items);
+    return detailed.filter((r) => r.ok).map((r) => r.to);
   }
 
   /**

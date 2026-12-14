@@ -23,6 +23,8 @@ const envSchema = z.object({
   META_WHATSAPP_API_VERSION: z.string().default("v21.0"),
   ZENVIA_API_TOKEN: z.string().optional(),
   ZENVIA_SMS_FROM: z.string().optional(),
+  CRON_SECRET: z.string().min(16).optional(),
+  OTP_SECRET: z.string().min(16).optional(),
 }).superRefine((data, ctx) => {
   if (data.NODE_ENV === "production") {
     if (!data.STRIPE_SECRET_KEY) {
@@ -37,6 +39,13 @@ const envSchema = z.object({
         code: z.ZodIssueCode.custom,
         message: "STRIPE_WEBHOOK_SECRET é obrigatória em produção.",
         path: ["STRIPE_WEBHOOK_SECRET"],
+      });
+    }
+    if (!data.CRON_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "CRON_SECRET é obrigatória em produção.",
+        path: ["CRON_SECRET"],
       });
     }
   }
@@ -59,6 +68,8 @@ const testFallbacks: Partial<Record<keyof Env, any>> = {
   RESEND_API_KEY: process.env.RESEND_API_KEY || "re_test_key_12345",
   STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || "sk_test_dummy_key_for_ci",
   STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || "whsec_dummy_secret_for_ci",
+  CRON_SECRET: process.env.CRON_SECRET || "test-cron-secret-value-12345",
+  OTP_SECRET: process.env.OTP_SECRET || "test-otp-secret-value-12345",
 };
 
 /**
