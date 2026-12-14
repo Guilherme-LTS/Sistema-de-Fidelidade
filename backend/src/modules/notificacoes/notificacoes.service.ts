@@ -18,6 +18,7 @@ import {
   DEFAULT_NOTIFICATION_SETTINGS,
   renderNotificationTemplate,
 } from "./template-engine.js";
+import { outboxService, type OutboxEnqueueItem } from "./outbox.service.js";
 
 export type NotificationSegment = "all" | "with_points" | "active_30d" | "inactive_30d";
 
@@ -59,7 +60,6 @@ export type SendCampaignInput = {
 };
 
 const MAX_CAMPAIGNS_PER_24H = 5;
-const MAX_EMAILS_PER_CAMPAIGN = 500;
 
 const DEFAULT_CONSUMER_PREFERENCES: ConsumerPreferencesInput = {
   inAppEnabled: true,
@@ -520,79 +520,65 @@ export class NotificacoesService {
     }
 
     // Bulk insert das notificações in-app
+    const notificationIdByProfile = new Map<string, string>();
     if (notificationsToInsert.length > 0) {
-      await db.insert(notifications).values(notificationsToInsert);
+      const insertedNotifs = await db
+        .insert(notifications)
+        .values(notificationsToInsert)
+        .returning({
+          id: notifications.id,
+          consumerProfileId: notifications.consumerProfileId,
+        });
+      for (const n of insertedNotifs) {
+        notificationIdByProfile.set(n.consumerProfileId, n.id);
+      }
     }
 
-    // Envio de e-mails em lote via Resend Batch API (até 100 por chamada) com teto anti-abuso
+    // Enfileira e-mails no Outbox Transacional (suporta qualquer volume; cron drena lotes restantes)
     let emailSentCount = 0;
     if (emailJobs.length > 0) {
-      const cappedJobs = emailJobs.slice(0, MAX_EMAILS_PER_CAMPAIGN);
-      const authIdsToLookup = cappedJobs
+      const authIdsToLookup = emailJobs
         .filter((j) => !j.contactEmail && j.authUserId)
         .map((j) => j.authUserId as string);
       const emailMap = await this.fetchEmailsByAuthUserIds(authIdsToLookup);
-      const emailService = EmailService.getInstance();
 
-      const batchItems: Array<{
-        consumerProfileId: string;
-        to: string;
-        subject: string;
-        templateParams: {
-          tenantName: string;
-          badgeText: string;
-          title: string;
-          body: string;
-          ctaLabel: string;
-          ctaUrl: string;
-          preferencesUrl: string;
-          accentColor: "accent";
-        };
-      }> = [];
-
-      for (const job of cappedJobs) {
+      const outboxItems: OutboxEnqueueItem[] = [];
+      for (const job of emailJobs) {
         const to = job.contactEmail || (job.authUserId ? emailMap.get(job.authUserId) : undefined);
         if (!to) continue;
-        batchItems.push({
+        outboxItems.push({
+          tenantId,
           consumerProfileId: job.consumerProfileId,
-          to,
+          campaignId: campaign.id,
+          notificationId: notificationIdByProfile.get(job.consumerProfileId) || null,
+          channel: "email",
+          recipientAddress: to,
           subject: job.title,
-          templateParams: {
-            tenantName: tenant.name,
-            badgeText: "Novidade para você",
-            title: job.title,
-            body: job.body,
-            ctaLabel: input.ctaLabel?.trim() || "Acessar meus benefícios",
-            ctaUrl,
-            preferencesUrl,
-            accentColor: "accent",
+          dedupeKey: `campaign:${campaign.id}:${job.consumerProfileId}:email`,
+          payload: {
+            templateParams: {
+              tenantName: tenant.name,
+              badgeText: "Novidade para você",
+              title: job.title,
+              body: job.body,
+              ctaLabel: input.ctaLabel?.trim() || "Acessar meus benefícios",
+              ctaUrl,
+              preferencesUrl,
+              accentColor: "accent" as const,
+            },
           },
         });
       }
 
-      const sentEmails = await emailService.sendConsumerNotificationBatch(
-        batchItems.map(({ to, subject, templateParams }) => ({ to, subject, templateParams }))
-      );
-      const sentEmailSet = new Set(sentEmails);
-      const sentProfileIds = batchItems
-        .filter((item) => sentEmailSet.has(item.to))
-        .map((item) => item.consumerProfileId);
-
-      emailSentCount = sentProfileIds.length;
-
-      if (sentProfileIds.length > 0) {
-        await db
-          .update(notifications)
-          .set({ emailSent: true })
-          .where(
-            and(
-              eq(notifications.campaignId, campaign.id),
-              sql`${notifications.consumerProfileId} IN (${sql.join(
-                sentProfileIds.map((pid) => sql`${pid}::uuid`),
-                sql`, `
-              )})`
-            )
-          );
+      if (outboxItems.length > 0) {
+        await outboxService.enqueue(outboxItems);
+        if (env.NODE_ENV !== "test") {
+          const outboxRes = await outboxService.processPendingBatch({
+            limit: 100,
+            campaignId: campaign.id,
+          });
+          emailSentCount = outboxRes.sent;
+        }
       }
     }
 
@@ -600,7 +586,6 @@ export class NotificacoesService {
       .update(notificationCampaigns)
       .set({
         inAppSentCount: notificationsToInsert.length,
-        emailSentCount,
       })
       .where(eq(notificationCampaigns.id, campaign.id))
       .returning();

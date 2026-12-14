@@ -18,8 +18,9 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 - `auth/supabase-auth.gateway.ts`: Validação de JWT (`getUser`), login para verificação de senha (`verifyPassword`), criação/atualização/deleção de usuários via `SUPABASE_SECRET_KEY`.
 - `database/db.ts`: Instâncias Drizzle `db` (`DATABASE_URL`) e `appDb` (`APP_DATABASE_URL`).
 - `database/rls.ts`: Helper `withTenantTransaction` que injeta `request.jwt.claims` e `app.current_tenant`.
-- `database/schema.ts`: Definição de todas as 22 tabelas e relações do Drizzle ORM.
+- `database/schema.ts`: Definição de todas as 23 tabelas e relações do Drizzle ORM.
 - `email/email.service.ts` + `templates/`: Singleton do Resend para envio de convites (`invitation.ts`), notificações/batch (`notification.ts`) e código OTP sem senha (`otp.ts`).
+- `notifications/channels/`: Adaptadores multi-canal desacoplados (`channel.interface.ts`, `email.channel.ts`, `whatsapp-cloud.channel.ts` oficial Meta Cloud API, `sms.channel.ts` Zenvia GSM-7).
 - `storage/storage.gateway.ts`: Upload de imagens (`upsert: true`) para buckets do Supabase Storage.
 
 ### Middlewares e Helpers Compartilhados (`backend/src/shared/`)
@@ -45,9 +46,9 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 | `auditoria` | `/auditoria` | Listagem paginada e filtrada de `audit_logs` do tenant. |
 | `consumer` | `/consumer` | Portal autenticado do consumidor final (`/dashboard` multi-restaurantes, `/profile`, `/tenant/:slug`). |
 | `public` | `/public` | Consulta pública de pontos/extrato por CPF e dados públicos de parceiros. |
-| `notificacoes` | `/notificacoes`, `/consumer/notificacoes` | Central B2B de notificações automáticas e campanhas segmentadas (Resend Batch API), métricas de alcance por canal, preferências B2C (LGPD), sininho e gatilhos em transações/resgates. |
+| `notificacoes` | `/notificacoes`, `/consumer/notificacoes` | Central B2B de notificações automáticas e campanhas segmentadas via Outbox Transacional (`outbox.service.ts`), métricas de alcance por canal, preferências B2C (LGPD), sininho e gatilhos em transações/resgates. |
 | `captacao` | `/captacao`, `/public/captacao` | Regras configuráveis de bônus por restaurante, verificação rápida de e-mail por OTP 6 dígitos (sem senha), captação WhatsApp com opt-in LGPD e avaliações 1–5 estrelas QR/NFC com cooldown. |
-| `cron` | `/webhooks/cron` | Webhooks protegidos por `CRON_SECRET` para expirar pontos vencidos (`/expire`) e lembrar pontos a vencer (`/notify-expiring`) via `SKIP LOCKED`. |
+| `cron` | `/webhooks/cron` | Webhooks protegidos por `CRON_SECRET` para expirar pontos vencidos (`/expire`), lembrar pontos a vencer (`/notify-expiring`) e drenar a fila multicanal (`/process-outbox`) via `SKIP LOCKED`. |
 
 ---
 

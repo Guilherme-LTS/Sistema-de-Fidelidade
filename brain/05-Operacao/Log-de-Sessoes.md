@@ -16,6 +16,12 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-13 — Etapa 2: Arquitetura Outbox Multi-Canal (`feat/notificacoes-outbox-multicanal`)
+- **Banco & RLS (`0009_add_notification_outbox.sql`)**: Criada tabela `notification_outbox` com RLS ativo, índice parcial único em `dedupe_key` e índice composto `(status, next_attempt_at)`.
+- **Adaptadores Oficiais (`backend/src/infra/notifications/channels/`)**: Criada interface `INotificationChannel` com `EmailChannel` (Resend Batch), `WhatsAppCloudChannel` (exclusivamente **Meta Cloud API** oficial via templates aprovados) e `SmsChannel` (Zenvia v2 com normalizador GSM-7 `normalizeSmsTextGsm7` de 160 chars). Variáveis opcionais adicionadas em `env.ts` e `.env.example`.
+- **Worker Concorrente (`outbox.service.ts` + `/webhooks/cron/process-outbox`)**: Consome lotes com `FOR UPDATE SKIP LOCKED`, recuperação de locks órfãos, backoff exponencial (`1m -> 5m -> 15m -> 60m -> dead_letter`) e integração direta em `sendCampaign`.
+- **QA**: Testes unitários (`notification-channels.test.ts`), testes de integração com concorrência real (`notification-outbox.test.ts`) e `npm run check` completo (18/18 suítes, 59/59 testes passando).
+
 ## 2026-12-13 — Etapa 1: Captação de Leads Sem Atrito, Bônus Configuráveis e QR/NFC (`feat/captura-leads-bonus`)
 - **Banco & RLS (`0008_add_lead_capture_and_bonus.sql`)**: Adicionadas colunas `contact_email`, `email_verified_at`, `phone_verified_at`, `email_opt_in`, `whatsapp_opt_in`, `whatsapp_opt_in_at`, `sms_opt_in` em `consumer_profiles`, coluna `source` em `transactions` e 4 novas tabelas com RLS (`tenant_bonus_settings`, `customer_bonus_claims`, `contact_verifications`, `tenant_reviews`).
 - **Backend (`backend/src/modules/captacao/`)**: Verificação rápida de e-mail via OTP 6 dígitos no Resend (`otp.ts`, sem senha), cadastro de WhatsApp com opt-in LGPD + trava contra sobrescrita não autenticada (HTTP 409), avaliação 1–5 estrelas QR/NFC com cooldown configurável e trava opcional de 1ª compra (`requirePurchaseBeforeBonus`), além de métricas de alcance por canal (`reach`) e suporte a `contact_email` em campanhas.

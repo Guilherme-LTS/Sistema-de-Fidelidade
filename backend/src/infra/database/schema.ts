@@ -549,3 +549,55 @@ export const tenantReviewsRelations = relations(tenantReviews, ({ one }) => ({
   }),
 }));
 
+// -----------------------------------------------------------------------------
+// Notification Outbox Multi-Canal (Migration 0009)
+// -----------------------------------------------------------------------------
+
+export const notificationOutbox = pgTable("notification_outbox", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  consumerProfileId: uuid("consumer_profile_id").notNull().references(() => consumerProfiles.id, { onDelete: "cascade" }),
+  campaignId: uuid("campaign_id").references(() => notificationCampaigns.id, { onDelete: "set null" }),
+  notificationId: uuid("notification_id").references(() => notifications.id, { onDelete: "set null" }),
+  channel: varchar("channel", { length: 20 }).notNull(), // 'email' | 'whatsapp' | 'sms'
+  recipientAddress: varchar("recipient_address", { length: 255 }).notNull(),
+  subject: varchar("subject", { length: 200 }),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  status: varchar("status", { length: 20 }).default("pending").notNull(), // 'pending' | 'processing' | 'sent' | 'dead_letter'
+  attempts: integer("attempts").default(0).notNull(),
+  maxAttempts: integer("max_attempts").default(4).notNull(),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  lockedAt: timestamp("locked_at", { withTimezone: true, mode: "string" }),
+  sentAt: timestamp("sent_at", { withTimezone: true, mode: "string" }),
+  providerMessageId: varchar("provider_message_id", { length: 160 }),
+  lastError: text("last_error"),
+  dedupeKey: varchar("dedupe_key", { length: 180 }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxOutboxPending: index("idx_notification_outbox_pending").on(t.status, t.nextAttemptAt),
+  idxOutboxTenantCreated: index("idx_notification_outbox_tenant_created").on(t.tenantId, t.createdAt),
+  idxOutboxDedupeUnique: uniqueIndex("idx_notification_outbox_dedupe_unique")
+    .on(t.dedupeKey)
+    .where(sql`dedupe_key IS NOT NULL`),
+}));
+
+export const notificationOutboxRelations = relations(notificationOutbox, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [notificationOutbox.tenantId],
+    references: [tenants.id],
+  }),
+  consumerProfile: one(consumerProfiles, {
+    fields: [notificationOutbox.consumerProfileId],
+    references: [consumerProfiles.id],
+  }),
+  campaign: one(notificationCampaigns, {
+    fields: [notificationOutbox.campaignId],
+    references: [notificationCampaigns.id],
+  }),
+  notification: one(notifications, {
+    fields: [notificationOutbox.notificationId],
+    references: [notifications.id],
+  }),
+}));
+

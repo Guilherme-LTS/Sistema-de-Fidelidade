@@ -18,6 +18,11 @@ const envSchema = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   STRIPE_PRICE_PRO_MENSAL: z.string().optional(),
   STRIPE_PRICE_PRO_ANUAL: z.string().optional(),
+  META_WHATSAPP_ACCESS_TOKEN: z.string().optional(),
+  META_WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  META_WHATSAPP_API_VERSION: z.string().default("v21.0"),
+  ZENVIA_API_TOKEN: z.string().optional(),
+  ZENVIA_SMS_FROM: z.string().optional(),
 }).superRefine((data, ctx) => {
   if (data.NODE_ENV === "production") {
     if (!data.STRIPE_SECRET_KEY) {

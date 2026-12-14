@@ -51,10 +51,9 @@ No balcão/caixa presencial, exigir que o operador peça o e-mail completo do cl
 
 ---
 
-## 4. Escalabilidade de Envios (100 → 100.000+ mensagens)
+## 4. Escalabilidade de Envios (100 → 100.000+ mensagens) — Implementado
 
-Para suportar alto volume sem travar requests HTTP ou perder mensagens em picos/falhas de terceiros:
-- **Transactional Outbox (`notification_outbox`)**: Campanhas e notificações gravam linhas na fila persistente em Postgres em vez de disparar diretamente na requisição.
-- **Processamento Concorrente Seguro**: Worker em `/webhooks/cron/process-outbox` consome lotes usando `SELECT ... FOR UPDATE SKIP LOCKED`.
-- **Retry com Backoff Exponencial**: Falhas transitórias reagendam com atraso progressivo (`1 min -> 5 min -> 15 min -> dead_letter`).
-- **Abstração Multi-Canal (`INotificationChannel`)**: Interface desacoplada para `EmailChannel` (Resend Batch), `WhatsAppCloudChannel` (Meta) e `SmsChannel` (Zenvia).
+- **Migration & RLS (`backend/drizzle/0009_add_notification_outbox.sql`)**: Tabela `notification_outbox` com `dedupe_key` único parcial e política de isolamento por tenant.
+- **Worker & Retry (`backend/src/modules/notificacoes/outbox.service.ts`)**: Consumo concorrente seguro em lotes via `SELECT ... FOR UPDATE SKIP LOCKED`, recuperação de locks órfãos (>10 min) e backoff exponencial (`1m -> 5m -> 15m -> 60m` até `dead_letter`), além do endpoint `POST /webhooks/cron/process-outbox`.
+- **Adaptadores Multi-Canal (`backend/src/infra/notifications/channels/`)**: `INotificationChannel` implementado por `EmailChannel` (Resend Batch), `WhatsAppCloudChannel` (Meta Cloud API oficial via `META_WHATSAPP_ACCESS_TOKEN` / `META_WHATSAPP_PHONE_NUMBER_ID` / `META_WHATSAPP_API_VERSION`) e `SmsChannel` (Zenvia v2 via `ZENVIA_API_TOKEN` / `ZENVIA_SMS_FROM` com `normalizeSmsTextGsm7`).
+- **Captação Sem Atrito (`backend/src/modules/captacao/` & `frontend/src/features/captacao/`)**: OTP por e-mail de 6 dígitos, WhatsApp com opt-in LGPD e página pública QR/NFC `/fidelidade/[slug]/avaliar`.

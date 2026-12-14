@@ -5,6 +5,7 @@ import { db } from "../../infra/database/db.js";
 import { transactions, expirations, expirationItems, auditLogs, customers, consumerProfiles } from "../../infra/database/schema.js";
 import { sql, lt, and, gt, eq } from "drizzle-orm";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
+import { outboxService } from "../notificacoes/outbox.service.js";
 
 function verifyBearerSecret(authHeader: string | undefined, expectedSecret: string | undefined): boolean {
   if (!authHeader || !expectedSecret) return false;
@@ -130,6 +131,26 @@ export const cronController = {
     } catch (error) {
       request.log.error(error);
       return reply.status(500).send(errorResponse("Erro interno ao processar avisos de expiração", "INTERNAL_ERROR"));
+    }
+  },
+
+  async processOutbox(request: FastifyRequest, reply: FastifyReply) {
+    const authHeader = request.headers.authorization;
+    const cronSecret = process.env.CRON_SECRET;
+
+    if (!verifyBearerSecret(authHeader, cronSecret)) {
+      return reply.status(401).send(errorResponse("Acesso negado ao webhook de Cron", "UNAUTHORIZED"));
+    }
+
+    try {
+      const stats = await outboxService.processPendingBatch({ limit: 100 });
+      request.log.info(
+        `[CRON] Notification outbox processed. Claimed: ${stats.claimed}, Sent: ${stats.sent}, Retried: ${stats.retried}, DeadLettered: ${stats.deadLettered}`
+      );
+      return successResponse(stats, "Fila de notificações processada com sucesso.");
+    } catch (error) {
+      request.log.error(error);
+      return reply.status(500).send(errorResponse("Erro interno ao processar fila de notificações", "INTERNAL_ERROR"));
     }
   },
 };

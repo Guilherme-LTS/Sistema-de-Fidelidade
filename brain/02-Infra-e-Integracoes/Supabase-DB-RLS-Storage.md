@@ -7,7 +7,7 @@ tags:
   - database
   - rls
 updated: 2026-12-13
-summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 22 tabelas, status real do RLS e buckets de storage.
+summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 23 tabelas, status real do RLS e buckets de storage.
 ---
 
 # 🗄️ Supabase — Banco de Dados, RLS, Auth e Storage
@@ -26,7 +26,7 @@ O backend instancia dois pools do `node-postgres` (`pg`) com Drizzle ORM:
 
 ## 2. Schema Completo (`backend/src/infra/database/schema.ts`)
 
-Total de **22 tabelas** (incluindo as 4 tabelas de notificações da migration `0007` e as 4 tabelas de captação/bônus da migration `0008_add_lead_capture_and_bonus.sql`):
+Total de **23 tabelas** (incluindo notificações `0007`, captação/bônus `0008` e fila `notification_outbox` da migration `0009_add_notification_outbox.sql`):
 
 ### Núcleo B2B (Restaurantes & Equipe)
 | Tabela | PK | Campos-Chave e Regras |
@@ -69,6 +69,11 @@ Total de **22 tabelas** (incluindo as 4 tabelas de notificações da migration `
 | `customer_bonus_claims` | `id` (`uuid`) | Idempotência transacional de bônus (`email_verified`, `phone_verified`, `review_submitted`) com índice único parcial em `(tenant_id, consumer_profile_id, bonus_type)` para e-mail/telefone. |
 | `contact_verifications` | `id` (`uuid`) | Tokens OTP 6 dígitos (hash SHA-256) com `attempts`, `max_attempts`, `expires_at` e `consumed_at` (RLS habilitado). |
 | `tenant_reviews` | `id` (`uuid`) | Avaliações 1–5 estrelas via QR Code / Tag NFC na mesa com comentário opcional e bônus creditado. |
+
+### Fila Outbox Multi-Canal (`0009_add_notification_outbox.sql`)
+| Tabela | PK | Campos-Chave e Regras |
+| :--- | :--- | :--- |
+| `notification_outbox` | `id` (`uuid`) | Fila transacional persistente (`channel`: `email` \| `whatsapp` \| `sms`, `status`: `pending` \| `processing` \| `sent` \| `dead_letter`, `attempts`, `max_attempts`, `next_attempt_at`, `locked_at`, `provider_message_id`, `dedupe_key` único parcial) consumida com `FOR UPDATE SKIP LOCKED`. |
 
 ---
 
