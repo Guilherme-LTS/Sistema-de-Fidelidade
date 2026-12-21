@@ -16,6 +16,12 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-20 — 2ª Regressão & Hardening Cirúrgico Final (`fix/hardening-pass-2`)
+- **P0-1 / P1-1 — Outbox `dedupe_key` e isolamento de lote**: Corrigida colisão global de `dedupe_key` em `dispatchSingleNotification` incluindo `consumerProfileId` (`${consumerProfileId}:${dedupeKey}:email`); adicionado `enqueueReturningIds` + filtro `ids?: string[]` em `processPendingBatch` e flush único em lote no fim de `processExpiringPointsReminders`.
+- **P1-2 — Ciclo de vida de campanhas `queued -> sent`**: `sendCampaign` marca `queued` também em retries transitórios; `outbox.service.ts` promove campanhas automaticamente para `sent` ao drenar a última mensagem, e `/admin/notificacoes` exibe badge de status (`Na fila` / `Concluída`).
+- **P1-3 / P1-4 — Telefone legado & Unsubscribe seguro contra scanners**: Bloqueada sobrescrita não autenticada de telefones legados em contas com `authUserId` (`capturePhone`/`submitReview` + normalização em `PUT /consumer/profile`); `GET /public/notificacoes/unsubscribe` agora apenas renderiza confirmação HTML sem mutação, efetivando o descadastro exclusivamente no `POST` (`application/x-www-form-urlencoded` e JSON).
+- **P0-2 / P2**: `CRON_SECRET` ajustado para `.min(8)` em `env.ts`, priorização de bônus não resgatados no quick-check global, aviso no toggle de WhatsApp/SMS em `/perfil` e atualização de `Stack-e-Ambientes.md`.
+
 ## 2026-12-13 — Hardening Completo Pós-Regressão (P0 + P1 + P2) (`fix/hardening-notificacoes-captacao`)
 - **Segurança & Privacidade (P0)**:
   - Bloqueado sequestro de `contact_email` via CPF (`requestEmailOtp`/`verifyEmailOtp` retornam HTTP `409` caso já exista e-mail verificado diferente ou `authUserId`).

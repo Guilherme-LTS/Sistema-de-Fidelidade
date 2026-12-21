@@ -599,6 +599,16 @@ export function NotificacoesAdminView() {
                           <Badge variant="outline" className="text-[10px]">
                             {SEGMENT_LABELS[c.segment] || c.segment}
                           </Badge>
+                          <Badge
+                            variant="secondary"
+                            className={`text-[10px] ${
+                              c.status === "queued"
+                                ? "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
+                            }`}
+                          >
+                            {c.status === "queued" ? "Na fila" : "Concluída"}
+                          </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground line-clamp-2">{c.message}</p>
                         <p className="text-[11px] text-muted-foreground/80">

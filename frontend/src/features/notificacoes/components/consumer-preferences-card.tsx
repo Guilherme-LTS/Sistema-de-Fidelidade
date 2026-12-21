@@ -120,7 +120,7 @@ export function ConsumerPreferencesCard() {
               <div className="space-y-0.5">
                 <Label className="text-sm font-medium">Alertas e Novidades via WhatsApp / SMS</Label>
                 <p className="text-xs text-muted-foreground">
-                  Autorize ou revogue a qualquer momento o recebimento de avisos e promoções no seu celular (LGPD).
+                  Autorize ou revogue a qualquer momento o recebimento de avisos e promoções no seu celular (LGPD). Mantenha seu telefone preenchido nos dados do perfil acima.
                 </p>
               </div>
               <Switch

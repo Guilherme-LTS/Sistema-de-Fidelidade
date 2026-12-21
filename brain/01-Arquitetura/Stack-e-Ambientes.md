@@ -5,7 +5,7 @@ tags:
   - arquitetura
   - stack
   - deploy
-updated: 2026-11-23
+updated: 2026-12-20
 summary: Stack completa do Frontend e Backend, scripts de execução, variáveis de ambiente e configuração de deploy na Vercel e Render.
 ---
 
@@ -39,12 +39,14 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Dominios-DNS-e-Roteamento]]
 - `ALLOWED_ORIGINS`: Origens CORS separadas por vírgula (ex: `http://localhost:3000,https://www.usepontus.com.br,https://app.usepontus.com.br`).
 - `FRONTEND_URL`: Base URL para links de e-mail e redirects do Stripe Checkout/Portal.
 - `RESEND_API_KEY`: Obrigatória (deve começar com `re_`).
-- `CRON_SECRET`: Segredo Bearer para autenticar chamadas ao endpoint `/cron/expire-points`.
+- `CRON_SECRET`: Obrigatória em `production` (mín. 8 chars). Segredo Bearer para autenticar `/webhooks/cron/expire`, `/webhooks/cron/notify-expiring` e `/webhooks/cron/process-outbox` (disparados por `.github/workflows/cron.yml`).
+- `OTP_SECRET`: Opcional (mín. 16 chars) — segredo dedicado para hash de OTP e tokens HMAC de descadastro LGPD (fallback: `CRON_SECRET`).
+- `META_WHATSAPP_ACCESS_TOKEN`, `META_WHATSAPP_PHONE_NUMBER_ID`, `META_WHATSAPP_API_VERSION` (default `v21.0`): Opcionais para ativar o adaptador oficial **Meta Cloud API**.
+- `ZENVIA_API_TOKEN`, `ZENVIA_SMS_FROM`: Opcionais para ativar o adaptador oficial **Zenvia SMS** (GSM-7).
 - `STRIPE_SECRET_KEY`: Obrigatória em `production` (`sk_live_...` / `sk_test_...`).
 - `STRIPE_WEBHOOK_SECRET`: Obrigatória em `production` (`whsec_...`).
 - `STRIPE_PRICE_PRO_MENSAL`: Price ID do plano Pro Mensal (`price_...`).
 - `STRIPE_PRICE_PRO_ANUAL`: Price ID do plano Pro Anual (`price_...`).
-  > **Nota:** `backend/.env.example` lista `STRIPE_PRICE_ESSENCIAL_*`, mas o código atual (`env.ts` e `billing.routes.ts`) utiliza apenas o plano **Pro** (`pro_mensal` e `pro_anual`).
 
 ### Frontend (`frontend/.env` — validado em `frontend/src/config/env.client.ts` e `domains.ts`)
 - `NEXT_PUBLIC_API_URL`: URL da API Fastify (default: `http://localhost:4001`; em prod: `https://api.usepontus.com.br`).

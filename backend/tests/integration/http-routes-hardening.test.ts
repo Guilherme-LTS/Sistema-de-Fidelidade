@@ -90,7 +90,7 @@ describe("HTTP Routes Hardening & LGPD Privacy Integration", () => {
     expect(cronRes.statusCode).toBe(401);
   });
 
-  it("supports passwordless 1-click LGPD unsubscribe and rejects invalid tokens", async () => {
+  it("renders confirmation form on GET without mutating, and unsubscribes safely on POST", async () => {
     const badRes = await app.inject({
       method: "GET",
       url: "/public/notificacoes/unsubscribe?token=invalid-token",
@@ -98,17 +98,46 @@ describe("HTTP Routes Hardening & LGPD Privacy Integration", () => {
     expect(badRes.statusCode).toBe(400);
 
     const validToken = createUnsubscribeToken(PROFILE_ID);
-    const okRes = await app.inject({
+
+    // P1-4: GET must NOT mutate DB (protects against corporate email link scanners)
+    const getConfirmRes = await app.inject({
       method: "GET",
       url: `/public/notificacoes/unsubscribe?token=${encodeURIComponent(validToken)}`,
+    });
+    expect(getConfirmRes.statusCode).toBe(200);
+    expect(getConfirmRes.headers["content-type"]).toContain("text/html");
+    expect(getConfirmRes.body).toContain("Confirmar descadastro");
+
+    const [beforePostProfile] = await db
+      .select({ emailOptIn: consumerProfiles.emailOptIn })
+      .from(consumerProfiles)
+      .where(eq(consumerProfiles.id, PROFILE_ID));
+    expect(beforePostProfile.emailOptIn).toBe(true);
+
+    // POST via application/x-www-form-urlencoded (HTML form / RFC 8058)
+    const formPostRes = await app.inject({
+      method: "POST",
+      url: "/public/notificacoes/unsubscribe",
       headers: {
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      payload: `token=${encodeURIComponent(validToken)}`,
+    });
+    expect(formPostRes.statusCode).toBe(200);
+    expect(formPostRes.body).toContain("Descadastro confirmado");
+
+    // POST via JSON + Accept: application/json
+    const jsonPostRes = await app.inject({
+      method: "POST",
+      url: "/public/notificacoes/unsubscribe",
+      headers: {
+        "content-type": "application/json",
         accept: "application/json",
       },
+      payload: JSON.stringify({ token: validToken }),
     });
-
-    expect(okRes.statusCode).toBe(200);
-    const body = okRes.json();
-    expect(body.data?.unsubscribed).toBe(true);
+    expect(jsonPostRes.statusCode).toBe(200);
+    expect(jsonPostRes.json().data?.unsubscribed).toBe(true);
 
     const [pref] = await db
       .select()

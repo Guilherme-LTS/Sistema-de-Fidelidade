@@ -52,6 +52,16 @@ export const DEFAULT_BONUS_SETTINGS: BonusSettingsDto = {
 
 type TxType = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+function isSamePhone(storedPhone: string, normalizedE164: string): boolean {
+  const normalizedStored = normalizeBrazilianPhone(storedPhone);
+  if (normalizedStored.isValid) {
+    return normalizedStored.e164 === normalizedE164;
+  }
+  const a = storedPhone.replace(/\D/g, "");
+  const b = normalizedE164.replace(/\D/g, "");
+  return a === b || `55${a}` === b || a === `55${b}`;
+}
+
 export class CaptacaoService {
   // ---------------------------------------------------------------------------
   // B2B Admin: Configuração de Bônus e Listagem de Avaliações
@@ -856,7 +866,11 @@ export class CaptacaoService {
         userAgent: input.userAgent,
       });
 
-      if (profile.phone && profile.phoneVerifiedAt && profile.phone !== normalizedPhone.e164) {
+      if (
+        profile.phone &&
+        (profile.phoneVerifiedAt || profile.authUserId) &&
+        !isSamePhone(profile.phone, normalizedPhone.e164)
+      ) {
         throw new AppError(
           "Este CPF já possui um WhatsApp verificado cadastrado. Para alterá-lo, acesse seu perfil com senha.",
           409
@@ -985,7 +999,9 @@ export class CaptacaoService {
 
       const canUpdatePhone =
         Boolean(normalizedPhoneE164 && input.whatsappOptIn) &&
-        (!profile.phone || !profile.phoneVerifiedAt || profile.phone === normalizedPhoneE164);
+        (!profile.phone ||
+          (!profile.phoneVerifiedAt && !profile.authUserId) ||
+          isSamePhone(profile.phone, normalizedPhoneE164!));
 
       if (canUpdatePhone && normalizedPhoneE164) {
         await tx

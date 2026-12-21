@@ -74,10 +74,10 @@ export class OutboxService {
     ]);
   }
 
-  async enqueue(items: OutboxEnqueueItem[]): Promise<number> {
-    if (items.length === 0) return 0;
+  async enqueueReturningIds(items: OutboxEnqueueItem[]): Promise<string[]> {
+    if (items.length === 0) return [];
 
-    let insertedTotal = 0;
+    const insertedIds: string[] = [];
     const CHUNK_SIZE = 500;
 
     for (let i = 0; i < items.length; i += CHUNK_SIZE) {
@@ -103,15 +103,23 @@ export class OutboxService {
         .onConflictDoNothing()
         .returning({ id: notificationOutbox.id });
 
-      insertedTotal += inserted.length;
+      for (const row of inserted) {
+        insertedIds.push(row.id);
+      }
     }
 
-    return insertedTotal;
+    return insertedIds;
+  }
+
+  async enqueue(items: OutboxEnqueueItem[]): Promise<number> {
+    const ids = await this.enqueueReturningIds(items);
+    return ids.length;
   }
 
   async processPendingBatch(options?: {
     limit?: number;
     campaignId?: string;
+    ids?: string[];
     channels?: Map<NotificationChannelName, INotificationChannel>;
   }): Promise<ProcessOutboxResult> {
     const limit = Math.max(1, Math.min(500, options?.limit ?? 100));
@@ -130,6 +138,14 @@ export class OutboxService {
         ? sql`AND campaign_id = ${options.campaignId}::uuid`
         : sql``;
 
+      const idsFilter =
+        options?.ids && options.ids.length > 0
+          ? sql`AND id IN (${sql.join(
+              options.ids.map((id) => sql`${id}::uuid`),
+              sql`, `
+            )})`
+          : sql``;
+
       const res = await tx.execute<ClaimedOutboxRow>(sql`
         WITH candidates AS (
           SELECT id
@@ -137,6 +153,7 @@ export class OutboxService {
           WHERE status = 'pending'
             AND next_attempt_at <= NOW()
             ${campaignFilter}
+            ${idsFilter}
           ORDER BY next_attempt_at ASC, created_at ASC
           LIMIT ${limit}
           FOR UPDATE SKIP LOCKED
@@ -345,6 +362,27 @@ export class OutboxService {
           emailSentCount: sql`${notificationCampaigns.emailSentCount} + ${countIncrement}`,
         })
         .where(eq(notificationCampaigns.id, campaignId));
+    }
+
+    // Promove campanhas 'queued' para 'sent' quando não restam itens pendentes/em processamento no outbox
+    const touchedCampaignIds = Array.from(
+      new Set(claimedRows.map((r) => r.campaign_id).filter((id): id is string => Boolean(id)))
+    );
+    if (touchedCampaignIds.length > 0) {
+      await db.execute(sql`
+        UPDATE notification_campaigns c
+        SET status = 'sent'
+        WHERE c.id IN (${sql.join(
+          touchedCampaignIds.map((cid) => sql`${cid}::uuid`),
+          sql`, `
+        )})
+          AND c.status = 'queued'
+          AND NOT EXISTS (
+            SELECT 1 FROM notification_outbox o
+            WHERE o.campaign_id = c.id
+              AND o.status IN ('pending', 'processing')
+          )
+      `);
     }
 
     return {

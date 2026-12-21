@@ -269,4 +269,95 @@ describe("Transactional Notification Outbox Integration", () => {
     expect(worker1.sent + worker2.sent).toBe(4);
     expect(new Set(deliveredIds).size).toBe(4);
   }, 15000);
+
+  it("supports scoped ids filtering and promotes queued campaigns to sent when drained", async () => {
+    await db.delete(notificationOutbox).where(eq(notificationOutbox.tenantId, TENANT_ID));
+
+    const [queuedCampaign] = await db
+      .insert(notificationCampaigns)
+      .values({
+        tenantId: TENANT_ID,
+        title: "Campanha em Fila",
+        message: "Mensagem",
+        segment: "all",
+        sendEmail: true,
+        recipientsCount: 2,
+        status: "queued",
+      })
+      .returning();
+
+    const insertedIds = await outboxService.enqueueReturningIds([
+      {
+        tenantId: TENANT_ID,
+        consumerProfileId: PROFILE_ID,
+        campaignId: queuedCampaign.id,
+        channel: "email",
+        recipientAddress: "item1@example.com",
+        subject: "Item 1",
+        payload: { templateParams: { title: "Item 1" } },
+      },
+      {
+        tenantId: TENANT_ID,
+        consumerProfileId: PROFILE_ID,
+        campaignId: queuedCampaign.id,
+        channel: "email",
+        recipientAddress: "item2@example.com",
+        subject: "Item 2",
+        payload: { templateParams: { title: "Item 2" } },
+      },
+    ]);
+    expect(insertedIds).toHaveLength(2);
+
+    const okEmailMock: INotificationChannel = {
+      channel: "email",
+      isConfigured: () => true,
+      send: async (m) => ({
+        id: m.id,
+        success: true,
+        retryable: false,
+        providerMessageId: `mock-${m.id}`,
+      }),
+      sendBatch: async (msgs) =>
+        msgs.map((m) => ({
+          id: m.id,
+          success: true,
+          retryable: false,
+          providerMessageId: `mock-${m.id}`,
+        })),
+    };
+    const channels = new Map<NotificationChannelName, INotificationChannel>([
+      ["email", okEmailMock],
+    ]);
+
+    // P1-1: Processar apenas insertedIds[0] não deve consumir insertedIds[1], mantendo campanha 'queued'
+    const firstPass = await outboxService.processPendingBatch({
+      limit: 10,
+      ids: [insertedIds[0]],
+      channels,
+    });
+    expect(firstPass.claimed).toBe(1);
+    expect(firstPass.sent).toBe(1);
+
+    const [midCampaign] = await db
+      .select()
+      .from(notificationCampaigns)
+      .where(eq(notificationCampaigns.id, queuedCampaign.id));
+    expect(midCampaign.status).toBe("queued");
+
+    // P1-2: Processar o restante promove automaticamente a campanha de 'queued' para 'sent'
+    const secondPass = await outboxService.processPendingBatch({
+      limit: 10,
+      campaignId: queuedCampaign.id,
+      channels,
+    });
+    expect(secondPass.claimed).toBe(1);
+    expect(secondPass.sent).toBe(1);
+
+    const [finalCampaign] = await db
+      .select()
+      .from(notificationCampaigns)
+      .where(eq(notificationCampaigns.id, queuedCampaign.id));
+    expect(finalCampaign.status).toBe("sent");
+    expect(finalCampaign.emailSentCount).toBe(2);
+  }, 15000);
 });

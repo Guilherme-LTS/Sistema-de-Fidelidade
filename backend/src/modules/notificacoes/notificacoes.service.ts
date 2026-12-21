@@ -510,7 +510,7 @@ export class NotificacoesService {
             campaignId: campaign.id,
           });
           emailSentCount = outboxRes.sent;
-          remainingInQueue = outboxItems.length > 100;
+          remainingInQueue = outboxItems.length > 100 || outboxRes.retried > 0;
         } else {
           remainingInQueue = outboxItems.length > 0;
         }
@@ -830,6 +830,7 @@ export class NotificacoesService {
     accentColor: "primary" | "accent";
     shouldSendInApp: boolean;
     shouldSendEmail: boolean;
+    flushInline?: boolean;
     dedupeKey?: string;
     metadataExtra?: { points?: number; rewardName?: string };
   }) {
@@ -859,13 +860,14 @@ export class NotificacoesService {
 
       if (params.dedupeKey && inserted.length === 0) {
         // Já disparado anteriormente para essa chave de idempotência
-        return { inserted: false, emailSent: false };
+        return { inserted: false, emailSent: false, outboxId: null as string | null };
       }
 
       createdId = inserted[0]?.id || null;
     }
 
     let emailSent = false;
+    let outboxId: string | null = null;
     if (params.shouldSendEmail && (params.contactEmail || params.authUserId)) {
       let to: string | undefined = params.contactEmail || undefined;
       if (!to && params.authUserId) {
@@ -881,7 +883,7 @@ export class NotificacoesService {
           ? `${baseUrl}/perfil`
           : buildPublicUnsubscribeUrl(params.consumerProfileId);
 
-        const insertedCount = await outboxService.enqueue([
+        const insertedIds = await outboxService.enqueueReturningIds([
           {
             tenantId: params.tenantId,
             consumerProfileId: params.consumerProfileId,
@@ -889,7 +891,10 @@ export class NotificacoesService {
             channel: "email",
             recipientAddress: to,
             subject: params.title,
-            dedupeKey: params.dedupeKey ? `${params.dedupeKey}:email` : null,
+            // Escopo obrigatório por consumerProfileId (idx_notification_outbox_dedupe_unique é global)
+            dedupeKey: params.dedupeKey
+              ? `${params.consumerProfileId}:${params.dedupeKey}:email`
+              : null,
             payload: {
               templateParams: {
                 tenantName: params.tenantName,
@@ -905,14 +910,19 @@ export class NotificacoesService {
           },
         ]);
 
-        if (insertedCount > 0 && env.NODE_ENV !== "test") {
-          const batchRes = await outboxService.processPendingBatch({ limit: 20 });
+        outboxId = insertedIds[0] || null;
+
+        if (insertedIds.length > 0 && params.flushInline !== false && env.NODE_ENV !== "test") {
+          const batchRes = await outboxService.processPendingBatch({
+            limit: insertedIds.length,
+            ids: insertedIds,
+          });
           emailSent = batchRes.sent > 0;
         }
       }
     }
 
-    return { inserted: Boolean(createdId), emailSent };
+    return { inserted: Boolean(createdId), emailSent, outboxId };
   }
 
   async notifyPointsEarned(input: {
@@ -1135,6 +1145,7 @@ export class NotificacoesService {
 
     let notificationsCreated = 0;
     let emailsSent = 0;
+    const queuedOutboxIds: string[] = [];
 
     for (const tenant of activeTenants) {
       const customSettings = settingsMap.get(tenant.id);
@@ -1236,12 +1247,25 @@ export class NotificacoesService {
           accentColor: "accent",
           shouldSendInApp: allowInApp,
           shouldSendEmail: allowEmail,
+          flushInline: false,
           dedupeKey: `expiring:${tenant.id}:${yearWeek}`,
           metadataExtra: { points: row.expiring_points },
         });
 
         if (result.inserted) notificationsCreated += 1;
-        if (result.emailSent) emailsSent += 1;
+        if (result.outboxId) queuedOutboxIds.push(result.outboxId);
+      }
+    }
+
+    // Drena os e-mails de expiração enfileirados em lotes únicos (sem N chamadas ao worker)
+    if (queuedOutboxIds.length > 0 && env.NODE_ENV !== "test") {
+      for (let i = 0; i < queuedOutboxIds.length; i += 100) {
+        const chunk = queuedOutboxIds.slice(i, i + 100);
+        const batchRes = await outboxService.processPendingBatch({
+          limit: chunk.length,
+          ids: chunk,
+        });
+        emailsSent += batchRes.sent;
       }
     }
 

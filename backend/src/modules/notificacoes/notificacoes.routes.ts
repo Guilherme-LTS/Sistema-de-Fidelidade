@@ -60,10 +60,19 @@ export async function notificacoesConsumerRoutes(app: FastifyInstance) {
  * Rotas públicas LGPD registradas sob prefixo `/public/notificacoes`
  */
 export async function notificacoesPublicRoutes(app: FastifyInstance) {
+  // Parser leve para HTML <form method="POST"> e RFC 8058 List-Unsubscribe-Post
+  app.addContentTypeParser(
+    "application/x-www-form-urlencoded",
+    { parseAs: "string" },
+    (_req, body, done) => {
+      done(null, Object.fromEntries(new URLSearchParams(String(body || ""))));
+    }
+  );
+
   app.get(
     "/unsubscribe",
     { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
-    (req, rep) => notificacoesController.unsubscribeByToken(req, rep)
+    (req, rep) => notificacoesController.renderUnsubscribeConfirm(req, rep)
   );
   app.post(
     "/unsubscribe",

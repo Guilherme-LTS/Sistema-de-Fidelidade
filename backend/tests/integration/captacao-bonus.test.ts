@@ -280,6 +280,35 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         whatsappOptIn: true,
       })
     ).rejects.toMatchObject({ statusCode: 409 });
+
+    // P1-3 Regression: Legacy profile with authUserId + phone (phoneVerifiedAt = null) also rejects overwrite with 409
+    await db
+      .update(consumerProfiles)
+      .set({
+        authUserId: "eeeeeeee-eeee-4000-8000-000000000099",
+        phoneVerifiedAt: null,
+        phone: "(11) 98888-7777",
+      })
+      .where(eq(consumerProfiles.document, CPF_LEAD_1));
+
+    await expect(
+      captacaoService.capturePhone({
+        tenantSlug: TENANT_SLUG,
+        cpf: CPF_LEAD_1,
+        phone: "(21) 97777-6666",
+        whatsappOptIn: true,
+      })
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    // Restore original verified phone state for remaining assertions
+    await db
+      .update(consumerProfiles)
+      .set({
+        authUserId: null,
+        phoneVerifiedAt: new Date().toISOString(),
+        phone: "+5511988887777",
+      })
+      .where(eq(consumerProfiles.document, CPF_LEAD_1));
   }, 15000);
 
   it("enforces requirePurchaseBeforeBonus anti-fraud guard and review cooldown", async () => {

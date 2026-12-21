@@ -5,6 +5,7 @@ import { eq, sql, and, desc, count } from "drizzle-orm";
 import { successResponse, errorResponse } from "../../shared/http/response.js";
 import { requireConsumerAuth } from "../../shared/security/require-consumer-auth.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
+import { normalizeBrazilianPhone } from "../captacao/otp.utils.js";
 import { z } from "zod";
 
 export async function consumerRoutes(app: FastifyInstance) {
@@ -104,8 +105,28 @@ export async function consumerRoutes(app: FastifyInstance) {
 
     try {
       if (name || phone !== undefined) {
+        const nowIso = new Date().toISOString();
+        let phoneToSave: string | undefined = phone;
+        let phoneVerifiedAt: string | undefined;
+
+        if (phone !== undefined && phone.trim() !== "") {
+          const normalized = normalizeBrazilianPhone(phone);
+          if (!normalized.isValid) {
+            return reply
+              .status(400)
+              .send(errorResponse(normalized.error || "Telefone inválido.", "VALIDATION_ERROR"));
+          }
+          phoneToSave = normalized.e164;
+          phoneVerifiedAt = nowIso;
+        }
+
         await db.update(consumerProfiles)
-          .set({ name, phone, updatedAt: new Date().toISOString() })
+          .set({
+            ...(name ? { name } : {}),
+            ...(phone !== undefined ? { phone: phoneToSave } : {}),
+            ...(phoneVerifiedAt ? { phoneVerifiedAt } : {}),
+            updatedAt: nowIso,
+          })
           .where(eq(consumerProfiles.authUserId, userId));
       }
 

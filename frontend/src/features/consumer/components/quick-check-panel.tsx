@@ -338,6 +338,11 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
         {searchedCpf && globalResult.memberships.length > 0 && (() => {
           const targetMembership =
             globalResult.memberships.find(
+              (m) =>
+                (m.bonusOffers?.emailCaptureEnabled && !m.bonusOffers.emailClaimed) ||
+                (m.bonusOffers?.phoneCaptureEnabled && !m.bonusOffers.phoneClaimed)
+            ) ||
+            globalResult.memberships.find(
               (m) => m.bonusOffers?.emailCaptureEnabled || m.bonusOffers?.phoneCaptureEnabled
             )
           if (!targetMembership?.tenant_slug) return null

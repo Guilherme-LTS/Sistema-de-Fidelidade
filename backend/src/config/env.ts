@@ -23,7 +23,7 @@ const envSchema = z.object({
   META_WHATSAPP_API_VERSION: z.string().default("v21.0"),
   ZENVIA_API_TOKEN: z.string().optional(),
   ZENVIA_SMS_FROM: z.string().optional(),
-  CRON_SECRET: z.string().min(16).optional(),
+  CRON_SECRET: z.string().min(8).optional(),
   OTP_SECRET: z.string().min(16).optional(),
 }).superRefine((data, ctx) => {
   if (data.NODE_ENV === "production") {

@@ -9,6 +9,7 @@ import {
   transactions,
   notifications,
   notificationCampaigns,
+  notificationOutbox,
 } from "../../src/infra/database/schema.js";
 import { notificacoesService } from "../../src/modules/notificacoes/notificacoes.service.js";
 import { DEFAULT_NOTIFICATION_SETTINGS } from "../../src/modules/notificacoes/template-engine.js";
@@ -24,6 +25,7 @@ describe("Notifications System Integration", () => {
   let customerId2: number;
 
   const cleanupTestData = async () => {
+    await db.delete(notificationOutbox).where(eq(notificationOutbox.tenantId, TENANT_ID));
     await db.delete(notifications).where(eq(notifications.tenantId, TENANT_ID));
     await db.delete(notificationCampaigns).where(eq(notificationCampaigns.tenantId, TENANT_ID));
     await db.delete(transactions).where(eq(transactions.tenantId, TENANT_ID));
@@ -232,5 +234,63 @@ describe("Notifications System Integration", () => {
 
     expect(beforeCount).toBe(1);
     expect(afterCount).toBe(1);
-  });
+
+    // P0-1 Regression: 2 clientes diferentes no mesmo tenant com pontos expirando na mesma semana
+    // devem gerar 2 linhas distintas na fila notification_outbox (sem colisão global de dedupe_key)
+    await db
+      .update(consumerProfiles)
+      .set({ contactEmail: "ana.expiring@example.com" })
+      .where(eq(consumerProfiles.id, PROFILE_ID_1));
+    await db
+      .update(consumerProfiles)
+      .set({ contactEmail: "bruno.expiring@example.com" })
+      .where(eq(consumerProfiles.id, PROFILE_ID_2));
+
+    // Reativa preferências do Consumer 2 e adiciona lote prestes a vencer para ambos
+    await notificacoesService.updateConsumerPreferences(CONSUMER_AUTH_2, {
+      inAppEnabled: true,
+      emailPointsEarned: true,
+      emailRewardUnlocked: true,
+      emailRewardRedeemed: true,
+      emailPointsExpiring: true,
+      emailPromotions: true,
+    });
+
+    const now = new Date();
+    await db.insert(transactions).values({
+      tenantId: TENANT_ID,
+      customerId: customerId2,
+      amountSpent: "40.00",
+      pointsEarned: 40,
+      remainingPoints: 40,
+      source: "purchase",
+      availableAt: new Date(now.getTime() - 24 * 3600 * 1000).toISOString(),
+      expiresAt: new Date(now.getTime() + 4 * 24 * 3600 * 1000).toISOString(),
+    });
+
+    // Limpa notificações/outbox anteriores de expiração para testar os 2 clientes juntos na mesma semana
+    await db.delete(notificationOutbox).where(eq(notificationOutbox.tenantId, TENANT_ID));
+    await db.delete(notifications).where(eq(notifications.tenantId, TENANT_ID));
+
+    const multiRun1 = await notificacoesService.processExpiringPointsReminders(TENANT_ID);
+    expect(multiRun1.notificationsCreated).toBe(2);
+
+    const outboxRows = await db
+      .select()
+      .from(notificationOutbox)
+      .where(eq(notificationOutbox.tenantId, TENANT_ID));
+    expect(outboxRows.length).toBe(2);
+    expect(new Set(outboxRows.map((r) => r.recipientAddress))).toEqual(
+      new Set(["ana.expiring@example.com", "bruno.expiring@example.com"])
+    );
+
+    // Repetição imediata continua idempotente para ambos
+    const multiRun2 = await notificacoesService.processExpiringPointsReminders(TENANT_ID);
+    expect(multiRun2.notificationsCreated).toBe(0);
+    const outboxRowsAfter = await db
+      .select()
+      .from(notificationOutbox)
+      .where(eq(notificationOutbox.tenantId, TENANT_ID));
+    expect(outboxRowsAfter.length).toBe(2);
+  }, 15000);
 });
