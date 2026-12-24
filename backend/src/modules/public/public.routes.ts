@@ -210,8 +210,9 @@ export async function publicRoutes(app: FastifyInstance) {
           hasVerifiedEmail: Boolean(
             (profile.contactEmail && profile.emailVerifiedAt) || profile.authUserId
           ),
-          hasPhone: Boolean(profile.phone),
+          hasPhone: Boolean(profile.phone && profile.phone.trim() !== ""),
           whatsappOptIn: Boolean(profile.whatsappOptIn),
+          hasAuthAccount: Boolean(profile.authUserId),
         },
         memberships: membershipsWithOffers,
       });
@@ -249,13 +250,23 @@ export async function publicRoutes(app: FastifyInstance) {
 
     try {
       const [tenant] = await db
-        .select({ id: tenants.id, name: tenants.name, logoUrl: tenants.logoUrl, pointName: tenants.pointName })
+        .select({
+          id: tenants.id,
+          name: tenants.name,
+          logoUrl: tenants.logoUrl,
+          pointName: tenants.pointName,
+          isActive: tenants.isActive,
+        })
         .from(tenants)
         .where(eq(tenants.slug, slug))
         .limit(1);
 
       if (!tenant) {
         return reply.status(404).send(errorResponse("Estabelecimento não encontrado.", "NOT_FOUND"));
+      }
+
+      if (!tenant.isActive) {
+        return reply.status(403).send(errorResponse("Estabelecimento inativo.", "FORBIDDEN"));
       }
 
       const [profile] = await db
@@ -358,8 +369,9 @@ export async function publicRoutes(app: FastifyInstance) {
           hasVerifiedEmail: Boolean(
             (profile.contactEmail && profile.emailVerifiedAt) || profile.authUserId
           ),
-          hasPhone: Boolean(profile.phone),
+          hasPhone: Boolean(profile.phone && profile.phone.trim() !== ""),
           whatsappOptIn: Boolean(profile.whatsappOptIn),
+          hasAuthAccount: Boolean(profile.authUserId),
         },
         bonusOffers: bonusSettingsRow
           ? {
@@ -481,9 +493,15 @@ export async function publicRoutes(app: FastifyInstance) {
     let createdUserId: string | undefined;
 
     try {
-      // 0. Preventiva: Verificar se o CPF já existe E JÁ TEM LOGIN ATIVO no Supabase
+      // 0. Preventiva: Verificar se o CPF já existe E JÁ TEM LOGIN ATIVO ou E-MAIL VERIFICADO por OTP
+      const normalizedEmail = email.trim().toLowerCase();
       const [existingProfile] = await db
-        .select({ id: consumerProfiles.id, authUserId: consumerProfiles.authUserId })
+        .select({
+          id: consumerProfiles.id,
+          authUserId: consumerProfiles.authUserId,
+          contactEmail: consumerProfiles.contactEmail,
+          emailVerifiedAt: consumerProfiles.emailVerifiedAt,
+        })
         .from(consumerProfiles)
         .where(eq(consumerProfiles.document, document))
         .limit(1);
@@ -497,6 +515,20 @@ export async function publicRoutes(app: FastifyInstance) {
         await db.update(consumerProfiles)
           .set({ authUserId: null, updatedAt: new Date().toISOString() })
           .where(eq(consumerProfiles.id, existingProfile.id));
+      }
+
+      if (
+        existingProfile &&
+        existingProfile.contactEmail &&
+        existingProfile.emailVerifiedAt &&
+        existingProfile.contactEmail.toLowerCase() !== normalizedEmail
+      ) {
+        return reply.status(409).send(
+          errorResponse(
+            "Este CPF já possui um e-mail verificado cadastrado. Utilize o mesmo e-mail para criar sua senha ou entre em contato com o suporte.",
+            "CONFLICT"
+          )
+        );
       }
 
       // 1. Create user via Supabase Admin (bypassing email confirmation)

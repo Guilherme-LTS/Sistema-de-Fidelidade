@@ -13,6 +13,7 @@ const envSchema = z.object({
   SUPABASE_SECRET_KEY: z.string().min(10),
   ALLOWED_ORIGINS: z.string().transform((val) => val.split(",").map((s) => s.trim())),
   FRONTEND_URL: z.string().url(),
+  API_BASE_URL: z.string().url().optional(),
   RESEND_API_KEY: z.string().startsWith("re_"),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
@@ -46,6 +47,13 @@ const envSchema = z.object({
         code: z.ZodIssueCode.custom,
         message: "CRON_SECRET é obrigatória em produção.",
         path: ["CRON_SECRET"],
+      });
+    }
+    if (!data.OTP_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "OTP_SECRET é obrigatória em produção.",
+        path: ["OTP_SECRET"],
       });
     }
   }

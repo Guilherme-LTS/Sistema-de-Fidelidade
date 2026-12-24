@@ -25,6 +25,7 @@ interface QuickContactCaptureCardProps {
     hasVerifiedEmail: boolean
     hasPhone: boolean
     whatsappOptIn: boolean
+    hasAuthAccount?: boolean
   }
   bonusOffers?: {
     emailCaptureEnabled?: boolean
@@ -54,18 +55,20 @@ export function QuickContactCaptureCard({
   const [emailVerifiedNow, setEmailVerifiedNow] = useState(false)
 
   const [phoneInput, setPhoneInput] = useState("")
-  const [whatsappOptIn, setWhatsappOptIn] = useState(true)
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false)
   const [savingPhone, setSavingPhone] = useState(false)
   const [phoneSavedNow, setPhoneSavedNow] = useState(false)
 
   const canCaptureEmail = Boolean(bonusOffers?.emailCaptureEnabled)
   const canCapturePhone = Boolean(bonusOffers?.phoneCaptureEnabled)
 
+  const hasAuthAccount = Boolean(contactStatus?.hasAuthAccount)
   const hasEmailDone = emailVerifiedNow || Boolean(contactStatus?.hasVerifiedEmail)
   const hasPhoneDone = phoneSavedNow || Boolean(contactStatus?.hasPhone && contactStatus?.whatsappOptIn)
 
   const showEmailForm = canCaptureEmail && !hasEmailDone
-  const showPhoneForm = canCapturePhone && !hasPhoneDone
+  const showPhoneForm = canCapturePhone && !hasPhoneDone && !hasAuthAccount
+  const showAuthPhoneNotice = canCapturePhone && !hasPhoneDone && hasAuthAccount
 
   if (!canCaptureEmail && !canCapturePhone) {
     return null
@@ -75,7 +78,7 @@ export function QuickContactCaptureCard({
   const phonePoints = !bonusOffers?.phoneClaimed ? (bonusOffers?.phoneBonusPoints ?? 0) : 0
   const pointLabel = pointName.toLowerCase()
 
-  if (!showEmailForm && !showPhoneForm) {
+  if (!showEmailForm && !showPhoneForm && !showAuthPhoneNotice) {
     return (
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 dark:bg-emerald-950/20 px-4 py-3 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
         <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -292,6 +295,15 @@ export function QuickContactCaptureCard({
             </Label>
           </div>
         </form>
+      )}
+      {/* Aviso para contas autenticadas: telefone/WhatsApp só pode ser alterado após login */}
+      {showAuthPhoneNotice && (
+        <div className="rounded-lg bg-background p-3 border text-xs text-muted-foreground flex items-start gap-2">
+          <MessageCircle className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+          <span>
+            Sua conta é protegida por senha. Entre no seu painel e acesse <strong>Perfil</strong> para cadastrar ou gerenciar seu WhatsApp com segurança.
+          </span>
+        </div>
       )}
     </div>
   )

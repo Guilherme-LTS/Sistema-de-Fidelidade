@@ -38,9 +38,10 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Dominios-DNS-e-Roteamento]]
 - `SUPABASE_SECRET_KEY`: Chave `service_role` privada (usada no backend para operações admin do Auth e Storage).
 - `ALLOWED_ORIGINS`: Origens CORS separadas por vírgula (ex: `http://localhost:3000,https://www.usepontus.com.br,https://app.usepontus.com.br`).
 - `FRONTEND_URL`: Base URL para links de e-mail e redirects do Stripe Checkout/Portal.
+- `API_BASE_URL`: Opcional — base URL pública do backend usada nos links de descadastro LGPD 1-clique (default: `https://api.usepontus.com.br` em produção ou `http://localhost:${PORT}` em dev).
 - `RESEND_API_KEY`: Obrigatória (deve começar com `re_`).
 - `CRON_SECRET`: Obrigatória em `production` (mín. 8 chars). Segredo Bearer para autenticar `/webhooks/cron/expire`, `/webhooks/cron/notify-expiring` e `/webhooks/cron/process-outbox` (disparados por `.github/workflows/cron.yml`).
-- `OTP_SECRET`: Opcional (mín. 16 chars) — segredo dedicado para hash de OTP e tokens HMAC de descadastro LGPD (fallback: `CRON_SECRET`).
+- `OTP_SECRET`: Obrigatória em `production` (mín. 16 chars) — segredo dedicado para hash de OTP e tokens HMAC de descadastro LGPD (desacoplado de `CRON_SECRET`).
 - `META_WHATSAPP_ACCESS_TOKEN`, `META_WHATSAPP_PHONE_NUMBER_ID`, `META_WHATSAPP_API_VERSION` (default `v21.0`): Opcionais para ativar o adaptador oficial **Meta Cloud API**.
 - `ZENVIA_API_TOKEN`, `ZENVIA_SMS_FROM`: Opcionais para ativar o adaptador oficial **Zenvia SMS** (GSM-7).
 - `STRIPE_SECRET_KEY`: Obrigatória em `production` (`sk_live_...` / `sk_test_...`).

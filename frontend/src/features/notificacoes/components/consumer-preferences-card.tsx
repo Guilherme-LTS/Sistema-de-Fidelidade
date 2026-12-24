@@ -1,6 +1,7 @@
 "use client"
 
-import { Bell } from "lucide-react"
+import { AlertTriangle, Bell, RefreshCw } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
@@ -32,7 +33,18 @@ export function ConsumerPreferencesCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {query.isLoading || !prefs ? (
+        {query.isError ? (
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-6 text-center space-y-3">
+            <AlertTriangle className="w-6 h-6 text-destructive mx-auto" />
+            <p className="text-xs text-muted-foreground">
+              Não foi possível carregar suas preferências de notificação.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+              Tentar novamente
+            </Button>
+          </div>
+        ) : query.isLoading || !prefs ? (
           <div className="space-y-3">
             <Skeleton className="h-16 w-full rounded-lg" />
             <Skeleton className="h-16 w-full rounded-lg" />

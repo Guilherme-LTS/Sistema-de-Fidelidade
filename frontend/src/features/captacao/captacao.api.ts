@@ -176,6 +176,12 @@ export async function capturePhonePublic(payload: {
   return res.data
 }
 
+export type PhoneSkippedReason =
+  | "AUTH_ACCOUNT_REQUIRED"
+  | "OPT_IN_REQUIRED"
+  | "ALREADY_HAS_DIFFERENT_PHONE"
+  | null
+
 export async function submitReviewPublic(payload: {
   tenantSlug: string
   cpf: string
@@ -193,6 +199,7 @@ export async function submitReviewPublic(payload: {
   phoneBonusAwarded: number
   cooldownActive: boolean
   requiresPurchaseForBonus: boolean
+  phoneSkippedReason?: PhoneSkippedReason
 }> {
   const res = await apiRequest<{
     success: boolean
@@ -204,6 +211,7 @@ export async function submitReviewPublic(payload: {
       phoneBonusAwarded: number
       cooldownActive: boolean
       requiresPurchaseForBonus: boolean
+      phoneSkippedReason?: PhoneSkippedReason
     }
   }>("/public/captacao/avaliacao", {
     method: "POST",

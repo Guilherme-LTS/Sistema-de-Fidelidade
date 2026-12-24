@@ -85,6 +85,11 @@ Total de **23 tabelas** (incluindo notificações `0007`, captação/bônus `000
    - Existe o helper `withTenantTransaction`, que executa `set_config('request.jwt.claims', ...)` e `set_config('app.current_tenant', tenantId, true)`.
    - **⚠️ Ponto de Atenção (documentado nas auditorias)**: Em produção/dev atual, `DATABASE_URL` conecta com o usuário `postgres` (`rolbypassrls = true`), que ignora RLS por padrão no PostgreSQL, e os módulos chamam `db` diretamente em vez de `withTenantTransaction`. Portanto, a segurança multi-tenant hoje depende **100% dos filtros `WHERE tenant_id = ...` no código**. Veja [[05-Operacao/Dividas-Tecnicas-e-Auditorias]].
 
+3. **Hardening RLS (`backend/drizzle/0010_hardening_rls_and_cleanup.sql`)**:
+   - Removida a policy legada permissiva `"consumer_profile_isolation"` (`qual = true`) de `consumer_profiles`, revogado acesso direto do role `anon`, policies de tenant restritas a `authenticated` e adicionadas policies de auto-acesso (`auth.uid() = auth_user_id`).
+   - Habilitado RLS em `public._migrations` e revogados privilégios de `anon` e `authenticated`.
+   - Telefones salvos como string vazia (`""`) normalizados para `NULL` (mantendo consistência entre SQL e JS).
+
 ---
 
 ## 4. Supabase Storage (`storage-rls.sql` e `storage.gateway.ts`)

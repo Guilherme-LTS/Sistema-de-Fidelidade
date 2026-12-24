@@ -12,7 +12,7 @@ import {
 } from "../../infra/database/schema.js";
 import { EmailService } from "../../infra/email/email.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
-import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
+import { AppError, ConflictError, NotFoundError } from "../../shared/errors/app-error.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
 import {
@@ -574,9 +574,8 @@ export class CaptacaoService {
           resolvedProfile.emailVerifiedAt &&
           resolvedProfile.contactEmail !== normalizedEmail)
       ) {
-        throw new AppError(
-          "Este CPF já possui um e-mail verificado cadastrado. Para alterá-lo, acesse seu perfil com senha.",
-          409
+        throw new ConflictError(
+          "Este CPF já possui um e-mail verificado cadastrado. Para alterá-lo, acesse seu perfil com senha."
         );
       }
 
@@ -701,9 +700,8 @@ export class CaptacaoService {
         profile.authUserId ||
         (profile.contactEmail && profile.emailVerifiedAt && profile.contactEmail !== normalizedEmail)
       ) {
-        throw new AppError(
-          "Este CPF já possui um e-mail verificado cadastrado. Para alterá-lo, acesse seu perfil com senha.",
-          409
+        throw new ConflictError(
+          "Este CPF já possui um e-mail verificado cadastrado. Para alterá-lo, acesse seu perfil com senha."
         );
       }
 
@@ -866,14 +864,19 @@ export class CaptacaoService {
         userAgent: input.userAgent,
       });
 
+      if (profile.authUserId) {
+        throw new ConflictError(
+          "Este CPF já possui uma conta protegida por senha. Faça login no seu painel para cadastrar ou alterar seu WhatsApp."
+        );
+      }
+
       if (
         profile.phone &&
-        (profile.phoneVerifiedAt || profile.authUserId) &&
+        profile.phone.trim() !== "" &&
         !isSamePhone(profile.phone, normalizedPhone.e164)
       ) {
-        throw new AppError(
-          "Este CPF já possui um WhatsApp verificado cadastrado. Para alterá-lo, acesse seu perfil com senha.",
-          409
+        throw new ConflictError(
+          "Este CPF já possui um WhatsApp cadastrado. Para alterá-lo, crie ou acesse sua conta com senha."
         );
       }
 
@@ -882,7 +885,6 @@ export class CaptacaoService {
         .update(consumerProfiles)
         .set({
           phone: normalizedPhone.e164,
-          phoneVerifiedAt: nowIso,
           whatsappOptIn: true,
           whatsappOptInAt: nowIso,
           smsOptIn: input.smsOptIn ?? true,
@@ -996,38 +998,48 @@ export class CaptacaoService {
 
       const nowIso = new Date().toISOString();
       let phoneBonusAwarded = 0;
+      let phoneSkippedReason:
+        | "AUTH_ACCOUNT_REQUIRED"
+        | "OPT_IN_REQUIRED"
+        | "ALREADY_HAS_DIFFERENT_PHONE"
+        | null = null;
 
-      const canUpdatePhone =
-        Boolean(normalizedPhoneE164 && input.whatsappOptIn) &&
-        (!profile.phone ||
-          (!profile.phoneVerifiedAt && !profile.authUserId) ||
-          isSamePhone(profile.phone, normalizedPhoneE164!));
+      if (normalizedPhoneE164) {
+        if (!input.whatsappOptIn) {
+          phoneSkippedReason = "OPT_IN_REQUIRED";
+        } else if (profile.authUserId) {
+          phoneSkippedReason = "AUTH_ACCOUNT_REQUIRED";
+        } else if (
+          profile.phone &&
+          profile.phone.trim() !== "" &&
+          !isSamePhone(profile.phone, normalizedPhoneE164)
+        ) {
+          phoneSkippedReason = "ALREADY_HAS_DIFFERENT_PHONE";
+        } else {
+          await tx
+            .update(consumerProfiles)
+            .set({
+              phone: normalizedPhoneE164,
+              whatsappOptIn: true,
+              whatsappOptInAt: nowIso,
+              smsOptIn: true,
+              updatedAt: nowIso,
+            })
+            .where(eq(consumerProfiles.id, profile.id));
 
-      if (canUpdatePhone && normalizedPhoneE164) {
-        await tx
-          .update(consumerProfiles)
-          .set({
-            phone: normalizedPhoneE164,
-            phoneVerifiedAt: nowIso,
-            whatsappOptIn: true,
-            whatsappOptInAt: nowIso,
-            smsOptIn: true,
-            updatedAt: nowIso,
-          })
-          .where(eq(consumerProfiles.id, profile.id));
-
-        if (settings.phoneCaptureEnabled && settings.phoneCaptureBonusPoints > 0) {
-          const phoneBonus = await this.grantBonusPointsInTx(tx, {
-            tenantId: tenant.id,
-            customerId: customer.id,
-            consumerProfileId: profile.id,
-            bonusType: "phone_verified",
-            points: settings.phoneCaptureBonusPoints,
-            transactionSource: "bonus_phone",
-            loyaltyExpirationDays: tenant.loyaltyExpirationDays || 90,
-            requirePurchaseBeforeBonus: settings.requirePurchaseBeforeBonus,
-          });
-          phoneBonusAwarded = phoneBonus.awarded;
+          if (settings.phoneCaptureEnabled && settings.phoneCaptureBonusPoints > 0) {
+            const phoneBonus = await this.grantBonusPointsInTx(tx, {
+              tenantId: tenant.id,
+              customerId: customer.id,
+              consumerProfileId: profile.id,
+              bonusType: "phone_verified",
+              points: settings.phoneCaptureBonusPoints,
+              transactionSource: "bonus_phone",
+              loyaltyExpirationDays: tenant.loyaltyExpirationDays || 90,
+              requirePurchaseBeforeBonus: settings.requirePurchaseBeforeBonus,
+            });
+            phoneBonusAwarded = phoneBonus.awarded;
+          }
         }
       }
 
@@ -1075,6 +1087,7 @@ export class CaptacaoService {
         totalBonusAwarded: totalBonus,
         cooldownActive: reviewBonus.cooldownActive,
         requiresPurchaseForBonus: reviewBonus.requiresPurchaseForBonus,
+        phoneSkippedReason,
       };
     });
 
@@ -1098,6 +1111,7 @@ export class CaptacaoService {
       phoneBonusAwarded: result.phoneBonusAwarded,
       cooldownActive: result.cooldownActive,
       requiresPurchaseForBonus: result.requiresPurchaseForBonus,
+      phoneSkippedReason: result.phoneSkippedReason,
     };
   }
 }

@@ -1,17 +1,21 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { app } from "../../src/app.js";
 import { db } from "../../src/infra/database/db.js";
+import { supabaseAuthGateway } from "../../src/infra/auth/supabase-auth.gateway.js";
 import {
   consumerNotificationPreferences,
   consumerProfiles,
   customers,
   tenants,
+  transactions,
 } from "../../src/infra/database/schema.js";
 import { createUnsubscribeToken } from "../../src/modules/notificacoes/unsubscribe-token.js";
 
 const TENANT_ID = "99999999-9999-4000-8000-000000000001";
+const INACTIVE_TENANT_ID = "99999999-9999-4000-8000-000000000002";
 const PROFILE_ID = "99999999-9999-4000-8000-000000000021";
+const OTP_LEAD_PROFILE_ID = "99999999-9999-4000-8000-000000000022";
 const AUTH_USER_ID = "99999999-9999-4000-8000-000000000031";
 
 function buildValidCpf(prefix9: string): string {
@@ -29,39 +33,65 @@ function buildValidCpf(prefix9: string): string {
 }
 
 const TEST_CPF = buildValidCpf("654321987");
+const OTP_LEAD_CPF = buildValidCpf("321654987");
 
 describe("HTTP Routes Hardening & LGPD Privacy Integration", () => {
   const cleanup = async () => {
     await db
       .delete(consumerNotificationPreferences)
       .where(eq(consumerNotificationPreferences.consumerProfileId, PROFILE_ID));
+    await db.delete(transactions).where(eq(transactions.tenantId, TENANT_ID));
     await db.delete(customers).where(eq(customers.tenantId, TENANT_ID));
+    await db.delete(customers).where(eq(customers.tenantId, INACTIVE_TENANT_ID));
     await db.delete(customers).where(eq(customers.consumerProfileId, PROFILE_ID));
+    await db.delete(customers).where(eq(customers.consumerProfileId, OTP_LEAD_PROFILE_ID));
     await db.delete(tenants).where(eq(tenants.id, TENANT_ID));
+    await db.delete(tenants).where(eq(tenants.id, INACTIVE_TENANT_ID));
     await db.delete(consumerProfiles).where(eq(consumerProfiles.id, PROFILE_ID));
+    await db.delete(consumerProfiles).where(eq(consumerProfiles.id, OTP_LEAD_PROFILE_ID));
   };
 
   beforeAll(async () => {
     await app.ready();
     await cleanup();
 
-    await db.insert(tenants).values({
-      id: TENANT_ID,
-      name: "Bistrô HTTP Hardening",
-      slug: "bistro-http-hardening-ci",
-      isActive: true,
-    });
+    await db.insert(tenants).values([
+      {
+        id: TENANT_ID,
+        name: "Bistrô HTTP Hardening",
+        slug: "bistro-http-hardening-ci",
+        isActive: true,
+      },
+      {
+        id: INACTIVE_TENANT_ID,
+        name: "Bistrô Inativo",
+        slug: "bistro-inativo-hardening-ci",
+        isActive: false,
+      },
+    ]);
 
-    await db.insert(consumerProfiles).values({
-      id: PROFILE_ID,
-      authUserId: AUTH_USER_ID,
-      document: TEST_CPF,
-      name: "Lucas Privacidade",
-      phone: "+5511988881111",
-      whatsappOptIn: true,
-      emailOptIn: true,
-      lgpdConsent: true,
-    });
+    await db.insert(consumerProfiles).values([
+      {
+        id: PROFILE_ID,
+        authUserId: AUTH_USER_ID,
+        document: TEST_CPF,
+        name: "Lucas Privacidade",
+        phone: "+5511988881111",
+        whatsappOptIn: true,
+        emailOptIn: true,
+        lgpdConsent: true,
+      },
+      {
+        id: OTP_LEAD_PROFILE_ID,
+        authUserId: null,
+        document: OTP_LEAD_CPF,
+        name: "Lead OTP Verificado",
+        contactEmail: "vitima-otp@example.com",
+        emailVerifiedAt: new Date().toISOString(),
+        emailOptIn: true,
+        lgpdConsent: true,
+      },
+    ]);
 
     await db.insert(customers).values({
       tenantId: TENANT_ID,
@@ -70,6 +100,7 @@ describe("HTTP Routes Hardening & LGPD Privacy Integration", () => {
   });
 
   afterAll(async () => {
+    vi.restoreAllMocks();
     await cleanup();
   });
 
@@ -164,8 +195,104 @@ describe("HTTP Routes Hardening & LGPD Privacy Integration", () => {
       hasVerifiedEmail: true,
       hasPhone: true,
       whatsappOptIn: true,
+      hasAuthAccount: true,
     });
     expect(json.data.contactStatus.maskedEmail).toBeUndefined();
     expect(json.data.contactStatus.maskedPhone).toBeUndefined();
+  }, 15000);
+
+  it("blocks signup account takeover against OTP-verified CPF with a different email", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/public/consumer/signup",
+      payload: {
+        name: "Atacante Teste",
+        cpf: OTP_LEAD_CPF,
+        email: "atacante@evil.com",
+        password: "Password123!",
+      },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error?.code).toBe("CONFLICT");
+  }, 15000);
+
+  it("rejects inactive tenant in tenant quick-check with 403", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: `/public/tenants/bistro-inativo-hardening-ci/quick-check/${TEST_CPF}`,
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error?.code).toBe("FORBIDDEN");
+  }, 15000);
+
+  it("clears phone cleanly on PUT /consumer/profile, blocks unauth phone injection, and labels bonus transactions", async () => {
+    vi.spyOn(supabaseAuthGateway, "getUser").mockResolvedValue({
+      id: AUTH_USER_ID,
+      email: "lucas-priv@example.com",
+    } as never);
+
+    // Clear phone via authenticated profile update -> must persist NULL and revoke WhatsApp/SMS opt-in
+    const clearRes = await app.inject({
+      method: "PUT",
+      url: "/consumer/profile",
+      headers: { authorization: "Bearer fake-test-token" },
+      payload: { phone: "" },
+    });
+    expect(clearRes.statusCode).toBe(200);
+
+    const [cleared] = await db
+      .select({
+        phone: consumerProfiles.phone,
+        whatsappOptIn: consumerProfiles.whatsappOptIn,
+        smsOptIn: consumerProfiles.smsOptIn,
+      })
+      .from(consumerProfiles)
+      .where(eq(consumerProfiles.id, PROFILE_ID));
+    expect(cleared.phone).toBeNull();
+    expect(cleared.whatsappOptIn).toBe(false);
+    expect(cleared.smsOptIn).toBe(false);
+
+    // Unauthenticated phone injection against authenticated account with NULL phone must return 409 CONFLICT
+    const hijackRes = await app.inject({
+      method: "POST",
+      url: "/public/captacao/phone",
+      payload: {
+        tenantSlug: "bistro-http-hardening-ci",
+        cpf: TEST_CPF,
+        phone: "11988887777",
+        whatsappOptIn: true,
+      },
+    });
+    expect(hijackRes.statusCode).toBe(409);
+    expect(hijackRes.json().error?.code).toBe("CONFLICT");
+
+    // Insert bonus transactions and verify human-readable descriptions in consumer statement
+    const [cust] = await db
+      .select({ id: customers.id })
+      .from(customers)
+      .where(eq(customers.consumerProfileId, PROFILE_ID))
+      .limit(1);
+    const now = new Date();
+    const exp = new Date(now.getTime() + 90 * 86400 * 1000).toISOString();
+    await db.insert(transactions).values([
+      { tenantId: TENANT_ID, customerId: cust.id, amountSpent: "0.00", pointsEarned: 10, remainingPoints: 10, source: "bonus_email", availableAt: now.toISOString(), expiresAt: exp },
+      { tenantId: TENANT_ID, customerId: cust.id, amountSpent: "0.00", pointsEarned: 15, remainingPoints: 15, source: "bonus_phone", availableAt: now.toISOString(), expiresAt: exp },
+      { tenantId: TENANT_ID, customerId: cust.id, amountSpent: "0.00", pointsEarned: 5, remainingPoints: 5, source: "bonus_review", availableAt: now.toISOString(), expiresAt: exp },
+      { tenantId: TENANT_ID, customerId: cust.id, amountSpent: "50.00", pointsEarned: 50, remainingPoints: 50, source: "purchase", availableAt: now.toISOString(), expiresAt: exp },
+    ]);
+
+    const txRes = await app.inject({
+      method: "GET",
+      url: "/consumer/tenant/bistro-http-hardening-ci/transactions",
+      headers: { authorization: "Bearer fake-test-token" },
+    });
+    expect(txRes.statusCode).toBe(200);
+    const descriptions = (txRes.json().data.history as Array<{ description: string }>).map(
+      (h) => h.description
+    );
+    expect(descriptions).toContain("Bônus por confirmação de e-mail");
+    expect(descriptions).toContain("Bônus por cadastro de WhatsApp");
+    expect(descriptions).toContain("Bônus por avaliação na mesa");
+    expect(descriptions).toContain("Compra de R$ 50,00");
   }, 15000);
 });

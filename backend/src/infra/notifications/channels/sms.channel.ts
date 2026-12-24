@@ -14,8 +14,10 @@ export function normalizeSmsTextGsm7(text: string, maxLength = 160): string {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
+    .replace(/[‘’`]/g, "'")
     .replace(/[—–]/g, "-")
+    // Remove caracteres da tabela estendida GSM-7 (custam 2 septets cada) e fora do ASCII básico
+    .replace(/[\^\\{}[~\]|]/g, "")
     .replace(/[^\x20-\x7E\n\r]/g, "")
     .replace(/\s+/g, " ")
     .trim();

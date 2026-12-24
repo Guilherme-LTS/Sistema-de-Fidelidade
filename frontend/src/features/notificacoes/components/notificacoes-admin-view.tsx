@@ -16,6 +16,8 @@ import {
   FlaskConical,
   Megaphone,
   MessageCircle,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
@@ -192,7 +194,25 @@ export function NotificacoesAdminView() {
 
         {/* TAB 1: AUTOMÁTICAS & TEMPLATES */}
         <TabsContent value="automaticas" className="space-y-6">
-          {configQuery.isLoading || !config ? (
+          {configQuery.isError ? (
+            <Card className="border-destructive/40">
+              <CardContent className="py-10 text-center space-y-3">
+                <AlertTriangle className="w-8 h-8 text-destructive mx-auto" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-foreground">
+                    Não foi possível carregar as configurações de notificações.
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Verifique sua conexão ou permissões da conta e tente novamente.
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => configQuery.refetch()}>
+                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                  Tentar novamente
+                </Button>
+              </CardContent>
+            </Card>
+          ) : configQuery.isLoading || !config ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <Skeleton className="h-72 rounded-2xl" />
               <Skeleton className="h-72 rounded-2xl" />
@@ -398,6 +418,9 @@ export function NotificacoesAdminView() {
                         <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                           <MessageCircle className="w-3.5 h-3.5 text-primary" />
                           <strong>{segmentsQuery.data.reach.withPhoneWhatsapp}</strong>/{segmentsQuery.data.reach.totalCustomers} com WhatsApp (opt-in)
+                          <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-normal text-muted-foreground">
+                            campanhas em breve
+                          </Badge>
                         </span>
                       </div>
                       <Link

@@ -76,7 +76,7 @@ export default function RootLayout({
           </QueryProvider>
         </ThemeProvider>
         <Toaster closeButton position="top-right" />
-        <Analytics />
+        {process.env.NODE_ENV === "production" && <Analytics />}
       </body>
     </html>
   )

@@ -84,10 +84,12 @@ function getConsumerPortalBaseUrl(): string {
 }
 
 function buildPublicUnsubscribeUrl(consumerProfileId: string): string {
+  const configuredBase = env.API_BASE_URL?.replace(/\/$/, "");
   const apiBase =
-    env.NODE_ENV === "production"
+    configuredBase ||
+    (env.NODE_ENV === "production"
       ? "https://api.usepontus.com.br"
-      : `http://localhost:${env.PORT}`;
+      : `http://localhost:${env.PORT}`);
   const token = createUnsubscribeToken(consumerProfileId);
   return `${apiBase}/public/notificacoes/unsubscribe?token=${encodeURIComponent(token)}`;
 }
@@ -199,6 +201,7 @@ export class NotificacoesService {
       consumer_profile_id: string;
       auth_user_id: string | null;
       contact_email: string | null;
+      email_opt_in: boolean;
       name: string | null;
       pontos_disponiveis: number;
     }>(sql`
@@ -207,6 +210,7 @@ export class NotificacoesService {
           cp.id AS consumer_profile_id,
           cp.auth_user_id,
           cp.contact_email,
+          cp.email_opt_in,
           cp.name,
           COALESCE(SUM(CASE
             WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
@@ -219,12 +223,13 @@ export class NotificacoesService {
         WHERE c.tenant_id = ${tenantId}
           AND c.deleted_at IS NULL
           AND cp.deleted_at IS NULL
-        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
+        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.email_opt_in, cp.name
       )
       SELECT
         consumer_profile_id,
         auth_user_id,
         contact_email,
+        email_opt_in,
         name,
         pontos_disponiveis
       FROM customer_balances
@@ -272,8 +277,14 @@ export class NotificacoesService {
       WITH customer_summary AS (
         SELECT
           c.id,
-          (cp.contact_email IS NOT NULL OR cp.auth_user_id IS NOT NULL) AS has_email,
-          (cp.phone IS NOT NULL AND cp.whatsapp_opt_in = true) AS has_whatsapp,
+          (
+            (cp.contact_email IS NOT NULL OR cp.auth_user_id IS NOT NULL)
+            AND COALESCE(
+              cnp.email_promotions,
+              CASE WHEN cp.auth_user_id IS NULL THEN cp.email_opt_in ELSE true END
+            ) = true
+          ) AS has_email,
+          (NULLIF(TRIM(cp.phone), '') IS NOT NULL AND cp.whatsapp_opt_in = true) AS has_whatsapp,
           COALESCE(SUM(CASE
             WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
             THEN tr.remaining_points ELSE 0
@@ -281,11 +292,12 @@ export class NotificacoesService {
           BOOL_OR(tr.created_at >= ${thirtyDaysAgoIso}::timestamptz) AS is_active_30d
         FROM customers c
         INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
+        LEFT JOIN consumer_notification_preferences cnp ON cnp.consumer_profile_id = cp.id
         LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
         WHERE c.tenant_id = ${tenantId}
           AND c.deleted_at IS NULL
           AND cp.deleted_at IS NULL
-        GROUP BY c.id, cp.contact_email, cp.auth_user_id, cp.phone, cp.whatsapp_opt_in
+        GROUP BY c.id, cp.contact_email, cp.auth_user_id, cp.email_opt_in, cnp.email_promotions, cp.phone, cp.whatsapp_opt_in
       )
       SELECT
         COUNT(*)::int AS all_count,
@@ -384,7 +396,8 @@ export class NotificacoesService {
         recipientsCount: recipients.length,
         inAppSentCount: 0,
         emailSentCount: 0,
-        status: "sent",
+        // Inicia como 'queued' quando há envio de e-mail para evitar race condition com o worker cron
+        status: input.sendEmail ? "queued" : "sent",
       })
       .returning();
 
@@ -404,7 +417,11 @@ export class NotificacoesService {
     for (const r of recipients) {
       const pref = prefsMap.get(r.consumer_profile_id);
       const allowInApp = pref ? pref.inAppEnabled : true;
-      const allowEmail = pref ? pref.emailPromotions : true;
+      const allowEmail = pref
+        ? pref.emailPromotions
+        : r.auth_user_id
+          ? true
+          : r.email_opt_in;
 
       const vars = {
         nome: r.name,
@@ -467,7 +484,7 @@ export class NotificacoesService {
 
     // Enfileira e-mails no Outbox Transacional (suporta qualquer volume; cron drena lotes restantes)
     let emailSentCount = 0;
-    let remainingInQueue = false;
+    let hasQueuedEmails = false;
     if (emailJobs.length > 0) {
       const authIdsToLookup = emailJobs
         .filter((j) => !j.contactEmail && j.authUserId)
@@ -503,6 +520,7 @@ export class NotificacoesService {
       }
 
       if (outboxItems.length > 0) {
+        hasQueuedEmails = true;
         await outboxService.enqueue(outboxItems);
         if (env.NODE_ENV !== "test") {
           const outboxRes = await outboxService.processPendingBatch({
@@ -510,18 +528,17 @@ export class NotificacoesService {
             campaignId: campaign.id,
           });
           emailSentCount = outboxRes.sent;
-          remainingInQueue = outboxItems.length > 100 || outboxRes.retried > 0;
-        } else {
-          remainingInQueue = outboxItems.length > 0;
         }
       }
     }
 
+    // Não sobrescreve status='queued' após processPendingBatch para evitar race condition com o worker cron;
+    // apenas finaliza como 'sent' caso nenhum e-mail tenha sido efetivamente enfileirado no outbox.
     const [updatedCampaign] = await db
       .update(notificationCampaigns)
       .set({
         inAppSentCount: notificationsToInsert.length,
-        ...(remainingInQueue ? { status: "queued" } : {}),
+        ...(!hasQueuedEmails && campaign.status === "queued" ? { status: "sent" } : {}),
       })
       .where(eq(notificationCampaigns.id, campaign.id))
       .returning();

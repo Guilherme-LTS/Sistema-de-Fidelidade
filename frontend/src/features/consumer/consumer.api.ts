@@ -4,6 +4,7 @@ export interface QuickCheckContactStatus {
   hasVerifiedEmail: boolean
   hasPhone: boolean
   whatsappOptIn: boolean
+  hasAuthAccount?: boolean
 }
 
 export interface QuickCheckBonusOffers {

@@ -218,6 +218,7 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
       .set({ createdAt: new Date(Date.now() - 120 * 1000).toISOString() })
       .where(eq(contactVerifications.consumerProfileId, profile.id));
 
+    // Trying to hijack an already-verified CPF email with a different address must fail with 409 CONFLICT
     await expect(
       captacaoService.requestEmailOtp({
         tenantSlug: TENANT_SLUG,
@@ -225,7 +226,7 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         email: "attacker@example.com",
         lgpdConsent: true,
       })
-    ).rejects.toMatchObject({ statusCode: 409 });
+    ).rejects.toMatchObject({ statusCode: 409, code: "CONFLICT" });
 
     // Re-verifying the SAME email later must NOT grant duplicate email bonus
     await captacaoService.requestEmailOtp({
@@ -271,7 +272,16 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
     expect(repeatRes.bonusPointsAwarded).toBe(0);
     expect(repeatRes.alreadyClaimed).toBe(true);
 
-    // Trying to hijack an already-verified CPF with a different phone fails with 409
+    // Verify phone capture did NOT fabricate phoneVerifiedAt without SMS/WhatsApp OTP
+    const [lead1AfterPhone] = await db
+      .select({ phone: consumerProfiles.phone, phoneVerifiedAt: consumerProfiles.phoneVerifiedAt })
+      .from(consumerProfiles)
+      .where(eq(consumerProfiles.document, CPF_LEAD_1))
+      .limit(1);
+    expect(lead1AfterPhone.phone).toBe("+5511988887777");
+    expect(lead1AfterPhone.phoneVerifiedAt).toBeNull();
+
+    // Trying to hijack an already-registered CPF with a different phone fails with 409 CONFLICT
     await expect(
       captacaoService.capturePhone({
         tenantSlug: TENANT_SLUG,
@@ -279,15 +289,15 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         phone: "(21) 97777-6666",
         whatsappOptIn: true,
       })
-    ).rejects.toMatchObject({ statusCode: 409 });
+    ).rejects.toMatchObject({ statusCode: 409, code: "CONFLICT" });
 
-    // P1-3 Regression: Legacy profile with authUserId + phone (phoneVerifiedAt = null) also rejects overwrite with 409
+    // P0 Regression: Account with authUserId rejects unauthenticated phone capture EVEN when phone is null/empty
     await db
       .update(consumerProfiles)
       .set({
         authUserId: "eeeeeeee-eeee-4000-8000-000000000099",
         phoneVerifiedAt: null,
-        phone: "(11) 98888-7777",
+        phone: null,
       })
       .where(eq(consumerProfiles.document, CPF_LEAD_1));
 
@@ -298,14 +308,28 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         phone: "(21) 97777-6666",
         whatsappOptIn: true,
       })
-    ).rejects.toMatchObject({ statusCode: 409 });
+    ).rejects.toMatchObject({ statusCode: 409, code: "CONFLICT" });
 
-    // Restore original verified phone state for remaining assertions
+    await db
+      .update(consumerProfiles)
+      .set({ phone: "" })
+      .where(eq(consumerProfiles.document, CPF_LEAD_1));
+
+    await expect(
+      captacaoService.capturePhone({
+        tenantSlug: TENANT_SLUG,
+        cpf: CPF_LEAD_1,
+        phone: "(21) 97777-6666",
+        whatsappOptIn: true,
+      })
+    ).rejects.toMatchObject({ statusCode: 409, code: "CONFLICT" });
+
+    // Restore original phone state without authUserId for remaining assertions
     await db
       .update(consumerProfiles)
       .set({
         authUserId: null,
-        phoneVerifiedAt: new Date().toISOString(),
+        phoneVerifiedAt: null,
         phone: "+5511988887777",
       })
       .where(eq(consumerProfiles.document, CPF_LEAD_1));
@@ -404,9 +428,24 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
     expect(cooldownReview.bonusPointsAwarded).toBe(0);
     expect(cooldownReview.cooldownActive).toBe(true);
 
+    // P2 Regression: Phone without opt-in is reported via phoneSkippedReason instead of silently dropped
+    await db
+      .update(tenantReviews)
+      .set({ createdAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString() })
+      .where(eq(tenantReviews.id, cooldownReview.reviewId));
+
+    const optInSkipped = await captacaoService.submitReview({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_2,
+      rating: 5,
+      phone: "(31) 99123-4567",
+      whatsappOptIn: false,
+    });
+    expect(optInSkipped.phoneSkippedReason).toBe("OPT_IN_REQUIRED");
+
     // Verify listReviews and channel reach stats include OTP-verified email + WhatsApp opt-in
     const list = await captacaoService.listReviews(TENANT_ID, 1, 10);
-    expect(list.summary.totalReviews).toBe(3);
+    expect(list.summary.totalReviews).toBe(4);
 
     const stats = await notificacoesService.getSegmentStats(TENANT_ID);
     expect(stats.all).toBe(2);

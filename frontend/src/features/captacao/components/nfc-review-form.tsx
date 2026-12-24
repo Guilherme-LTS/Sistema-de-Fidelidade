@@ -38,8 +38,8 @@ export function NfcReviewForm({ tenantSlug, initialData }: NfcReviewFormProps) {
   const [cpf, setCpf] = useState("")
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
-  const [whatsappOptIn, setWhatsappOptIn] = useState(true)
-  const [lgpdConsent, setLgpdConsent] = useState(true)
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false)
+  const [lgpdConsent, setLgpdConsent] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submittedResult, setSubmittedResult] = useState<{
     rating: number
@@ -87,6 +87,14 @@ export function NfcReviewForm({ tenantSlug, initialData }: NfcReviewFormProps) {
         toast.success(`Obrigado pela avaliação! Você ganhou +${res.bonusPointsAwarded} ${pointLabel}!`)
       } else {
         toast.success("Avaliação registrada com sucesso! Obrigado pelo feedback.")
+      }
+
+      if (res.phoneSkippedReason === "AUTH_ACCOUNT_REQUIRED") {
+        toast.info("Sua conta já possui senha: faça login no painel para cadastrar ou alterar seu WhatsApp.")
+      } else if (res.phoneSkippedReason === "OPT_IN_REQUIRED") {
+        toast.info("Avaliação salva, mas o WhatsApp não foi cadastrado pois a autorização LGPD não foi marcada.")
+      } else if (res.phoneSkippedReason === "ALREADY_HAS_DIFFERENT_PHONE") {
+        toast.info("Este CPF já possui outro WhatsApp cadastrado. Para alterá-lo, acesse sua conta com senha.")
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao enviar avaliação.")

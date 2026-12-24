@@ -25,6 +25,11 @@ describe("Multi-Channel Notification Adapters & Outbox Backoff", () => {
     // Garante somente caracteres ASCII imprimíveis (sem forçar UCS-2)
     expect(/^[\x20-\x7E]+$/.test(normalized)).toBe(true);
 
+    const extended = "Cupom `VIP` {10%} [hoje] ^ ~ | \\ ok";
+    const normalizedExt = normalizeSmsTextGsm7(extended);
+    expect(normalizedExt).toBe("Cupom 'VIP' 10% hoje ok");
+    expect(/[`^\\{}[~\]|]/.test(normalizedExt)).toBe(false);
+
     const longInput = "A".repeat(220);
     const truncated = normalizeSmsTextGsm7(longInput, 160);
     expect(truncated.length).toBeLessThanOrEqual(160);

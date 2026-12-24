@@ -13,6 +13,10 @@ import {
   Save,
   Sparkles,
   Check,
+  AlertTriangle,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
@@ -257,9 +261,10 @@ function BonusConfigForm({ initialConfig, isSaving, onSave }: BonusFormProps) {
 export function CaptacaoBonusTab() {
   const { user } = useAuth()
   const tenantId = user?.tenant_id
+  const [reviewsPage, setReviewsPage] = useState(1)
   const configQuery = useBonusConfig(tenantId)
   const updateMutation = useUpdateBonusConfig(tenantId)
-  const reviewsQuery = useTenantReviews(tenantId, 1, 8)
+  const reviewsQuery = useTenantReviews(tenantId, reviewsPage, 8)
   const origin = useClientOrigin()
   const qrWrapperRef = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState(false)
@@ -290,6 +295,28 @@ export function CaptacaoBonusTab() {
     link.href = pngUrl
     link.download = `qrcode-avaliacao-${tenantSlug || "pontus"}.png`
     link.click()
+  }
+
+  if (configQuery.isError) {
+    return (
+      <Card className="border-destructive/40">
+        <CardContent className="py-10 text-center space-y-3">
+          <AlertTriangle className="w-8 h-8 text-destructive mx-auto" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-foreground">
+              Não foi possível carregar as regras de captação e bônus.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Verifique sua conexão ou permissões da conta e tente novamente.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => configQuery.refetch()}>
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            Tentar novamente
+          </Button>
+        </CardContent>
+      </Card>
+    )
   }
 
   if (configQuery.isLoading) {
@@ -441,6 +468,35 @@ export function CaptacaoBonusTab() {
                   </div>
                 </div>
               ))}
+              {reviewsQuery.data.totalPages > 1 && (
+                <div className="pt-4 flex items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    Página {reviewsQuery.data.page} de {reviewsQuery.data.totalPages}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={reviewsPage <= 1 || reviewsQuery.isFetching}
+                      onClick={() => setReviewsPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                      Anterior
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={reviewsPage >= reviewsQuery.data.totalPages || reviewsQuery.isFetching}
+                      onClick={() => setReviewsPage((p) => Math.min(reviewsQuery.data.totalPages, p + 1))}
+                    >
+                      Próxima
+                      <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </CardContent>

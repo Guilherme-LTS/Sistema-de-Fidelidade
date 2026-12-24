@@ -16,6 +16,19 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-23 — Auditoria Senior QA & Hardening P0/P1/P2 (`Ambiente-DEV`)
+- **P0 — Segurança Crítica (Banco + Auth + Captação)**:
+  - Aplicada migration `backend/drizzle/0010_hardening_rls_and_cleanup.sql` no Supabase (`hzzujdjgyqnlhtrsfagz`): removida policy legada permissiva `"consumer_profile_isolation"` (`qual = true`) de `consumer_profiles`, revogado acesso `anon`, adicionadas policies `auth.uid() = auth_user_id`, habilitado RLS em `public._migrations` e limpos telefones vazios + registro de dev `70439493277`. Revalidado via PostgREST `HEAD` (`401` em ambas tabelas).
+  - Bloqueado account takeover em `POST /public/consumer/signup` (`409 CONFLICT`) contra CPFs que já possuem `contact_email` verificado por OTP diferente.
+  - Bloqueada injeção não autenticada de telefone em contas com `auth_user_id` mesmo quando `phone` é `NULL`/`""` (`capturePhone` e `submitReview` + `phoneSkippedReason` + `hasAuthAccount` no quick-check), sem fabricar `phone_verified_at` sem OTP.
+- **P1 — LGPD, Concorrência, Extrato & UX**:
+  - `PUT /consumer/profile` agora normaliza telefone vazio para `NULL` e revoga `whatsapp_opt_in`/`sms_opt_in`; `GET /consumer/tenant/:slug/transactions` exibe descrições reais por `transactions.source` (`bonus_email`, `bonus_phone`, `bonus_review`, `manual`).
+  - Eliminada race condition de `status = 'queued'` em `sendCampaign` (nasce `queued` antes do `enqueue` e nunca é sobrescrita após `processPendingBatch`); alinhado opt-out LGPD (`email_opt_in` + `email_promotions`) em `getSegmentStats` e `sendCampaign`.
+  - Checkboxes LGPD/WhatsApp em `nfc-review-form.tsx` e `quick-contact-capture-card.tsx` agora iniciam desmarcados (`false`).
+  - `OTP_SECRET` obrigatório em produção (`env.ts`), adicionado `API_BASE_URL` opcional para unsubscribe, `OTP_SECRET` dedicado adicionado ao `backend/.env` local, estados `isError` com retry em `/admin/notificacoes`, `/perfil` e aba Captação, além de paginação de avaliações.
+- **P2 — Polimento**:
+  - Padronizado `ConflictError` (`code: "CONFLICT"`) em `captacao.service.ts`, validação `tenant.isActive` no tenant quick-check, remoção de crase/caracteres estendidos GSM-7 em `sms.channel.ts`, `<Analytics />` condicionado a produção em `layout.tsx`, `not-found.tsx` em PT-BR para `/fidelidade/[slug]/avaliar` e badge `(campanhas em breve)` no alcance de WhatsApp.
+
 ## 2026-12-20 — 2ª Regressão & Hardening Cirúrgico Final (`fix/hardening-pass-2`)
 - **P0-1 / P1-1 — Outbox `dedupe_key` e isolamento de lote**: Corrigida colisão global de `dedupe_key` em `dispatchSingleNotification` incluindo `consumerProfileId` (`${consumerProfileId}:${dedupeKey}:email`); adicionado `enqueueReturningIds` + filtro `ids?: string[]` em `processPendingBatch` e flush único em lote no fim de `processExpiringPointsReminders`.
 - **P1-2 — Ciclo de vida de campanhas `queued -> sent`**: `sendCampaign` marca `queued` também em retries transitórios; `outbox.service.ts` promove campanhas automaticamente para `sent` ao drenar a última mensagem, e `/admin/notificacoes` exibe badge de status (`Na fila` / `Concluída`).

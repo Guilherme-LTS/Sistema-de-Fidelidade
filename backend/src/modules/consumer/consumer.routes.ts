@@ -106,25 +106,34 @@ export async function consumerRoutes(app: FastifyInstance) {
     try {
       if (name || phone !== undefined) {
         const nowIso = new Date().toISOString();
-        let phoneToSave: string | undefined = phone;
-        let phoneVerifiedAt: string | undefined;
+        let phoneUpdate: Record<string, unknown> = {};
 
-        if (phone !== undefined && phone.trim() !== "") {
-          const normalized = normalizeBrazilianPhone(phone);
-          if (!normalized.isValid) {
-            return reply
-              .status(400)
-              .send(errorResponse(normalized.error || "Telefone inválido.", "VALIDATION_ERROR"));
+        if (phone !== undefined) {
+          if (phone.trim() === "") {
+            phoneUpdate = {
+              phone: null,
+              phoneVerifiedAt: null,
+              whatsappOptIn: false,
+              whatsappOptInAt: null,
+              smsOptIn: false,
+            };
+          } else {
+            const normalized = normalizeBrazilianPhone(phone);
+            if (!normalized.isValid) {
+              return reply
+                .status(400)
+                .send(errorResponse(normalized.error || "Telefone inválido.", "VALIDATION_ERROR"));
+            }
+            phoneUpdate = {
+              phone: normalized.e164,
+            };
           }
-          phoneToSave = normalized.e164;
-          phoneVerifiedAt = nowIso;
         }
 
         await db.update(consumerProfiles)
           .set({
             ...(name ? { name } : {}),
-            ...(phone !== undefined ? { phone: phoneToSave } : {}),
-            ...(phoneVerifiedAt ? { phoneVerifiedAt } : {}),
+            ...phoneUpdate,
             updatedAt: nowIso,
           })
           .where(eq(consumerProfiles.authUserId, userId));
@@ -374,12 +383,27 @@ export async function consumerRoutes(app: FastifyInstance) {
       `);
 
       // Unify and sort
+      const formatEarnDescription = (source: string | null | undefined, amountSpent: string | number) => {
+        switch (source) {
+          case "bonus_email":
+            return "Bônus por confirmação de e-mail";
+          case "bonus_phone":
+            return "Bônus por cadastro de WhatsApp";
+          case "bonus_review":
+            return "Bônus por avaliação na mesa";
+          case "manual":
+            return "Crédito manual de pontos";
+          default:
+            return `Compra de R$ ${Number(amountSpent).toFixed(2).replace('.', ',')}`;
+        }
+      };
+
       const history = [
         ...earns.map(t => ({
           id: `earn_${t.id}`,
           type: "earn" as const,
           points: t.pointsEarned,
-          description: `Compra de R$ ${Number(t.amountSpent).toFixed(2).replace('.', ',')}`,
+          description: formatEarnDescription(t.source, t.amountSpent),
           createdAt: t.createdAt,
         })),
         ...spends.map(r => ({

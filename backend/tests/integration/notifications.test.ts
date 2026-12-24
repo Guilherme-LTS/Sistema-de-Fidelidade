@@ -33,9 +33,11 @@ describe("Notifications System Integration", () => {
     await db.delete(customers).where(eq(customers.tenantId, TENANT_ID));
     await db.delete(customers).where(eq(customers.consumerProfileId, PROFILE_ID_1));
     await db.delete(customers).where(eq(customers.consumerProfileId, PROFILE_ID_2));
+    await db.delete(customers).where(eq(customers.consumerProfileId, "dddddddd-dddd-4000-8000-000000000023"));
     await db.delete(tenants).where(eq(tenants.id, TENANT_ID));
     await db.delete(consumerProfiles).where(eq(consumerProfiles.id, PROFILE_ID_1));
     await db.delete(consumerProfiles).where(eq(consumerProfiles.id, PROFILE_ID_2));
+    await db.delete(consumerProfiles).where(eq(consumerProfiles.id, "dddddddd-dddd-4000-8000-000000000023"));
   };
 
   beforeAll(async () => {
@@ -284,7 +286,52 @@ describe("Notifications System Integration", () => {
       new Set(["ana.expiring@example.com", "bruno.expiring@example.com"])
     );
 
-    // Repetição imediata continua idempotente para ambos
+    // P1 Regression: opt-out via consumer_profiles.email_opt_in = false (without prefs row) must exclude from reach and campaign email outbox
+    const LEAD_OPTOUT_PROFILE = "dddddddd-dddd-4000-8000-000000000023";
+    await db.delete(notificationOutbox).where(eq(notificationOutbox.consumerProfileId, LEAD_OPTOUT_PROFILE));
+    await db.delete(notifications).where(eq(notifications.consumerProfileId, LEAD_OPTOUT_PROFILE));
+    await db.delete(customers).where(eq(customers.consumerProfileId, LEAD_OPTOUT_PROFILE));
+    await db.delete(consumerProfiles).where(eq(consumerProfiles.id, LEAD_OPTOUT_PROFILE));
+
+    await db.insert(consumerProfiles).values({
+      id: LEAD_OPTOUT_PROFILE,
+      document: "99988877744",
+      name: "Lead Email OptOut",
+      contactEmail: "lead-optout@example.com",
+      emailVerifiedAt: new Date().toISOString(),
+      emailOptIn: false,
+      lgpdConsent: true,
+    });
+    await db.insert(customers).values({
+      tenantId: TENANT_ID,
+      consumerProfileId: LEAD_OPTOUT_PROFILE,
+    });
+
+    const statsAfterOptOut = await notificacoesService.getSegmentStats(TENANT_ID);
+    expect(statsAfterOptOut.reach.withEmail).toBe(2); // ana + bruno (lead-optout excluded!)
+
+    // Campaign with sendEmail=true sends only to eligible emails, starts as queued, never duplicates opted-out lead
+    const emailCampaign = await notificacoesService.sendCampaign(TENANT_ID, {
+      title: "Campanha Email Outbox",
+      message: "Testando fila e opt-out LGPD.",
+      segment: "all",
+      sendEmail: true,
+    });
+    expect(emailCampaign.status).toBe("queued");
+
+    const campaignOutbox = await db
+      .select()
+      .from(notificationOutbox)
+      .where(eq(notificationOutbox.campaignId, emailCampaign.id));
+    expect(campaignOutbox.map((r) => r.recipientAddress)).not.toContain("lead-optout@example.com");
+
+    // Cleanup extra profile/campaign
+    await db.delete(notificationOutbox).where(eq(notificationOutbox.campaignId, emailCampaign.id));
+    await db.delete(notifications).where(eq(notifications.campaignId, emailCampaign.id));
+    await db.delete(notificationCampaigns).where(eq(notificationCampaigns.id, emailCampaign.id));
+    await db.delete(customers).where(eq(customers.consumerProfileId, LEAD_OPTOUT_PROFILE));
+    await db.delete(consumerProfiles).where(eq(consumerProfiles.id, LEAD_OPTOUT_PROFILE));
+
     const multiRun2 = await notificacoesService.processExpiringPointsReminders(TENANT_ID);
     expect(multiRun2.notificationsCreated).toBe(0);
     const outboxRowsAfter = await db
