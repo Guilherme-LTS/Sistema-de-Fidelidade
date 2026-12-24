@@ -12,7 +12,7 @@ summary: Como funcionam o cálculo de pontos, prazo de carência, expiração, d
 
 # 🎯 Regras de Negócio — Pontos, Resgates FIFO e Expiração
 
-Relacionado: [[00-INDEX]] | [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage]]
+Relacionado: [[00-INDEX]] | [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage]] | [[03-Regras-de-Negocio/Cashback-e-Integracao-Fidelidade]]
 
 ## 1. Lançamento de Pontos (`transacoes.service.ts`)
 

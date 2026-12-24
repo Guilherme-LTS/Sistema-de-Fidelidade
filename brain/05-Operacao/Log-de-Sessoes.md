@@ -16,6 +16,12 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-24 — Higienização de Branches & Planejamento Estratégico Completo de Cashback (`brain/`)
+- **Branches**: Removidas com segurança (`git branch -d`) as 6 branches locais já mergeadas em `main` (`security/revisao-seguranca`, `feat/notificacoes-personalizadas`, `feat/captura-leads-bonus`, `feat/notificacoes-outbox-multicanal`, `fix/hardening-notificacoes-captacao`, `fix/hardening-pass-2`) e atualizadas `feat/sistema-cashback` e `feat/ponto-de-venda` para o topo da `Ambiente-DEV`.
+- **Documentação estratégica de Cashback (zero alteração de código)**:
+  - Criadas 4 novas notas em `brain/`: `Cashback-Pesquisa-de-Mercado.md` (BACEN Res. BCB 150, CRMBonus, FideliZii, Donuz, Méliuz, Saipos/Goomer/Izio, Square, Toast, Voucherify, Talon.One, Shopify Store Credit), `Cashback-e-Integracao-Fidelidade.md` (4 modos + subledger centavos/bps + regras anti-corrente + estornos), `Cashback-Estrategia-Comercial-e-Marketing.md` (ROI, KPIs e monetização em 2 fases) e `Cashback-Plano-Estrategico-e-Arquitetura.md` (documento mestre com 13 seções e decisões abertas).
+  - Atualizadas referências cruzadas em `00-INDEX.md`, `Roadmap-e-Ideias-Futuras.md`, `Pontos-Resgates-e-Expiracao.md` e `Stripe-Billing-e-Planos.md`.
+
 ## 2026-12-23 — Auditoria Senior QA & Hardening P0/P1/P2 (`Ambiente-DEV`)
 - **P0 — Segurança Crítica (Banco + Auth + Captação)**:
   - Aplicada migration `backend/drizzle/0010_hardening_rls_and_cleanup.sql` no Supabase (`hzzujdjgyqnlhtrsfagz`): removida policy legada permissiva `"consumer_profile_isolation"` (`qual = true`) de `consumer_profiles`, revogado acesso `anon`, adicionadas policies `auth.uid() = auth_user_id`, habilitado RLS em `public._migrations` e limpos telefones vazios + registro de dev `70439493277`. Revalidado via PostgREST `HEAD` (`401` em ambas tabelas).

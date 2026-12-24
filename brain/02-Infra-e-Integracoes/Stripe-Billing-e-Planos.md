@@ -11,7 +11,7 @@ summary: Funcionamento completo da integração com a Stripe — Trial de 14 dia
 
 # 💳 Stripe — Billing, Assinaturas e Limites de Plano
 
-Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]] | [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage]]
+Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]] | [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage]] | [[04-Produto-e-Design/Cashback-Estrategia-Comercial-e-Marketing]]
 
 ## 1. Modelo de Planos e Trial (`plan-limit.service.ts`)
 

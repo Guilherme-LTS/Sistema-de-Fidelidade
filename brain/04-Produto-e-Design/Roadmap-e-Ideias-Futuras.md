@@ -17,14 +17,14 @@ Relacionado: [[00-INDEX]] | [[03-Regras-de-Negocio/Pontos-Resgates-e-Expiracao]]
 
 Ideias estratégicas anotadas para expansão do produto e aumento de valor percebido:
 
-1. **Totem / Display NFC na Mesa ou Caixa + Avaliação do Restaurante**:
-   - O cliente aproxima o celular da tag **NFC** no restaurante.
-   - Abre um formulário rápido (identificado pelo `slug` do restaurante) onde o cliente preenche seus dados/avaliação e envia para o banco.
-   - **Gamificação de Avaliação**: O cliente avalia a experiência no restaurante (nota/comentário) e **ganha +1 ponto** automaticamente no programa de fidelidade daquele estabelecimento.
-2. **Módulo de Ponto de Venda (PDV)**:
-   - Criar uma interface de PDV integrada ao lançamento de pontos para facilitar ainda mais a operação de balcão.
-3. **Evolução para ERP de Restaurantes**:
-   - Expandir a partir do PDV + Fidelidade para um **ERP enxuto para restaurantes**, podendo vender o ERP como produto principal ou upsell de ticket maior.
+1. **✅ Totem / Display NFC na Mesa ou Caixa + Avaliação do Restaurante (Entregue em `40d1774`)**:
+   - Página pública `/fidelidade/[slug]/avaliar` com QR Code/NFC, nota 1–5 estrelas, bônus configuráveis e trava anti-spam 24h.
+2. **📋 Sistema de Cashback Fechado (`feat/sistema-cashback` — Em Planejamento)**:
+   - Pesquisa de mercado, arquitetura de subledger em centavos BRL/bps, integração com Fidelidade (4 modos) e estratégia comercial consolidados em [[04-Produto-e-Design/Cashback-Plano-Estrategico-e-Arquitetura]].
+3. **Módulo de Ponto de Venda (PDV — `feat/ponto-de-venda`)**:
+   - Criar uma interface de PDV integrada ao lançamento de pontos **e** cashback (via `external_order_ref`) para facilitar ainda mais a operação de balcão.
+4. **Evolução para ERP de Restaurantes**:
+   - Expandir a partir do PDV + Fidelidade + Cashback para um **ERP enxuto para restaurantes**, podendo vender o ERP como produto principal ou upsell de ticket maior.
 
 ---
 

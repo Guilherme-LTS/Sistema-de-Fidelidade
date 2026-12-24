@@ -4,7 +4,7 @@ tags:
   - pontus
   - moc
   - index
-updated: 2026-12-13
+updated: 2026-12-24
 summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de planejar ou implementar mudanças no repositório Sistema-de-Fidelidade (Pontus).
 ---
 
@@ -35,11 +35,15 @@ summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de pla
 
 ### 03. Regras de Negócio (`03-Regras-de-Negocio/`)
 - [[03-Regras-de-Negocio/Pontos-Resgates-e-Expiracao|Pontos-Resgates-e-Expiracao]]: Cálculo de pontos (`points_conversion_real`), carência (`available_at`), validade (`expires_at`), dedução **FIFO** com lock `FOR UPDATE` e cron de expiração (`SKIP LOCKED`).
+- [[03-Regras-de-Negocio/Cashback-e-Integracao-Fidelidade|Cashback-e-Integracao-Fidelidade]]: *(Planejado)* Matriz dos 4 modos (Pontos, Cashback, Híbrido, CRM), subledger em centavos BRL/bps, travas anti-corrente, estornos e UX B2B/B2C.
 - [[03-Regras-de-Negocio/Auth-B2B-vs-B2C-e-Roles|Auth-B2B-vs-B2C-e-Roles]]: Isolamento de sessão Lojista vs Consumidor, perfis globais (`consumer_profiles` + LGPD), roles (`admin`, `operador`, `novato`) e bloqueio HTTP `402` (`requireSubscription`).
 
 ### 04. Produto e Design (`04-Produto-e-Design/`)
 - [[04-Produto-e-Design/Identidade-Visual-e-UI|Identidade-Visual-e-UI]]: Paleta oficial verde/laranja (`#006323`, `#2E9B4F`, `#E8762C`, `#F4FAF6`, `#0D1F16`), fontes `Plus Jakarta Sans` + `Inter` (⚠️ ignorar `DESIGN_SYSTEM.md` legado Teal/Gold).
-- [[04-Produto-e-Design/Roadmap-e-Ideias-Futuras|Roadmap-e-Ideias-Futuras]]: Ideias mapeadas (PDV/ERP, NFC na mesa + avaliação valendo 1 ponto, novos canais e melhorias comerciais).
+- [[04-Produto-e-Design/Roadmap-e-Ideias-Futuras|Roadmap-e-Ideias-Futuras]]: Ideias mapeadas (PDV/ERP, cashback, novos canais e melhorias comerciais).
+- [[04-Produto-e-Design/Cashback-Plano-Estrategico-e-Arquitetura|Cashback-Plano-Estrategico-e-Arquitetura]]: *(Documento Mestre — 13 seções)* Plano estratégico, arquitetura proposta, schema de dados, riscos, roadmap em etapas e decisões abertas antes do código.
+- [[04-Produto-e-Design/Cashback-Pesquisa-de-Mercado|Cashback-Pesquisa-de-Mercado]]: Pesquisa em fontes oficiais (BACEN Res. 150, CRMBonus, FideliZii, Donuz, Méliuz, Square, Toast, Voucherify, Talon.One, Shopify Store Credit).
+- [[04-Produto-e-Design/Cashback-Estrategia-Comercial-e-Marketing|Cashback-Estrategia-Comercial-e-Marketing]]: Posicionamento, simulador de ROI, KPIs de prova de valor e monetização em 2 fases via Stripe.
 
 ### 05. Operação e Qualidade (`05-Operacao/`)
 - [[05-Operacao/Dividas-Tecnicas-e-Auditorias|Dividas-Tecnicas-e-Auditorias]]: Resumo acionável das Due Diligences (P0/P1/P2: RLS `appDb`, CI `npm run check`, Node 22 no CI, clock skew no Stripe).
