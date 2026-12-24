@@ -76,11 +76,8 @@ const DEFAULT_CONSUMER_PREFERENCES: ConsumerPreferencesInput = {
 };
 
 function getConsumerPortalBaseUrl(): string {
-  // Em produção o portal do consumidor vive em www.usepontus.com.br; em dev usa FRONTEND_URL
-  if (env.NODE_ENV === "production") {
-    return env.FRONTEND_URL.replace("://app.", "://www.");
-  }
-  return env.FRONTEND_URL;
+  // O portal do consumidor sempre vive em www.usepontus.com.br (no-op para localhost)
+  return env.FRONTEND_URL.replace("://app.", "://www.");
 }
 
 function buildPublicUnsubscribeUrl(consumerProfileId: string): string {
@@ -577,7 +574,7 @@ export class NotificacoesService {
     }
 
     const vars = {
-      nome: "Cliente Teste",
+      nome: "Maria",
       pontos: 25,
       saldo: 120,
       moeda: tenant.pointName || "pontos",

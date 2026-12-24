@@ -76,7 +76,7 @@ export default function RootLayout({
           </QueryProvider>
         </ThemeProvider>
         <Toaster closeButton position="top-right" />
-        {process.env.NODE_ENV === "production" && <Analytics />}
+        {process.env.VERCEL === "1" && <Analytics />}
       </body>
     </html>
   )

@@ -27,7 +27,7 @@ Relacionado: [[00-INDEX]]
   - Checkboxes LGPD/WhatsApp em `nfc-review-form.tsx` e `quick-contact-capture-card.tsx` agora iniciam desmarcados (`false`).
   - `OTP_SECRET` obrigatório em produção (`env.ts`), adicionado `API_BASE_URL` opcional para unsubscribe, `OTP_SECRET` dedicado adicionado ao `backend/.env` local, estados `isError` com retry em `/admin/notificacoes`, `/perfil` e aba Captação, além de paginação de avaliações.
 - **P2 — Polimento**:
-  - Padronizado `ConflictError` (`code: "CONFLICT"`) em `captacao.service.ts`, validação `tenant.isActive` no tenant quick-check, remoção de crase/caracteres estendidos GSM-7 em `sms.channel.ts`, `<Analytics />` condicionado a produção em `layout.tsx`, `not-found.tsx` em PT-BR para `/fidelidade/[slug]/avaliar` e badge `(campanhas em breve)` no alcance de WhatsApp.
+  - Padronizado `ConflictError` (`code: "CONFLICT"`) em `captacao.service.ts`, validação `tenant.isActive` no tenant quick-check, remoção de crase/caracteres estendidos GSM-7 em `sms.channel.ts`, `<Analytics />` condicionado a `VERCEL === "1"` em `layout.tsx`, `not-found.tsx` em PT-BR para `/fidelidade/[slug]/avaliar`, badge `(campanhas em breve)` no alcance de WhatsApp, reescrita incondicional `://app.` → `://www.` nos links de e-mail B2C e nome mockado `"Maria"` alinhado à prévia da UI.
 
 ## 2026-12-20 — 2ª Regressão & Hardening Cirúrgico Final (`fix/hardening-pass-2`)
 - **P0-1 / P1-1 — Outbox `dedupe_key` e isolamento de lote**: Corrigida colisão global de `dedupe_key` em `dispatchSingleNotification` incluindo `consumerProfileId` (`${consumerProfileId}:${dedupeKey}:email`); adicionado `enqueueReturningIds` + filtro `ids?: string[]` em `processPendingBatch` e flush único em lote no fim de `processExpiringPointsReminders`.
