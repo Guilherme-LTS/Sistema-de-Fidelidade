@@ -8,13 +8,14 @@ import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Plus, Search, MoreHorizontal, Check, X, ShieldAlert, ShieldCheck, User, AlertCircle } from "lucide-react"
+import { Plus, Search, MoreHorizontal, Check, X, ShieldAlert, ShieldCheck, User, KeyRound, ChefHat, UtensilsCrossed, Briefcase, Trash2 } from "lucide-react"
 import { Spinner } from "@/components/ui/spinner"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
 import { Badge } from "@/components/ui/badge"
 import { UsuarioModal } from "./usuario-modal"
+import { UsuarioPinPermissionsModal } from "./usuario-pin-permissions-modal"
 import { Card } from "@/components/ui/card"
 import {
   AlertDialog,
@@ -26,7 +27,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Trash2 } from "lucide-react"
 
 export function UsuariosView() {
   const { user } = useAuth()
@@ -35,6 +35,7 @@ export function UsuariosView() {
   const [search, setSearch] = useState("")
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [selectedUsuario, setSelectedUsuario] = useState<Usuario | null>(null)
+  const [pinUsuario, setPinUsuario] = useState<Usuario | null>(null)
   const [deleteUsuario, setDeleteUsuario] = useState<Usuario | null>(null)
 
   const activeOperatorsCount = user?.usage?.operators || 0
@@ -79,9 +80,12 @@ export function UsuariosView() {
     .filter(u => !checkIsOwner(u))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const roleConfig = {
+  const roleConfig: Record<Usuario["role"], { label: string; color: string; icon: typeof ShieldAlert }> = {
     admin: { label: "Admin", color: "bg-purple-100 text-purple-700 border-purple-200", icon: ShieldAlert },
+    gerente: { label: "Gerente", color: "bg-amber-100 text-amber-800 border-amber-200", icon: Briefcase },
     operador: { label: "Operador", color: "bg-blue-100 text-blue-700 border-blue-200", icon: ShieldCheck },
+    garcom: { label: "Garçom", color: "bg-orange-100 text-orange-800 border-orange-200", icon: UtensilsCrossed },
+    cozinha: { label: "Cozinha", color: "bg-rose-100 text-rose-800 border-rose-200", icon: ChefHat },
     novato: { label: "Novato", color: "bg-emerald-100 text-emerald-700 border-emerald-200", icon: User },
   }
 
@@ -142,6 +146,10 @@ export function UsuariosView() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setPinUsuario(owner)} className="gap-1.5">
+              <KeyRound className="h-3.5 w-3.5" />
+              PIN &amp; Desconto
+            </Button>
             <Badge variant="outline" className={`gap-1.5 px-2.5 py-1 text-xs ${roleConfig[owner.role].color}`}>
               {(() => { const RoleIcon = roleConfig[owner.role].icon; return <RoleIcon className="w-3.5 h-3.5" />; })()}
               {roleConfig[owner.role].label}
@@ -215,9 +223,15 @@ export function UsuariosView() {
                         <DropdownMenuContent align="end" className="w-[180px]">
                           <DropdownMenuLabel>Ações</DropdownMenuLabel>
                           {usuario.status !== "pending" && (
-                            <DropdownMenuItem onClick={() => openModalForEdit(usuario)}>
-                              Editar permissões
-                            </DropdownMenuItem>
+                            <>
+                              <DropdownMenuItem onClick={() => openModalForEdit(usuario)}>
+                                Editar permissões
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => setPinUsuario(usuario)}>
+                                <KeyRound className="mr-2 h-4 w-4" />
+                                PIN e Desconto
+                              </DropdownMenuItem>
+                            </>
                           )}
                           <DropdownMenuSeparator />
                           {usuario.status !== "pending" && (
@@ -249,10 +263,16 @@ export function UsuariosView() {
         </Table>
       </div>
 
-      <UsuarioModal 
-        open={isModalOpen} 
-        onOpenChange={setIsModalOpen} 
-        usuario={selectedUsuario} 
+      <UsuarioModal
+        open={isModalOpen}
+        onOpenChange={setIsModalOpen}
+        usuario={selectedUsuario}
+      />
+
+      <UsuarioPinPermissionsModal
+        open={!!pinUsuario}
+        onOpenChange={(open) => !open && setPinUsuario(null)}
+        usuario={pinUsuario}
       />
 
       <AlertDialog open={!!deleteUsuario} onOpenChange={(open) => !open && setDeleteUsuario(null)}>

@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 export default function AdminLayout({ children }: { children: ReactNode }) {
   return (
     <AuthProvider>
-      <AuthGuard allowedRoles={["admin", "operador", "novato"]}>
+      <AuthGuard allowedRoles={["admin", "gerente", "operador", "novato"]}>
         <div className="flex min-h-screen bg-background">
           <div className="hidden lg:block">
             <Sidebar />

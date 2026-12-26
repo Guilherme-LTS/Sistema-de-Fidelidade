@@ -7,6 +7,7 @@ import { Building2, Gift, Sparkles, Wallet } from "lucide-react"
 
 import { PerfilRestauranteTab } from "./tabs/perfil-restaurante-tab"
 import { ProgramaFidelidadeTab } from "./tabs/programa-fidelidade-tab"
+import { PdvModulosCard } from "./tabs/pdv-modulos-card"
 import { CaptacaoBonusTab } from "@/features/captacao/components/captacao-bonus-tab"
 import { CashbackConfigTab } from "@/features/cashback/components/cashback-config-tab"
 
@@ -60,7 +61,8 @@ export function ConfiguracoesView() {
           <CaptacaoBonusTab />
         </TabsContent>
 
-        <TabsContent value="cashback" className="focus-visible:outline-none">
+        <TabsContent value="cashback" className="focus-visible:outline-none space-y-6">
+          <PdvModulosCard />
           <CashbackConfigTab />
         </TabsContent>
       </Tabs>

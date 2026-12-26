@@ -31,16 +31,70 @@ const features = [
   { icon: Users, title: "Relacionamento que continua", text: "Conheça melhor quem compra de você e crie motivos para essa pessoa voltar mais vezes." },
 ]
 
-const planOptions = {
-  mensal: { price: "139,90", suffix: "/mês", saving: "", label: "Cobrança mensal" },
-  anual: { price: "1.299,00", suffix: "/ano", saving: "Economize R$ 379,80 no ano", label: "Cobrança anual" },
-}
+const plans = [
+  {
+    id: "fidelidade",
+    name: "Pontus Fidelidade",
+    subtitle: "Ideal para começar a fidelizar clientes no balcão.",
+    monthly: "99,00",
+    annualTotal: "948,00",
+    annualMonthly: "79",
+    badge: null as string | null,
+    highlighted: false,
+    cta: "Começar grátis",
+    features: [
+      "Programa de Pontos personalizado",
+      "Cashback Closed-Loop nativo",
+      "Captação via QR Code / NFC",
+      "E-mails automáticos de retorno",
+      "Clientes ilimitados",
+      "Relatórios de fidelidade e ROI",
+    ],
+  },
+  {
+    id: "pdv",
+    name: "Pontus PDV",
+    subtitle: "Frente de caixa rápido com fidelidade e cashback nativos.",
+    monthly: "189,00",
+    annualTotal: "1.908,00",
+    annualMonthly: "159",
+    badge: "Mais popular",
+    highlighted: true,
+    cta: "Começar com PDV",
+    features: [
+      "Tudo do Pontus Fidelidade",
+      "1 caixa PDV (não-fiscal)",
+      "Até 15 mesas e comandas",
+      "Cardápio, complementos e modo 86",
+      "Fechamento cego de caixa",
+      "Fidelidade e cashback no balcão",
+    ],
+  },
+  {
+    id: "completo",
+    name: "Pontus Completo",
+    subtitle: "Operação completa para salão, cozinha e fiscal.",
+    monthly: "299,00",
+    annualTotal: "2.988,00",
+    annualMonthly: "249",
+    badge: null as string | null,
+    highlighted: false,
+    cta: "Assinar Completo",
+    features: [
+      "Tudo do Pontus PDV",
+      "Até 3 caixas simultâneos",
+      "Mesas e comandas ilimitadas",
+      "Garçom Mobile e KDS Cozinha",
+      "Emissão fiscal NFC-e inclusa",
+      "Relatórios avançados e curva ABC",
+    ],
+  },
+]
 
 const chartData = [42, 58, 48, 72, 64, 86, 96]
 
 export default function LandingPage() {
-  const [billing, setBilling] = useState<keyof typeof planOptions>("mensal")
-  const selectedPlan = planOptions[billing]
+  const [billing, setBilling] = useState<"mensal" | "anual">("mensal")
 
   return (
     <div className="min-h-screen bg-background font-sans text-foreground">
@@ -91,9 +145,119 @@ export default function LandingPage() {
 
         <section id="recursos" className="bg-[#0d1f16] px-5 py-24 text-white lg:px-8"><div className="mx-auto max-w-7xl"><div className="grid gap-14 lg:grid-cols-[.8fr_1.2fr] lg:items-end"><div><p className="text-sm font-bold uppercase tracking-[.14em] text-orange-300">Tudo no seu controle</p><h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Uma plataforma que acompanha o ritmo do seu negócio.</h2><p className="mt-5 leading-7 text-white/65">Você não precisa de uma equipe de tecnologia para começar. O Pontus foi feito para funcionar na rotina real de quem atende, vende e cuida do próprio negócio.</p><Button asChild className="mt-8 rounded-full bg-accent px-6 text-white hover:bg-accent/90"><a href={appSignup}>Conhecer o Pontus <ArrowRight className="ml-2 h-4 w-4" /></a></Button></div><div className="grid gap-4 sm:grid-cols-2">{features.map(({icon:Icon,title,text})=><div key={title} className="rounded-2xl border border-white/10 bg-white/[.06] p-6 transition-colors hover:bg-white/10"><Icon className="h-6 w-6 text-orange-300" /><h3 className="mt-5 font-bold">{title}</h3><p className="mt-2 text-sm leading-6 text-white/60">{text}</p></div>)}</div></div></div></section>
 
-        <section id="planos" className="bg-[#f4faf6] px-5 py-24 lg:px-8"><div className="mx-auto max-w-5xl"><div className="max-w-2xl"><p className="text-sm font-semibold text-accent">Um plano para começar bem</p><h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Tudo o que o seu negócio precisa para criar hábito.</h2><p className="mt-4 text-lg leading-8 text-muted-foreground">O Pontus Pro reúne as ferramentas essenciais em uma assinatura clara, sem empurrar você para planos diferentes.</p></div><div className="mt-12 grid gap-8 border-t-2 border-[#0d1f16] pt-8 lg:grid-cols-[1fr_1.1fr] lg:items-start"><div><p className="text-3xl font-bold">Pontus Pro</p><p className="mt-3 max-w-sm leading-7 text-muted-foreground">Acesso total a todas as funcionalidades do sistema para alavancar suas vendas.</p><ul className="mt-7 grid gap-3 sm:grid-cols-2">{["Programa de pontos", "Recompensas personalizadas", "Relatórios de desempenho", "Clientes ilimitados", "Múltiplos operadores", "Suporte prioritário"].map(item=><li key={item} className="flex gap-2 text-sm"><Check className="h-4 w-4 shrink-0 text-primary" />{item}</li>)}</ul></div><div className="border-l-0 border-primary/20 lg:border-l lg:pl-10"><div className="inline-flex rounded-full border border-primary/20 bg-white p-1" role="group" aria-label="Periodicidade da cobrança"><button type="button" onClick={() => setBilling("mensal")} aria-pressed={billing === "mensal"} className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${billing === "mensal" ? "bg-[#0d1f16] text-white" : "text-muted-foreground"}`}>Mensal</button><button type="button" onClick={() => setBilling("anual")} aria-pressed={billing === "anual"} className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${billing === "anual" ? "bg-[#0d1f16] text-white" : "text-muted-foreground"}`}>Anual</button></div><p className="mt-7 text-sm text-muted-foreground">{selectedPlan.label}</p><div className="mt-1 flex items-baseline gap-2"><span className="text-sm text-muted-foreground">R$</span><span className="text-5xl font-bold tracking-tight">{selectedPlan.price}</span><span className="text-sm text-muted-foreground">{selectedPlan.suffix}</span></div>{selectedPlan.saving && <p className="mt-2 text-sm font-semibold text-primary">{selectedPlan.saving}</p>}<Button asChild className="mt-7 rounded-full px-7"><a href={appSignup}>Começar agora</a></Button></div></div></div></section>
+        <section id="planos" className="bg-[#f4faf6] px-5 py-24 lg:px-8">
+          <div className="mx-auto max-w-6xl">
+            <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+              <div className="max-w-2xl">
+                <p className="text-sm font-bold uppercase tracking-[.14em] text-accent">Planos transparentes</p>
+                <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#0d1f16] sm:text-4xl">
+                  Escolha o ritmo ideal para o seu negócio.
+                </h2>
+                <p className="mt-4 text-lg leading-8 text-muted-foreground">
+                  Comece só com fidelidade ou unifique caixa, mesas, cozinha e recorrência no mesmo lugar.
+                </p>
+              </div>
+              <div className="inline-flex w-fit rounded-full border border-primary/20 bg-white p-1 shadow-sm" role="group" aria-label="Periodicidade da cobrança">
+                <button
+                  type="button"
+                  onClick={() => setBilling("mensal")}
+                  aria-pressed={billing === "mensal"}
+                  className={`rounded-full px-5 py-2 text-sm font-semibold transition-colors ${billing === "mensal" ? "bg-[#0d1f16] text-white" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  Mensal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBilling("anual")}
+                  aria-pressed={billing === "anual"}
+                  className={`rounded-full px-5 py-2 text-sm font-semibold transition-colors ${billing === "anual" ? "bg-[#0d1f16] text-white" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  Anual <span className={`ml-1 text-xs ${billing === "anual" ? "text-orange-300" : "text-primary"}`}>economize</span>
+                </button>
+              </div>
+            </div>
 
-        <section className="px-5 py-24 lg:px-8"><div className="mx-auto grid max-w-5xl gap-10 border-l-4 border-accent bg-[#0d1f16] px-7 py-10 text-white sm:px-12 lg:grid-cols-[1fr_auto] lg:items-center"><div><p className="text-sm font-semibold text-orange-200">Uma ideia para o seu balcão</p><blockquote className="mt-4 max-w-2xl font-heading text-2xl font-semibold leading-snug sm:text-3xl">“Meus clientes adoram ganhar uma casquinha depois de algumas visitas. O Pontus deixou isso fácil de explicar e de acompanhar.”</blockquote><p className="mt-5 text-sm text-white/70">Marina Alves · Sorveteria Ponto Gelado</p><p className="mt-2 text-xs text-orange-200/80">Conteúdo placeholder — substituir pelo depoimento real</p></div><div className="hidden h-24 w-24 items-center justify-center rounded-full bg-accent/20 lg:flex"><Store className="h-10 w-10 text-orange-200" /></div></div></section>
+            <div className="mt-12 grid gap-6 lg:grid-cols-3">
+              {plans.map((plan) => (
+                <div
+                  key={plan.id}
+                  className={`relative flex flex-col rounded-2xl border p-7 transition-all ${
+                    plan.highlighted
+                      ? "border-primary bg-white shadow-2xl shadow-primary/15 ring-2 ring-primary/20 lg:-translate-y-2"
+                      : "border-border/80 bg-white shadow-sm hover:border-primary/30"
+                  }`}
+                >
+                  {plan.badge && (
+                    <span className="absolute -top-3 left-7 inline-flex items-center rounded-full bg-accent px-3 py-1 text-xs font-bold text-white shadow-sm">
+                      {plan.badge}
+                    </span>
+                  )}
+                  <h3 className="font-heading text-2xl font-bold text-[#0d1f16]">{plan.name}</h3>
+                  <p className="mt-2 min-h-[2.75rem] text-sm leading-6 text-muted-foreground">{plan.subtitle}</p>
+
+                  <div className="mt-6 border-t border-border/70 pt-6">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-sm font-medium text-muted-foreground">R$</span>
+                      <span className="font-heading text-4xl font-bold tracking-tight text-[#0d1f16] tabular-nums">
+                        {billing === "mensal" ? plan.monthly : `${plan.annualMonthly},00`}
+                      </span>
+                      <span className="text-sm text-muted-foreground">/mês</span>
+                    </div>
+                    <p className="mt-1.5 min-h-[1.25rem] text-xs font-medium text-primary tabular-nums">
+                      {billing === "anual" ? `R$ ${plan.annualTotal}/ano · cobrado anualmente` : "Cancele quando quiser"}
+                    </p>
+                  </div>
+
+                  <ul className="mt-6 flex-1 space-y-3">
+                    {plan.features.map((item) => (
+                      <li key={item} className="flex items-start gap-2.5 text-sm text-[#0d1f16]/90">
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <Button
+                    asChild
+                    size="lg"
+                    variant={plan.highlighted ? "default" : "outline"}
+                    className={`mt-8 w-full rounded-full ${
+                      plan.highlighted
+                        ? "bg-primary text-white shadow-lg shadow-primary/20 hover:bg-primary/90"
+                        : "border-primary/25 text-primary hover:bg-primary/5"
+                    }`}
+                  >
+                    <a href={appSignup}>
+                      {plan.cta} <ArrowRight className="ml-2 h-4 w-4" />
+                    </a>
+                  </Button>
+                </div>
+              ))}
+            </div>
+
+            <p className="mt-8 text-center text-sm text-muted-foreground tabular-nums">
+              Add-ons opcionais: <strong className="text-[#0d1f16]">Fiscal NFC-e +R$ 79/mês</strong> · <strong className="text-[#0d1f16]">Terminal extra +R$ 39/mês</strong> · <strong className="text-primary">Zero comissão por venda</strong>
+            </p>
+          </div>
+        </section>
+
+        <section className="px-5 py-24 lg:px-8">
+          <div className="mx-auto grid max-w-5xl gap-10 rounded-2xl border-l-4 border-accent bg-[#0d1f16] px-7 py-10 text-white sm:px-12 lg:grid-cols-[1fr_auto] lg:items-center">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-[.12em] text-orange-300">Por que o Pontus é diferente</p>
+              <h2 className="mt-3 max-w-2xl font-heading text-2xl font-semibold leading-snug sm:text-3xl">
+                Cada venda no balcão vira dados de recorrência em menos de 3 segundos — sem app para o cliente baixar e sem planilha no fim do dia.
+              </h2>
+              <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-white/75">
+                <span className="flex items-center gap-2"><Check className="h-4 w-4 text-orange-300" /> Programa piloto aberto para novos estabelecimentos</span>
+                <span className="flex items-center gap-2"><Check className="h-4 w-4 text-orange-300" /> Implantação assistida</span>
+              </div>
+            </div>
+            <div className="hidden h-24 w-24 items-center justify-center rounded-full bg-accent/20 lg:flex">
+              <Store className="h-10 w-10 text-orange-300" />
+            </div>
+          </div>
+        </section>
 
         <section id="faq" className="px-5 pb-24 lg:px-8"><div className="mx-auto max-w-3xl"><div className="text-center"><p className="text-sm font-bold uppercase tracking-[.14em] text-accent">Dúvidas comuns</p><h2 className="mt-3 text-3xl font-bold tracking-tight">Antes de começar</h2></div><Accordion type="single" collapsible className="mt-10">{[{q:"Preciso instalar algum equipamento?",a:"Não. O Pontus funciona na nuvem e pode ser acessado pelo computador, tablet ou celular que você já usa no negócio."},{q:"Quanto tempo leva para configurar?",a:"Você pode criar as regras do seu programa em poucos minutos. A plataforma foi feita para começar sem projeto técnico ou treinamento longo."},{q:"Meu cliente precisa baixar um aplicativo?",a:"Não. Ele acompanha os pontos e recompensas pelo navegador do celular, sem ocupar espaço e sem instalar nada."},{q:"Posso escolher a recompensa?",a:"Sim. Você define a regra de acúmulo e cria recompensas que façam sentido para sua operação, como um chopp, uma casquinha ou um desconto."},{q:"O Pontus serve só para bares e sorveterias?",a:"Não. Esses são os negócios para os quais desenhamos a experiência inicial, mas a plataforma é flexível para outros estabelecimentos de consumo recorrente."}].map((item,i)=><AccordionItem key={item.q} value={`item-${i}`}><AccordionTrigger className="text-left text-base font-semibold">{item.q}</AccordionTrigger><AccordionContent className="leading-7 text-muted-foreground">{item.a}</AccordionContent></AccordionItem>)}</Accordion></div></section>
 

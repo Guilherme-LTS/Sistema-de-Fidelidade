@@ -4,7 +4,8 @@ import { useEffect, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import * as z from "zod"
-import { Save, Lock, Eye, EyeOff } from "lucide-react"
+import { Save, Lock, Eye, EyeOff, KeyRound } from "lucide-react"
+import { useQueryClient } from "@tanstack/react-query"
 
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from "@/components/ui/form"
@@ -15,6 +16,8 @@ import { toast } from "sonner"
 import { apiRequest } from "@/lib/api/client"
 import { useAuth } from "@/lib/auth/auth-context"
 import { usePerfil } from "../hooks/use-perfil"
+import { updatePerfilPin } from "../perfil.api"
+import { Badge } from "@/components/ui/badge"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,9 +56,18 @@ const emailFormSchema = z.object({
   password: z.string().min(1, "A senha é obrigatória para autorizar a alteração"),
 })
 
+const pinFormSchema = z.object({
+  pin: z.string().regex(/^\d{4,6}$/, "O PIN deve conter entre 4 e 6 dígitos numéricos."),
+  confirmPin: z.string().regex(/^\d{4,6}$/, "Confirme o PIN com 4 a 6 dígitos."),
+}).refine((data) => data.pin === data.confirmPin, {
+  message: "Os PINs não coincidem",
+  path: ["confirmPin"],
+})
+
 export function PerfilView() {
   const { user, updateEmail } = useAuth()
   const { mutation } = usePerfil()
+  const queryClient = useQueryClient()
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -146,6 +158,31 @@ export function PerfilView() {
     })(e)
   }
 
+  const [isSavingPin, setIsSavingPin] = useState(false)
+  const [showPin, setShowPin] = useState(false)
+  const pinForm = useForm<z.infer<typeof pinFormSchema>>({
+    resolver: zodResolver(pinFormSchema),
+    defaultValues: {
+      pin: "",
+      confirmPin: "",
+    },
+  })
+
+  const onPinSubmit = async (values: z.infer<typeof pinFormSchema>) => {
+    try {
+      setIsSavingPin(true)
+      await updatePerfilPin(values.pin)
+      await queryClient.invalidateQueries({ queryKey: ["auth-profile"] })
+      toast.success("PIN de acesso rápido salvo com sucesso!")
+      pinForm.reset()
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : "Erro ao salvar seu PIN."
+      toast.error(msg)
+    } finally {
+      setIsSavingPin(false)
+    }
+  }
+
   const handleConfirmEmailChange = async () => {
     setShowConfirmModal(false)
     const values = emailForm.getValues()
@@ -156,12 +193,15 @@ export function PerfilView() {
     return <div className="p-12 flex justify-center"><Spinner className="w-8 h-8" /></div>
   }
 
-  // Traduções das roles
-  const roleDisplay = {
+  const roleDisplay: Record<string, string> = {
     admin: "Administrador",
+    gerente: "Gerente",
     operador: "Operador",
-    novato: "Novato"
-  }[user.role] || user.role
+    garcom: "Garçom",
+    cozinha: "Cozinha",
+    novato: "Novato",
+  }
+  const roleLabel = roleDisplay[user.role] || user.role
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -216,7 +256,7 @@ export function PerfilView() {
                 <FormItem>
                   <FormLabel>Nível de Acesso</FormLabel>
                   <FormControl>
-                    <Input value={roleDisplay} disabled className="bg-muted capitalize" />
+                    <Input value={roleLabel} disabled className="bg-muted capitalize" />
                   </FormControl>
                 </FormItem>
               </div>
@@ -355,6 +395,93 @@ export function PerfilView() {
               </form>
             </Form>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-accent" /> PIN de Acesso Rápido (PDV)
+            </CardTitle>
+            <CardDescription className="mt-1">
+              Use um PIN numérico de 4 a 6 dígitos para trocar de operador ou autorizar ações rápidas no caixa.
+            </CardDescription>
+          </div>
+          <Badge
+            variant="outline"
+            className={
+              user.has_pin
+                ? "bg-primary/10 text-primary border-primary/25 w-fit"
+                : "bg-muted text-muted-foreground border-border w-fit"
+            }
+          >
+            {user.has_pin ? "PIN configurado" : "PIN não definido"}
+          </Badge>
+        </CardHeader>
+        <CardContent>
+          <Form {...pinForm}>
+            <form onSubmit={pinForm.handleSubmit(onPinSubmit)} className="space-y-4 max-w-sm">
+              <FormField
+                control={pinForm.control}
+                name="pin"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{user.has_pin ? "Novo PIN (4 a 6 dígitos)" : "Definir PIN (4 a 6 dígitos)"}</FormLabel>
+                    <FormControl>
+                      <div className="relative">
+                        <Input
+                          type={showPin ? "text" : "password"}
+                          inputMode="numeric"
+                          maxLength={6}
+                          placeholder="••••"
+                          className="pr-10 tracking-widest tabular-nums"
+                          {...field}
+                          onChange={(e) => field.onChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPin(!showPin)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                          aria-label={showPin ? "Ocultar PIN" : "Mostrar PIN"}
+                        >
+                          {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={pinForm.control}
+                name="confirmPin"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Confirmar PIN</FormLabel>
+                    <FormControl>
+                      <Input
+                        type={showPin ? "text" : "password"}
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="••••"
+                        className="tracking-widest tabular-nums"
+                        {...field}
+                        onChange={(e) => field.onChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <div className="pt-2">
+                <Button type="submit" disabled={isSavingPin} className="w-full sm:w-auto gap-2">
+                  {isSavingPin ? <Spinner className="w-4 h-4" /> : <KeyRound className="w-4 h-4" />}
+                  {user.has_pin ? "Atualizar PIN" : "Salvar PIN"}
+                </Button>
+              </div>
+            </form>
+          </Form>
         </CardContent>
       </Card>
 

@@ -12,3 +12,11 @@ export async function updatePerfil(input: PerfilInput) {
   })
   return res
 }
+
+export async function updatePerfilPin(pin: string) {
+  const res = await apiRequest<{ success: boolean; data: { hasPin: boolean }; message?: string }>("/auth/pin", {
+    method: "PUT",
+    body: JSON.stringify({ pin })
+  })
+  return res
+}

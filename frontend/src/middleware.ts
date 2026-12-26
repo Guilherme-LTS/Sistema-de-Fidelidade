@@ -30,6 +30,8 @@ export function middleware(request: NextRequest) {
   // Escopo de Rotas B2B (Lojista / Estabelecimento / SaaS Administrative)
   const isMerchantB2BRoute =
     url.pathname.startsWith('/admin') ||
+    url.pathname.startsWith('/pdv') ||
+    url.pathname.startsWith('/kds') ||
     url.pathname.startsWith('/login') ||
     url.pathname.startsWith('/cadastro') ||
     url.pathname.startsWith('/alterar-senha') ||
@@ -61,6 +63,8 @@ export const config = {
   matcher: [
     '/',
     '/admin/:path*',
+    '/pdv/:path*',
+    '/kds/:path*',
     '/login',
     '/cadastro',
     '/alterar-senha',

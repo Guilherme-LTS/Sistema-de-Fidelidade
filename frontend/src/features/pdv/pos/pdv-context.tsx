@@ -1,0 +1,448 @@
+"use client"
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
+import { useAuth } from "@/lib/auth/auth-context"
+import { pdvApi } from "../pdv.api"
+import type {
+  PdvCashShift,
+  PdvCatalogSnapshot,
+  PdvTerminal,
+} from "../pdv.types"
+import {
+  drainPendingOps,
+  getTerminalContext,
+  listPendingOps,
+  loadCatalogSnapshot,
+  requestPersistentStorage,
+  saveCatalogSnapshot,
+  saveTerminalContext,
+} from "../lib/offline-store"
+import { usePdvRealtime } from "../lib/use-pdv-realtime"
+import {
+  listKdsTicketsLive,
+  listTablesLive,
+  type VerifyPinOperator,
+} from "./pdv-order-actions"
+
+const EMPTY_CATALOG: PdvCatalogSnapshot = {
+  categories: [],
+  products: [],
+  modifierGroups: [],
+  kdsStations: [],
+}
+
+interface PdvContextValue {
+  tenantId: string | null
+  tenantName: string
+  terminals: PdvTerminal[]
+  activeTerminal: PdvTerminal | null
+  setActiveTerminal: (terminal: PdvTerminal) => void
+  activeShift: PdvCashShift | null
+  setActiveShift: (shift: PdvCashShift | null) => void
+  isShiftLoading: boolean
+  refreshShift: () => Promise<void>
+  catalog: PdvCatalogSnapshot
+  isCatalogLoading: boolean
+  refreshCatalog: () => Promise<void>
+  isOnline: boolean
+  isOfflineBanner: boolean
+  isSyncing: boolean
+  pendingOpsCount: number
+  refreshPendingOps: () => Promise<void>
+  syncNow: () => Promise<void>
+  cashModalOpen: boolean
+  setCashModalOpen: (open: boolean) => void
+  openCashModal: () => void
+  pinModalOpen: boolean
+  setPinModalOpen: (open: boolean) => void
+  activeOperator: { id: string; name: string; role: string; maxDiscountBps?: number } | null
+  setActiveOperatorFromPin: (op: VerifyPinOperator) => void
+  activeOrderId: string | null
+  setActiveOrderId: (id: string | null) => void
+  cartHasItems: boolean
+  setCartHasItems: (has: boolean) => void
+  soundMuted: boolean
+  toggleSoundMuted: () => void
+  occupiedTablesCount: number
+  activeKdsCount: number
+}
+
+const PdvContext = createContext<PdvContextValue | undefined>(undefined)
+
+export function PdvProvider({ children }: { children: ReactNode }) {
+  const { user, activeTenantId } = useAuth()
+  const queryClient = useQueryClient()
+  const tenantId = activeTenantId || user?.tenant_id || null
+  const tenantName = user?.tenant_name || "Pontus PDV"
+
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  )
+  const [isSyncing, setIsSyncing] = useState(false)
+  const [pendingOpsCount, setPendingOpsCount] = useState(0)
+  const [selectedTerminalId, setSelectedTerminalId] = useState<string | null>(null)
+  const [cachedCatalog, setCachedCatalog] = useState<PdvCatalogSnapshot | null>(null)
+  const [cashModalOpen, setCashModalOpen] = useState(false)
+  const [pinModalOpen, setPinModalOpen] = useState(false)
+  const [switchedOperator, setSwitchedOperator] = useState<VerifyPinOperator | null>(null)
+  const [activeOrderId, setActiveOrderId] = useState<string | null>(null)
+  const [cartHasItems, setCartHasItems] = useState(false)
+  const [soundMuted, setSoundMuted] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false
+    return window.localStorage.getItem("pontus-pdv-muted") === "1"
+  })
+
+  const activeShiftRef = useRef<PdvCashShift | null>(null)
+
+  const toggleSoundMuted = useCallback(() => {
+    setSoundMuted((prev) => {
+      const next = !prev
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("pontus-pdv-muted", next ? "1" : "0")
+      }
+      return next
+    })
+  }, [])
+
+  // Request persistent storage silently & hydrate offline context/catalog
+  useEffect(() => {
+    if (!tenantId) return
+    requestPersistentStorage()
+
+    void getTerminalContext(tenantId).then((ctx) => {
+      if (ctx?.terminalId) {
+        setSelectedTerminalId((prev) => prev ?? ctx.terminalId)
+      }
+    })
+
+    void loadCatalogSnapshot(tenantId).then((stored) => {
+      if (stored?.snapshot) {
+        setCachedCatalog(stored.snapshot)
+      }
+    })
+
+    void listPendingOps(tenantId).then((ops) => {
+      setPendingOpsCount(ops.filter((o) => o.status !== "failed").length)
+    })
+  }, [tenantId])
+
+  const refreshPendingOps = useCallback(async () => {
+    if (!tenantId) return
+    const ops = await listPendingOps(tenantId)
+    setPendingOpsCount(ops.filter((o) => o.status !== "failed").length)
+  }, [tenantId])
+
+  const syncNow = useCallback(async () => {
+    if (!tenantId || (typeof navigator !== "undefined" && !navigator.onLine)) return
+    setIsSyncing(true)
+    try {
+      const res = await drainPendingOps(tenantId, {
+        activeShiftId: activeShiftRef.current?.id ?? null,
+        onProgress: (remaining) => setPendingOpsCount(remaining),
+      })
+      setPendingOpsCount(res.remaining)
+      if (res.synced > 0) {
+        toast.success(
+          res.synced === 1
+            ? "1 operação offline sincronizada com sucesso!"
+            : `${res.synced} operações offline sincronizadas!`
+        )
+        queryClient.invalidateQueries({ queryKey: ["pdv"] })
+      }
+      if (res.failed > 0) {
+        toast.error(
+          `${res.failed} operação(ões) da fila precisam de revisão.`
+        )
+      }
+    } finally {
+      setIsSyncing(false)
+    }
+  }, [tenantId, queryClient])
+
+  // Online / Offline listeners + auto-drain
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const onOnline = () => {
+      setIsOnline(true)
+      void syncNow()
+    }
+    const onOffline = () => {
+      setIsOnline(false)
+    }
+    window.addEventListener("online", onOnline)
+    window.addEventListener("offline", onOffline)
+    return () => {
+      window.removeEventListener("online", onOnline)
+      window.removeEventListener("offline", onOffline)
+    }
+  }, [syncNow])
+
+  // Global shortcut: Alt+L (Operator Switch PIN) and F8 (Cash Modal)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === "l" || e.key === "L")) {
+        e.preventDefault()
+        setPinModalOpen(true)
+      } else if (e.key === "F8") {
+        e.preventDefault()
+        setCashModalOpen(true)
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
+
+  // Terminals query
+  const terminalsQuery = useQuery({
+    queryKey: ["pdv", "terminals", tenantId],
+    queryFn: () => pdvApi.listTerminals({ skipAuthRedirect: true }),
+    enabled: Boolean(tenantId) && isOnline,
+    staleTime: 60_000,
+  })
+
+  const terminals = useMemo(
+    () => (terminalsQuery.data ?? []).filter((t) => t.isActive),
+    [terminalsQuery.data]
+  )
+
+  const activeTerminal = useMemo(() => {
+    if (terminals.length === 0) return null
+    if (selectedTerminalId) {
+      const match = terminals.find((t) => t.id === selectedTerminalId)
+      if (match) return match
+    }
+    return terminals.find((t) => t.terminalType === "counter") ?? terminals[0]
+  }, [terminals, selectedTerminalId])
+
+  const setActiveTerminal = useCallback(
+    (terminal: PdvTerminal) => {
+      setSelectedTerminalId(terminal.id)
+      if (tenantId) {
+        void saveTerminalContext(tenantId, {
+          terminalId: terminal.id,
+          terminalCode: terminal.code,
+          terminalName: terminal.name,
+        })
+      }
+    },
+    [tenantId]
+  )
+
+  // Save resolved terminal into IndexedDB
+  useEffect(() => {
+    if (tenantId && activeTerminal) {
+      void saveTerminalContext(tenantId, {
+        terminalId: activeTerminal.id,
+        terminalCode: activeTerminal.code,
+        terminalName: activeTerminal.name,
+      })
+    }
+  }, [tenantId, activeTerminal])
+
+  // Active cash shift query
+  const shiftQuery = useQuery({
+    queryKey: ["pdv", "shift", tenantId, activeTerminal?.id],
+    queryFn: () => pdvApi.getCurrentCashShift(activeTerminal!.id, { skipAuthRedirect: true }),
+    enabled: Boolean(tenantId && activeTerminal?.id) && isOnline,
+    staleTime: 15_000,
+  })
+
+  const activeShift = shiftQuery.data ?? null
+
+  useEffect(() => {
+    activeShiftRef.current = activeShift
+  }, [activeShift])
+
+  const setActiveShift = useCallback(
+    (shift: PdvCashShift | null) => {
+      queryClient.setQueryData(
+        ["pdv", "shift", tenantId, activeTerminal?.id],
+        shift
+      )
+      activeShiftRef.current = shift
+    },
+    [queryClient, tenantId, activeTerminal?.id]
+  )
+
+  const refreshShift = useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ["pdv", "shift", tenantId, activeTerminal?.id],
+    })
+  }, [queryClient, tenantId, activeTerminal?.id])
+
+  // Catalog query with IndexedDB snapshot persistence
+  const catalogQuery = useQuery({
+    queryKey: ["pdv", "catalog", tenantId],
+    queryFn: async () => {
+      const snap = await pdvApi.getCatalog({ skipAuthRedirect: true })
+      if (tenantId) {
+        void saveCatalogSnapshot(tenantId, snap)
+      }
+      setCachedCatalog(snap)
+      return snap
+    },
+    enabled: Boolean(tenantId) && isOnline,
+    staleTime: 60_000,
+  })
+
+  const catalog = catalogQuery.data ?? cachedCatalog ?? EMPTY_CATALOG
+
+  const refreshCatalog = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["pdv", "catalog", tenantId] })
+  }, [queryClient, tenantId])
+
+  // Badge counts for TopBar (lightweight queries)
+  const tablesBadgeQuery = useQuery({
+    queryKey: ["pdv", "tables", tenantId],
+    queryFn: () => listTablesLive(),
+    enabled: Boolean(tenantId) && isOnline,
+    staleTime: 15_000,
+    refetchInterval: isOnline ? 30_000 : false,
+  })
+
+  const kdsBadgeQuery = useQuery({
+    queryKey: ["pdv", "kds", tenantId, "badge"],
+    queryFn: () => listKdsTicketsLive({ status: "queued,in_progress,ready" }),
+    enabled: Boolean(tenantId) && isOnline,
+    staleTime: 15_000,
+    refetchInterval: isOnline ? 20_000 : false,
+  })
+
+  const occupiedTablesCount = useMemo(
+    () =>
+      (tablesBadgeQuery.data ?? []).filter(
+        (t) => t.status === "occupied" || t.status === "bill_requested"
+      ).length,
+    [tablesBadgeQuery.data]
+  )
+
+  const activeKdsCount = useMemo(
+    () =>
+      (kdsBadgeQuery.data ?? []).filter(
+        (t) => t.status === "queued" || t.status === "in_progress"
+      ).length,
+    [kdsBadgeQuery.data]
+  )
+
+  // Realtime Broadcast subscription
+  usePdvRealtime({
+    tenantId,
+    terminalId: activeTerminal?.id,
+    enabled: Boolean(tenantId) && isOnline,
+    onSync: (source) => {
+      if (source === "reconnect") {
+        void syncNow()
+      }
+    },
+  })
+
+  // Auto-drain pending queue once shift is loaded and online
+  useEffect(() => {
+    if (isOnline && pendingOpsCount > 0 && !isSyncing) {
+      void syncNow()
+    }
+  }, [isOnline, pendingOpsCount, isSyncing, syncNow])
+
+  const openCashModal = useCallback(() => setCashModalOpen(true), [])
+
+  const activeOperator = useMemo(() => {
+    if (switchedOperator) return switchedOperator
+    if (!user) return null
+    return {
+      id: user.id,
+      name: user.nome,
+      role: user.role,
+      maxDiscountBps: user.max_discount_bps,
+    }
+  }, [switchedOperator, user])
+
+  const value = useMemo<PdvContextValue>(
+    () => ({
+      tenantId,
+      tenantName,
+      terminals,
+      activeTerminal,
+      setActiveTerminal,
+      activeShift,
+      setActiveShift,
+      isShiftLoading: shiftQuery.isLoading || terminalsQuery.isLoading,
+      refreshShift,
+      catalog,
+      isCatalogLoading: catalogQuery.isLoading && !cachedCatalog,
+      refreshCatalog,
+      isOnline,
+      isOfflineBanner: !isOnline,
+      isSyncing,
+      pendingOpsCount,
+      refreshPendingOps,
+      syncNow,
+      cashModalOpen,
+      setCashModalOpen,
+      openCashModal,
+      pinModalOpen,
+      setPinModalOpen,
+      activeOperator,
+      setActiveOperatorFromPin: setSwitchedOperator,
+      activeOrderId,
+      setActiveOrderId,
+      cartHasItems,
+      setCartHasItems,
+      soundMuted,
+      toggleSoundMuted,
+      occupiedTablesCount,
+      activeKdsCount,
+    }),
+    [
+      tenantId,
+      tenantName,
+      terminals,
+      activeTerminal,
+      setActiveTerminal,
+      activeShift,
+      setActiveShift,
+      shiftQuery.isLoading,
+      terminalsQuery.isLoading,
+      refreshShift,
+      catalog,
+      catalogQuery.isLoading,
+      cachedCatalog,
+      refreshCatalog,
+      isOnline,
+      isSyncing,
+      pendingOpsCount,
+      refreshPendingOps,
+      syncNow,
+      cashModalOpen,
+      openCashModal,
+      pinModalOpen,
+      activeOperator,
+      activeOrderId,
+      cartHasItems,
+      soundMuted,
+      toggleSoundMuted,
+      occupiedTablesCount,
+      activeKdsCount,
+    ]
+  )
+
+  return <PdvContext.Provider value={value}>{children}</PdvContext.Provider>
+}
+
+export function usePdv() {
+  const ctx = useContext(PdvContext)
+  if (!ctx) {
+    throw new Error("usePdv deve ser utilizado dentro de um PdvProvider.")
+  }
+  return ctx
+}

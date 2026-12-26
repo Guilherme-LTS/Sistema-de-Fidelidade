@@ -1,3 +1,5 @@
+export type TeamRole = "admin" | "gerente" | "operador" | "garcom" | "cozinha" | "novato"
+
 export interface ApiErrorResponse {
   error: string
   message?: string
@@ -8,7 +10,7 @@ export interface UsuarioPerfil {
   user_id: string
   nome: string
   email: string
-  role: "admin" | "operador" | "novato"
+  role: TeamRole
   tenant_id: string
   tenant_name?: string
   tenant_logo_url?: string | null
@@ -22,6 +24,11 @@ export interface UsuarioPerfil {
   trial_onboarding_shown?: boolean
   loyalty_enabled?: boolean
   cashback_enabled?: boolean
+  pdv_enabled?: boolean
+  default_service_fee_bps?: number
+  past_due_since?: string | null
+  max_discount_bps?: number
+  has_pin?: boolean
   usage?: {
     operators: number
     max_operators: number

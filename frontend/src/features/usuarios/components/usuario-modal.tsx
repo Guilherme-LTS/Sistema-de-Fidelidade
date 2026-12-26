@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useUsuarios } from "../hooks/use-usuarios"
-import { Usuario } from "../usuarios.api"
+import { Usuario, type TeamRole } from "../usuarios.api"
 import { AlertCircle } from "lucide-react"
 
 const formSchema = z.object({
@@ -17,12 +17,14 @@ const formSchema = z.object({
     .email("E-mail com formato inválido")
     .refine((e) => !e.endsWith("."), "O e-mail não pode terminar com ponto")
     .refine(
-      (e) => !e.endsWith("@gmail") && !e.endsWith("@hotmail") && !e.endsWith("@yahoo") && !e.endsWith("@outlook"), 
+      (e) => !e.endsWith("@gmail") && !e.endsWith("@hotmail") && !e.endsWith("@yahoo") && !e.endsWith("@outlook"),
       "Domínio incompleto (ex: está faltando .com ou .com.br)"
     )
     .optional().or(z.literal("")),
-  role: z.enum(["admin", "operador", "novato"]),
+  role: z.enum(["admin", "gerente", "operador", "garcom", "cozinha", "novato"]),
 })
+
+type FormValues = z.infer<typeof formSchema>
 
 interface UsuarioModalProps {
   open: boolean
@@ -41,13 +43,13 @@ export function UsuarioModal({ open, onOpenChange, usuario }: UsuarioModalProps)
     reset,
     setValue,
     watch,
-  } = useForm({
+  } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     mode: "onChange",
     defaultValues: {
       name: "",
       email: "",
-      role: "operador" as "admin" | "operador" | "novato",
+      role: "operador",
     },
   })
 
@@ -69,8 +71,8 @@ export function UsuarioModal({ open, onOpenChange, usuario }: UsuarioModalProps)
     }
   }, [open, usuario, reset])
 
-  const onSubmit = async (data: any) => {
-    if (isEditing) {
+  const onSubmit = async (data: FormValues) => {
+    if (isEditing && usuario) {
       atualizar.mutate(
         { id: usuario.id, data: { name: data.name, role: data.role } },
         { onSuccess: () => onOpenChange(false) }
@@ -86,22 +88,25 @@ export function UsuarioModal({ open, onOpenChange, usuario }: UsuarioModalProps)
     }
   }
 
-  const roleLabels = {
-    admin: "Administrador (Acesso total)",
-    operador: "Operador (Dashboard e Operação)",
-    novato: "Novato (Apenas saldo e resgate)",
+  const roleLabels: Record<TeamRole, string> = {
+    admin: "Administrador (Acesso total e assinatura)",
+    gerente: "Gerente (Operação, cardápio, relatórios, equipe e cancelamentos)",
+    operador: "Operador (Caixa PDV, dashboard e fidelidade)",
+    garcom: "Garçom (Mesas, comandas e envio para cozinha)",
+    cozinha: "Cozinha (Somente tela KDS)",
+    novato: "Novato (Apenas consulta de saldo e resgate)",
   }
 
   const roleSelected = watch("role")
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[425px]">
+      <DialogContent className="sm:max-w-[440px]">
         <DialogHeader>
           <DialogTitle>{isEditing ? "Editar Membro" : "Convidar Membro"}</DialogTitle>
           <DialogDescription>
-            {isEditing 
-              ? "Edite as permissões ou o nome do usuário da sua equipe." 
+            {isEditing
+              ? "Edite as permissões ou o nome do usuário da sua equipe."
               : "Informe o e-mail do funcionário para enviar um convite. Ele poderá definir a senha ao aceitar."}
           </DialogDescription>
         </DialogHeader>
@@ -118,11 +123,11 @@ export function UsuarioModal({ open, onOpenChange, usuario }: UsuarioModalProps)
           {!isEditing && (
             <div className="space-y-2">
               <Label htmlFor="email">E-mail do Funcionário</Label>
-              <Input 
-                id="email" 
-                type="email" 
-                placeholder="Ex: joao@restaurante.com" 
-                {...register("email")} 
+              <Input
+                id="email"
+                type="email"
+                placeholder="Ex: joao@restaurante.com"
+                {...register("email")}
               />
               {errors.email && <span className="text-xs text-destructive">{errors.email.message?.toString()}</span>}
             </div>
@@ -130,19 +135,22 @@ export function UsuarioModal({ open, onOpenChange, usuario }: UsuarioModalProps)
 
           <div className="space-y-2">
             <Label htmlFor="role">Nível de Acesso (Perfil)</Label>
-            <Select value={roleSelected} onValueChange={(val) => setValue("role", val as any)}>
+            <Select value={roleSelected} onValueChange={(val) => setValue("role", val as TeamRole, { shouldValidate: true })}>
               <SelectTrigger>
                 <SelectValue placeholder="Selecione um perfil" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="admin">Admin</SelectItem>
-                <SelectItem value="operador">Operador</SelectItem>
+                <SelectItem value="gerente">Gerente</SelectItem>
+                <SelectItem value="operador">Operador (Caixa)</SelectItem>
+                <SelectItem value="garcom">Garçom</SelectItem>
+                <SelectItem value="cozinha">Cozinha (KDS)</SelectItem>
                 <SelectItem value="novato">Novato</SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
-              <AlertCircle className="w-3 h-3" />
-              {roleLabels[roleSelected as keyof typeof roleLabels]}
+              <AlertCircle className="w-3 h-3 shrink-0" />
+              {roleLabels[roleSelected]}
             </p>
           </div>
 

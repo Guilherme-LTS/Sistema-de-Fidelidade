@@ -40,6 +40,13 @@ export interface FidelidadeInput {
   pointName?: string | null
 }
 
+export interface ModulosData {
+  loyaltyEnabled: boolean
+  cashbackEnabled: boolean
+  pdvEnabled: boolean
+  defaultServiceFeeBps: number
+}
+
 // APIs
 export async function getRestaurante() {
   const res = await apiRequest<{ success: boolean; data: RestauranteData }>("/configuracoes/restaurante")
@@ -74,6 +81,19 @@ export async function getFidelidade() {
 
 export async function updateFidelidade(input: FidelidadeInput) {
   const res = await apiRequest<{ success: boolean; data: FidelidadeInput }>("/configuracoes/fidelidade", {
+    method: "PUT",
+    body: JSON.stringify(input)
+  })
+  return res.data
+}
+
+export async function getModulosConfig(): Promise<ModulosData> {
+  const res = await apiRequest<{ success: boolean; data: ModulosData }>("/configuracoes/modulos")
+  return res.data
+}
+
+export async function updateModulosConfig(input: ModulosData): Promise<ModulosData> {
+  const res = await apiRequest<{ success: boolean; data: ModulosData }>("/configuracoes/modulos", {
     method: "PUT",
     body: JSON.stringify(input)
   })

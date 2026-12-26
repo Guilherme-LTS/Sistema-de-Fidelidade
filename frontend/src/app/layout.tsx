@@ -70,7 +70,7 @@ export default function RootLayout({
         />
       </head>
       <body className={`${inter.variable} ${plusJakartaSans.variable} font-sans antialiased`}>
-        <ThemeProvider defaultTheme="light" storageKey="tasko-theme">
+        <ThemeProvider attribute="class" defaultTheme="light" storageKey="tasko-theme">
           <QueryProvider>
             {children}
           </QueryProvider>
