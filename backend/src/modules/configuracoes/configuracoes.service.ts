@@ -192,6 +192,8 @@ export class ConfiguracoesService {
       columns: {
         loyaltyEnabled: true,
         cashbackEnabled: true,
+        pdvEnabled: true,
+        defaultServiceFeeBps: true,
       },
     });
 
@@ -200,12 +202,19 @@ export class ConfiguracoesService {
     return {
       loyaltyEnabled: tenant.loyaltyEnabled,
       cashbackEnabled: tenant.cashbackEnabled,
+      pdvEnabled: tenant.pdvEnabled,
+      defaultServiceFeeBps: tenant.defaultServiceFeeBps,
     };
   }
 
   async updateModulos(
     tenantId: string,
-    input: { loyaltyEnabled: boolean; cashbackEnabled: boolean },
+    input: {
+      loyaltyEnabled: boolean;
+      cashbackEnabled: boolean;
+      pdvEnabled?: boolean;
+      defaultServiceFeeBps?: number;
+    },
     operatorId?: string,
     ipAddress?: string
   ) {
@@ -214,6 +223,8 @@ export class ConfiguracoesService {
       columns: {
         loyaltyEnabled: true,
         cashbackEnabled: true,
+        pdvEnabled: true,
+        defaultServiceFeeBps: true,
       },
     });
 
@@ -224,12 +235,18 @@ export class ConfiguracoesService {
       .set({
         loyaltyEnabled: input.loyaltyEnabled,
         cashbackEnabled: input.cashbackEnabled,
+        ...(input.pdvEnabled !== undefined ? { pdvEnabled: input.pdvEnabled } : {}),
+        ...(input.defaultServiceFeeBps !== undefined
+          ? { defaultServiceFeeBps: input.defaultServiceFeeBps }
+          : {}),
         updatedAt: new Date().toISOString(),
       })
       .where(eq(tenants.id, tenantId))
       .returning({
         loyaltyEnabled: tenants.loyaltyEnabled,
         cashbackEnabled: tenants.cashbackEnabled,
+        pdvEnabled: tenants.pdvEnabled,
+        defaultServiceFeeBps: tenants.defaultServiceFeeBps,
       });
 
     await logAuditEvent({

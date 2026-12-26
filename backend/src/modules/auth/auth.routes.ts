@@ -64,6 +64,11 @@ export async function authRoutes(app: FastifyInstance) {
         trial_onboarding_shown: user.trialOnboardingShown ?? false,
         loyalty_enabled: user.loyaltyEnabled ?? true,
         cashback_enabled: user.cashbackEnabled ?? false,
+        pdv_enabled: user.pdvEnabled ?? false,
+        default_service_fee_bps: user.defaultServiceFeeBps ?? 1000,
+        past_due_since: user.pastDueSince ?? null,
+        max_discount_bps: user.maxDiscountBps ?? 0,
+        has_pin: user.hasPin ?? false,
         usage: {
           operators: usage.operators,
           max_operators: planLimits?.maxOperators ?? 2,
@@ -264,7 +269,8 @@ export async function authRoutes(app: FastifyInstance) {
         });
 
         if (!existing) {
-          if (invite.role === "operador") {
+          const { OPERATIONAL_ROLES } = await import("../../shared/security/roles.js");
+          if (OPERATIONAL_ROLES.includes(invite.role)) {
             await planLimitService.checkOperatorLimit(invite.tenantId!, tx);
           }
 
@@ -377,6 +383,79 @@ export async function authRoutes(app: FastifyInstance) {
         role: invite.role,
         tenantName: invite.tenant?.name,
         tenantLogoUrl: invite.tenant?.logoUrl,
+      });
+    }
+  );
+
+  // Rota para o próprio usuário autenticado definir/atualizar seu PIN (4-6 dígitos)
+  app.put(
+    "/pin",
+    {
+      preHandler: [requireAuth],
+    },
+    async (request, _reply) => {
+      const user = request.user!;
+      if (!user.tenantUserId || !user.tenantId) {
+        throw new AppError("Usuário não vinculado a um estabelecimento.", 403);
+      }
+
+      const bodySchema = z.object({
+        pin: z.string().regex(/^\d{4,6}$/, "O PIN deve conter entre 4 e 6 dígitos numéricos."),
+      });
+
+      const { pin } = bodySchema.parse(request.body);
+      const { hashPin } = await import("../../shared/security/pin.js");
+      const { eq, and } = await import("drizzle-orm");
+      const { tenantUsers } = await import("../../infra/database/schema.js");
+
+      const pinHash = hashPin(pin);
+
+      await db
+        .update(tenantUsers)
+        .set({ pinHash, updatedAt: new Date().toISOString() })
+        .where(and(eq(tenantUsers.id, user.tenantUserId), eq(tenantUsers.tenantId, user.tenantId)));
+
+      await db.insert(auditLogs).values({
+        tenantId: user.tenantId,
+        operatorId: user.tenantUserId,
+        action: "UPDATE_USER_PIN",
+        entityType: "USER",
+        entityId: user.tenantUserId,
+        metadata: JSON.stringify({ selfUpdate: true }),
+        status: "SUCESSO",
+      });
+
+      return successResponse({ hasPin: true }, "PIN atualizado com sucesso.");
+    }
+  );
+
+  // Rota para validar PIN de operador (desbloqueio rápido de terminal PDV)
+  app.post(
+    "/verify-pin",
+    {
+      preHandler: [requireAuth],
+    },
+    async (request, _reply) => {
+      const user = request.user!;
+      if (!user.tenantId) {
+        throw new AppError("Usuário não vinculado a um estabelecimento.", 403);
+      }
+
+      const bodySchema = z.object({
+        pin: z.string().regex(/^\d{4,6}$/, "O PIN deve conter entre 4 e 6 dígitos numéricos."),
+      });
+
+      const { pin } = bodySchema.parse(request.body);
+      const { verifyOperatorPin } = await import("../../shared/security/pin.js");
+      const operator = await verifyOperatorPin(user.tenantId, pin);
+
+      return successResponse({
+        operator: {
+          id: operator.id,
+          name: operator.name,
+          role: operator.role,
+          maxDiscountBps: operator.maxDiscountBps,
+        },
       });
     }
   );

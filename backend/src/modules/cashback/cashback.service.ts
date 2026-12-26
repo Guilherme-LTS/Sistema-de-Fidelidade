@@ -49,6 +49,7 @@ export interface ProcessCashbackOrderInput {
   nome?: string;
   lgpdConsentimento?: boolean;
   ipAddress?: string;
+  skipNotifications?: boolean;
 }
 
 export interface ProcessCashbackOrderResult {
@@ -578,6 +579,7 @@ export class CashbackService {
         FROM transactions
         WHERE tenant_id = ${tenantId}
           AND customer_id = ${customer.id}
+          AND status = 'active'
           AND remaining_points > 0
       `),
     ]);
@@ -771,20 +773,11 @@ export class CashbackService {
   // Orquestrador ACID de Pedido no Balcão (Resgate + Acúmulo Híbrido)
   // ---------------------------------------------------------------------------
 
-  async processOrder(input: ProcessCashbackOrderInput): Promise<ProcessCashbackOrderResult> {
-    if (!Number.isInteger(input.grossOrderCents) || input.grossOrderCents <= 0) {
-      throw new AppError("O valor da compra deve ser maior que zero.", 400);
-    }
-
+  private async processOrderCoreInTx(
+    tx: TxType,
+    input: ProcessCashbackOrderInput
+  ): Promise<{ pinInvalid: boolean; result: ProcessCashbackOrderResult | null }> {
     const redeemCents = input.redeemCents ?? 0;
-    if (!Number.isInteger(redeemCents) || redeemCents < 0) {
-      throw new AppError("O valor de resgate de cashback deve ser um número inteiro não negativo.", 400);
-    }
-
-    if (redeemCents > input.grossOrderCents) {
-      throw new AppError("O valor resgatado não pode exceder o total da compra.", 400);
-    }
-
     const cpfValidation = validateAndCleanCPF(input.document);
     if (!cpfValidation.isValid) {
       throw new AppError(cpfValidation.error || "CPF inválido.", 400);
@@ -793,65 +786,65 @@ export class CashbackService {
     const rawKey = input.idempotencyKey?.trim() || null;
     const earnIdempotencyKey = rawKey ? `${rawKey}:earn` : null;
     const redeemIdempotencyKey = rawKey ? `${rawKey}:redeem` : null;
+    const pointsIdempotencyKey = rawKey ? `${rawKey}:points` : null;
     const validOperatorId =
       input.operatorId && input.operatorId !== "SISTEMA" ? input.operatorId : null;
 
-    let pinInvalid = false;
+    const [tenant, settingsRow] = await Promise.all([
+      tx.query.tenants.findFirst({
+        where: eq(tenants.id, input.tenantId),
+        columns: {
+          id: true,
+          loyaltyEnabled: true,
+          cashbackEnabled: true,
+          pointsConversionReal: true,
+          loyaltyGracePeriodDays: true,
+          loyaltyExpirationDays: true,
+        },
+      }),
+      tx.query.tenantCashbackSettings.findFirst({
+        where: eq(tenantCashbackSettings.tenantId, input.tenantId),
+      }),
+    ]);
 
-    const txResult = await db.transaction(async (tx) => {
-      const [tenant, settingsRow] = await Promise.all([
-        tx.query.tenants.findFirst({
-          where: eq(tenants.id, input.tenantId),
-          columns: {
-            id: true,
-            loyaltyEnabled: true,
-            cashbackEnabled: true,
-            pointsConversionReal: true,
-            loyaltyGracePeriodDays: true,
-            loyaltyExpirationDays: true,
-          },
+    if (!tenant) {
+      throw new NotFoundError("Estabelecimento não encontrado.");
+    }
+
+    const settings = mapSettingsRow(settingsRow);
+    const { profile, customer } = await this.resolveOrCreateCustomerInTx(tx, {
+      tenantId: input.tenantId,
+      cleanedCpf,
+      nome: input.nome,
+      lgpdConsentimento: input.lgpdConsentimento,
+      operatorId: input.authUserId,
+    });
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+
+    // Checagem de idempotência após adquirir lock no cliente (serializa replays simultâneos)
+    if (rawKey) {
+      const [existingRedemption, existingLot] = await Promise.all([
+        tx.query.cashbackRedemptions.findFirst({
+          where: and(
+            eq(cashbackRedemptions.tenantId, input.tenantId),
+            eq(cashbackRedemptions.idempotencyKey, redeemIdempotencyKey!)
+          ),
         }),
-        tx.query.tenantCashbackSettings.findFirst({
-          where: eq(tenantCashbackSettings.tenantId, input.tenantId),
+        tx.query.cashbackLots.findFirst({
+          where: and(
+            eq(cashbackLots.tenantId, input.tenantId),
+            eq(cashbackLots.idempotencyKey, earnIdempotencyKey!)
+          ),
         }),
       ]);
 
-      if (!tenant) {
-        throw new NotFoundError("Estabelecimento não encontrado.");
-      }
-
-      const settings = mapSettingsRow(settingsRow);
-      const { profile, customer } = await this.resolveOrCreateCustomerInTx(tx, {
-        tenantId: input.tenantId,
-        cleanedCpf,
-        nome: input.nome,
-        lgpdConsentimento: input.lgpdConsentimento,
-        operatorId: input.authUserId,
-      });
-
-      const now = new Date();
-      const nowIso = now.toISOString();
-
-      // Checagem de idempotência após adquirir lock no cliente (serializa replays simultâneos)
-      if (rawKey) {
-        const [existingRedemption, existingLot] = await Promise.all([
-          tx.query.cashbackRedemptions.findFirst({
-            where: and(
-              eq(cashbackRedemptions.tenantId, input.tenantId),
-              eq(cashbackRedemptions.idempotencyKey, redeemIdempotencyKey!)
-            ),
-          }),
-          tx.query.cashbackLots.findFirst({
-            where: and(
-              eq(cashbackLots.tenantId, input.tenantId),
-              eq(cashbackLots.idempotencyKey, earnIdempotencyKey!)
-            ),
-          }),
-        ]);
-
-        if (existingRedemption || existingLot) {
-          const balances = await this.getBalancesInTx(tx, input.tenantId, customer.id, nowIso);
-          return {
+      if (existingRedemption || existingLot) {
+        const balances = await this.getBalancesInTx(tx, input.tenantId, customer.id, nowIso);
+        return {
+          pinInvalid: false,
+          result: {
             idempotentReplay: true,
             redemptionId: existingRedemption?.id || null,
             lotId: existingLot?.id || null,
@@ -869,227 +862,232 @@ export class CashbackService {
               document: profile.document,
             },
             pinVerified: existingRedemption?.pinVerified ?? false,
-          } satisfies ProcessCashbackOrderResult;
-        }
+          } satisfies ProcessCashbackOrderResult,
+        };
+      }
+    }
+
+    // Determinar quais benefícios acumular com base nos flags do tenant e modo híbrido
+    let shouldEarnCashback = tenant.cashbackEnabled;
+    let shouldEarnPoints = tenant.loyaltyEnabled;
+
+    if (tenant.cashbackEnabled && tenant.loyaltyEnabled && settings.hybridEarnMode === "choose_at_checkout") {
+      const chosen = input.earnBenefit || "cashback";
+      shouldEarnCashback = chosen === "cashback";
+      shouldEarnPoints = chosen === "points";
+    }
+
+    if (redeemCents === 0 && !shouldEarnCashback && !shouldEarnPoints) {
+      throw new AppError(
+        "Nenhum programa de benefícios está ativo para novos lançamentos neste estabelecimento.",
+        403,
+        "PROGRAM_DISABLED"
+      );
+    }
+
+    let redemptionId: string | null = null;
+    let pinVerified = false;
+    let balanceAfterRedeem: number | null = null;
+
+    // 1. Processar Resgate de Cashback (permitido mesmo se cashbackEnabled=false para compliance CDC)
+    if (redeemCents > 0) {
+      const balancesBefore = await this.getBalancesInTx(tx, input.tenantId, customer.id, nowIso);
+      const cap = calculateRedemptionCap(input.grossOrderCents, balancesBefore.availableCents, settings);
+
+      if (!cap.eligible) {
+        throw new AppError(cap.reason || "Resgate de cashback não elegível para este pedido.", 400);
       }
 
-      // Determinar quais benefícios acumular com base nos flags do tenant e modo híbrido
-      let shouldEarnCashback = tenant.cashbackEnabled;
-      let shouldEarnPoints = tenant.loyaltyEnabled;
-
-      if (tenant.cashbackEnabled && tenant.loyaltyEnabled && settings.hybridEarnMode === "choose_at_checkout") {
-        const chosen = input.earnBenefit || "cashback";
-        shouldEarnCashback = chosen === "cashback";
-        shouldEarnPoints = chosen === "points";
-      }
-
-      if (redeemCents === 0 && !shouldEarnCashback && !shouldEarnPoints) {
+      if (redeemCents < settings.minRedemptionCents) {
         throw new AppError(
-          "Nenhum programa de benefícios está ativo para novos lançamentos neste estabelecimento.",
-          403,
-          "PROGRAM_DISABLED"
+          `O valor mínimo de resgate é ${formatCentsBrl(settings.minRedemptionCents)}.`,
+          400
         );
       }
 
-      let redemptionId: string | null = null;
-      let pinVerified = false;
-      let balanceAfterRedeem: number | null = null;
+      if (redeemCents > cap.maxAllowedCents) {
+        throw new AppError(
+          `O máximo permitido para resgate neste pedido é ${formatCentsBrl(cap.maxAllowedCents)}.`,
+          400
+        );
+      }
 
-      // 1. Processar Resgate de Cashback (permitido mesmo se cashbackEnabled=false para compliance CDC)
-      if (redeemCents > 0) {
-        const balancesBefore = await this.getBalancesInTx(tx, input.tenantId, customer.id, nowIso);
-        const cap = calculateRedemptionCap(input.grossOrderCents, balancesBefore.availableCents, settings);
-
-        if (!cap.eligible) {
-          throw new AppError(cap.reason || "Resgate de cashback não elegível para este pedido.", 400);
-        }
-
-        if (redeemCents < settings.minRedemptionCents) {
+      if (settings.requirePinAboveCents !== null && redeemCents >= settings.requirePinAboveCents) {
+        if (!input.pinCode || input.pinCode.trim().length < 4) {
           throw new AppError(
-            `O valor mínimo de resgate é ${formatCentsBrl(settings.minRedemptionCents)}.`,
-            400
+            `Resgates a partir de ${formatCentsBrl(settings.requirePinAboveCents)} exigem confirmação por PIN enviado ao e-mail do cliente.`,
+            400,
+            "PIN_REQUIRED"
           );
         }
 
-        if (redeemCents > cap.maxAllowedCents) {
-          throw new AppError(
-            `O máximo permitido para resgate neste pedido é ${formatCentsBrl(cap.maxAllowedCents)}.`,
-            400
-          );
+        const verified = await this.verifyAndConsumePinInTx(tx, input.tenantId, profile, input.pinCode);
+        if (!verified) {
+          return { pinInvalid: true, result: null };
         }
+        pinVerified = true;
+      }
 
-        if (settings.requirePinAboveCents !== null && redeemCents >= settings.requirePinAboveCents) {
-          if (!input.pinCode || input.pinCode.trim().length < 4) {
-            throw new AppError(
-              `Resgates a partir de ${formatCentsBrl(settings.requirePinAboveCents)} exigem confirmação por PIN enviado ao e-mail do cliente.`,
-              400,
-              "PIN_REQUIRED"
-            );
-          }
+      const consumedItems = await this.deductFifoInTx(tx, input.tenantId, customer.id, redeemCents, nowIso);
+      const netPaidForRedemption = input.grossOrderCents - redeemCents;
 
-          const verified = await this.verifyAndConsumePinInTx(tx, input.tenantId, profile, input.pinCode);
-          if (!verified) {
-            pinInvalid = true;
-            return null;
-          }
-          pinVerified = true;
-        }
+      const [redemption] = await tx
+        .insert(cashbackRedemptions)
+        .values({
+          tenantId: input.tenantId,
+          customerId: customer.id,
+          grossOrderCents: input.grossOrderCents,
+          redeemedCents: redeemCents,
+          netPaidCents: netPaidForRedemption,
+          status: "completed",
+          externalOrderRef: input.externalOrderRef?.trim() || null,
+          idempotencyKey: redeemIdempotencyKey,
+          operatorId: validOperatorId,
+          pinVerified,
+        })
+        .returning();
 
-        const consumedItems = await this.deductFifoInTx(tx, input.tenantId, customer.id, redeemCents, nowIso);
-        const netPaidForRedemption = input.grossOrderCents - redeemCents;
+      redemptionId = redemption.id;
 
-        const [redemption] = await tx
-          .insert(cashbackRedemptions)
+      if (consumedItems.length > 0) {
+        await tx.insert(cashbackRedemptionItems).values(
+          consumedItems.map((item) => ({
+            tenantId: input.tenantId,
+            redemptionId: redemption.id,
+            lotId: item.lotId,
+            deductedCents: item.deductedCents,
+          }))
+        );
+      }
+
+      balanceAfterRedeem = Math.max(0, balancesBefore.activeTotalCents - redeemCents);
+
+      await tx.insert(cashbackLedger).values({
+        tenantId: input.tenantId,
+        customerId: customer.id,
+        entryType: "DEBIT_REDEMPTION",
+        deltaCents: -redeemCents,
+        balanceAfterCents: balanceAfterRedeem,
+        redemptionId: redemption.id,
+        reason: `Resgate no pedido ${formatCentsBrl(input.grossOrderCents)}`,
+        operatorId: validOperatorId,
+        idempotencyKey: redeemIdempotencyKey,
+        metadata: {
+          grossOrderCents: input.grossOrderCents,
+          redeemedCents: redeemCents,
+          netPaidCents: netPaidForRedemption,
+          pinVerified,
+          externalOrderRef: input.externalOrderRef?.trim() || null,
+          lotsConsumed: consumedItems,
+        },
+      });
+    }
+
+    const netPaidCents = input.grossOrderCents - redeemCents;
+    const hadRedemption = redeemCents > 0;
+
+    // 2. Acúmulo de Cashback (sobre valor líquido pago, respeitando anti-corrente)
+    let lotId: string | null = null;
+    let cashbackEarnedCents = 0;
+
+    if (shouldEarnCashback) {
+      cashbackEarnedCents = calculateCashbackEarn(netPaidCents, settings, hadRedemption);
+      if (cashbackEarnedCents > 0) {
+        const availableAtIso = new Date(
+          now.getTime() + settings.gracePeriodDays * 24 * 60 * 60 * 1000
+        ).toISOString();
+        const expiresAtIso = new Date(
+          now.getTime() + settings.expirationDays * 24 * 60 * 60 * 1000
+        ).toISOString();
+
+        const [lot] = await tx
+          .insert(cashbackLots)
           .values({
             tenantId: input.tenantId,
             customerId: customer.id,
+            source: "purchase",
             grossOrderCents: input.grossOrderCents,
-            redeemedCents: redeemCents,
-            netPaidCents: netPaidForRedemption,
-            status: "completed",
+            netOrderCents: netPaidCents,
+            rateBpsApplied: settings.rateBps,
+            amountCents: cashbackEarnedCents,
+            remainingCents: cashbackEarnedCents,
+            status: "active",
+            availableAt: availableAtIso,
+            expiresAt: expiresAtIso,
             externalOrderRef: input.externalOrderRef?.trim() || null,
-            idempotencyKey: redeemIdempotencyKey,
+            idempotencyKey: earnIdempotencyKey,
             operatorId: validOperatorId,
-            pinVerified,
+            metadata: {
+              earnOnRedemptionOrder: settings.earnOnRedemptionOrder,
+              hadRedemption,
+            },
           })
           .returning();
 
-        redemptionId = redemption.id;
+        lotId = lot.id;
 
-        if (consumedItems.length > 0) {
-          await tx.insert(cashbackRedemptionItems).values(
-            consumedItems.map((item) => ({
-              tenantId: input.tenantId,
-              redemptionId: redemption.id,
-              lotId: item.lotId,
-              deductedCents: item.deductedCents,
-            }))
-          );
-        }
-
-        balanceAfterRedeem = Math.max(0, balancesBefore.activeTotalCents - redeemCents);
+        const balancesAfterEarn = await this.getBalancesInTx(tx, input.tenantId, customer.id, nowIso);
 
         await tx.insert(cashbackLedger).values({
           tenantId: input.tenantId,
           customerId: customer.id,
-          entryType: "DEBIT_REDEMPTION",
-          deltaCents: -redeemCents,
-          balanceAfterCents: balanceAfterRedeem,
-          redemptionId: redemption.id,
-          reason: `Resgate no pedido ${formatCentsBrl(input.grossOrderCents)}`,
+          entryType: "CREDIT_EARN",
+          deltaCents: cashbackEarnedCents,
+          balanceAfterCents: balancesAfterEarn.activeTotalCents,
+          lotId: lot.id,
+          redemptionId,
+          reason: hadRedemption
+            ? `Cashback sobre valor líquido pago (${formatCentsBrl(netPaidCents)})`
+            : `Cashback de compra (${formatCentsBrl(input.grossOrderCents)})`,
           operatorId: validOperatorId,
-          idempotencyKey: redeemIdempotencyKey,
+          idempotencyKey: earnIdempotencyKey,
           metadata: {
             grossOrderCents: input.grossOrderCents,
-            redeemedCents: redeemCents,
-            netPaidCents: netPaidForRedemption,
-            pinVerified,
+            netOrderCents: netPaidCents,
+            rateBpsApplied: settings.rateBps,
             externalOrderRef: input.externalOrderRef?.trim() || null,
-            lotsConsumed: consumedItems,
           },
         });
       }
+    }
 
-      const netPaidCents = input.grossOrderCents - redeemCents;
-      const hadRedemption = redeemCents > 0;
+    // 3. Acúmulo Híbrido de Pontos (sobre valor líquido pago)
+    let transactionId: number | null = null;
+    let pointsEarned = 0;
 
-      // 2. Acúmulo de Cashback (sobre valor líquido pago, respeitando anti-corrente)
-      let lotId: string | null = null;
-      let cashbackEarnedCents = 0;
-
-      if (shouldEarnCashback) {
-        cashbackEarnedCents = calculateCashbackEarn(netPaidCents, settings, hadRedemption);
-        if (cashbackEarnedCents > 0) {
-          const availableAtIso = new Date(
-            now.getTime() + settings.gracePeriodDays * 24 * 60 * 60 * 1000
-          ).toISOString();
-          const expiresAtIso = new Date(
-            now.getTime() + settings.expirationDays * 24 * 60 * 60 * 1000
-          ).toISOString();
-
-          const [lot] = await tx
-            .insert(cashbackLots)
-            .values({
-              tenantId: input.tenantId,
-              customerId: customer.id,
-              source: "purchase",
-              grossOrderCents: input.grossOrderCents,
-              netOrderCents: netPaidCents,
-              rateBpsApplied: settings.rateBps,
-              amountCents: cashbackEarnedCents,
-              remainingCents: cashbackEarnedCents,
-              status: "active",
-              availableAt: availableAtIso,
-              expiresAt: expiresAtIso,
-              externalOrderRef: input.externalOrderRef?.trim() || null,
-              idempotencyKey: earnIdempotencyKey,
-              operatorId: validOperatorId,
-              metadata: {
-                earnOnRedemptionOrder: settings.earnOnRedemptionOrder,
-                hadRedemption,
-              },
-            })
-            .returning();
-
-          lotId = lot.id;
-
-          const balancesAfterEarn = await this.getBalancesInTx(tx, input.tenantId, customer.id, nowIso);
-
-          await tx.insert(cashbackLedger).values({
-            tenantId: input.tenantId,
+    if (shouldEarnPoints && netPaidCents > 0) {
+      const conversionReal = tenant.pointsConversionReal ? Number(tenant.pointsConversionReal) : 1;
+      pointsEarned = calculatePointsFromNetCents(netPaidCents, conversionReal);
+      if (pointsEarned > 0) {
+        const loyaltyGraceDays = tenant.loyaltyGracePeriodDays || 0;
+        const loyaltyExpDays = tenant.loyaltyExpirationDays || 90;
+        const [loyaltyTx] = await tx
+          .insert(transactions)
+          .values({
             customerId: customer.id,
-            entryType: "CREDIT_EARN",
-            deltaCents: cashbackEarnedCents,
-            balanceAfterCents: balancesAfterEarn.activeTotalCents,
-            lotId: lot.id,
-            redemptionId,
-            reason: hadRedemption
-              ? `Cashback sobre valor líquido pago (${formatCentsBrl(netPaidCents)})`
-              : `Cashback de compra (${formatCentsBrl(input.grossOrderCents)})`,
+            tenantId: input.tenantId,
             operatorId: validOperatorId,
-            idempotencyKey: earnIdempotencyKey,
-            metadata: {
-              grossOrderCents: input.grossOrderCents,
-              netOrderCents: netPaidCents,
-              rateBpsApplied: settings.rateBps,
-              externalOrderRef: input.externalOrderRef?.trim() || null,
-            },
-          });
-        }
+            amountSpent: (netPaidCents / 100).toFixed(2),
+            amountSpentCents: netPaidCents,
+            pointsEarned,
+            remainingPoints: pointsEarned,
+            source: "purchase",
+            status: "active",
+            availableAt: new Date(now.getTime() + loyaltyGraceDays * 24 * 60 * 60 * 1000).toISOString(),
+            expiresAt: new Date(now.getTime() + loyaltyExpDays * 24 * 60 * 60 * 1000).toISOString(),
+            externalOrderRef: input.externalOrderRef?.trim() || null,
+            idempotencyKey: pointsIdempotencyKey,
+          })
+          .returning({ id: transactions.id });
+        transactionId = loyaltyTx.id;
       }
+    }
 
-      // 3. Acúmulo Híbrido de Pontos (sobre valor líquido pago)
-      let transactionId: number | null = null;
-      let pointsEarned = 0;
+    const finalBalances = await this.getBalancesInTx(tx, input.tenantId, customer.id, nowIso);
 
-      if (shouldEarnPoints && netPaidCents > 0) {
-        const conversionReal = tenant.pointsConversionReal ? Number(tenant.pointsConversionReal) : 1;
-        pointsEarned = calculatePointsFromNetCents(netPaidCents, conversionReal);
-        if (pointsEarned > 0) {
-          const loyaltyGraceDays = tenant.loyaltyGracePeriodDays || 0;
-          const loyaltyExpDays = tenant.loyaltyExpirationDays || 90;
-          const [loyaltyTx] = await tx
-            .insert(transactions)
-            .values({
-              customerId: customer.id,
-              tenantId: input.tenantId,
-              operatorId: validOperatorId,
-              amountSpent: (netPaidCents / 100).toFixed(2),
-              pointsEarned,
-              remainingPoints: pointsEarned,
-              source: "purchase",
-              availableAt: new Date(now.getTime() + loyaltyGraceDays * 24 * 60 * 60 * 1000).toISOString(),
-              expiresAt: new Date(now.getTime() + loyaltyExpDays * 24 * 60 * 60 * 1000).toISOString(),
-              externalOrderRef: input.externalOrderRef?.trim() || null,
-            })
-            .returning({ id: transactions.id });
-          transactionId = loyaltyTx.id;
-        }
-      }
-
-      const finalBalances = await this.getBalancesInTx(tx, input.tenantId, customer.id, nowIso);
-
-      return {
+    return {
+      pinInvalid: false,
+      result: {
         idempotentReplay: false,
         redemptionId,
         lotId,
@@ -1107,12 +1105,58 @@ export class CashbackService {
           document: profile.document,
         },
         pinVerified,
-      } satisfies ProcessCashbackOrderResult;
-    });
+      } satisfies ProcessCashbackOrderResult,
+    };
+  }
 
-    if (pinInvalid || !txResult) {
+  async processOrderInTx(
+    tx: TxType,
+    input: ProcessCashbackOrderInput
+  ): Promise<ProcessCashbackOrderResult> {
+    if (!Number.isInteger(input.grossOrderCents) || input.grossOrderCents <= 0) {
+      throw new AppError("O valor da compra deve ser maior que zero.", 400);
+    }
+
+    const redeemCents = input.redeemCents ?? 0;
+    if (!Number.isInteger(redeemCents) || redeemCents < 0) {
+      throw new AppError("O valor de resgate de cashback deve ser um número inteiro não negativo.", 400);
+    }
+
+    if (redeemCents > input.grossOrderCents) {
+      throw new AppError("O valor resgatado não pode exceder o total da compra.", 400);
+    }
+
+    const core = await this.processOrderCoreInTx(tx, input);
+    if (core.pinInvalid || !core.result) {
       throw new AppError("PIN de confirmação inválido. Verifique o código informado pelo cliente.", 400, "INVALID_PIN");
     }
+
+    return core.result;
+  }
+
+  async processOrder(input: ProcessCashbackOrderInput): Promise<ProcessCashbackOrderResult> {
+    if (!Number.isInteger(input.grossOrderCents) || input.grossOrderCents <= 0) {
+      throw new AppError("O valor da compra deve ser maior que zero.", 400);
+    }
+
+    const redeemCents = input.redeemCents ?? 0;
+    if (!Number.isInteger(redeemCents) || redeemCents < 0) {
+      throw new AppError("O valor de resgate de cashback deve ser um número inteiro não negativo.", 400);
+    }
+
+    if (redeemCents > input.grossOrderCents) {
+      throw new AppError("O valor resgatado não pode exceder o total da compra.", 400);
+    }
+
+    const core = await db.transaction(async (tx) => {
+      return this.processOrderCoreInTx(tx, input);
+    });
+
+    if (core.pinInvalid || !core.result) {
+      throw new AppError("PIN de confirmação inválido. Verifique o código informado pelo cliente.", 400, "INVALID_PIN");
+    }
+
+    const txResult = core.result;
 
     if (txResult.idempotentReplay) {
       return txResult;
@@ -1137,15 +1181,17 @@ export class CashbackService {
         ipAddress: input.ipAddress,
       });
 
-      void notificacoesService
-        .notifyCashbackRedeemed({
-          tenantId: input.tenantId,
-          customerId: txResult.customer.id,
-          redeemedCents: txResult.redeemedCents,
-          netPaidCents: txResult.netPaidCents,
-          balanceCents: txResult.availableBalanceAfterCents,
-        })
-        .catch((err) => console.error("[CashbackService] Falha ao notificar resgate de cashback:", err));
+      if (!input.skipNotifications) {
+        void notificacoesService
+          .notifyCashbackRedeemed({
+            tenantId: input.tenantId,
+            customerId: txResult.customer.id,
+            redeemedCents: txResult.redeemedCents,
+            netPaidCents: txResult.netPaidCents,
+            balanceCents: txResult.availableBalanceAfterCents,
+          })
+          .catch((err) => console.error("[CashbackService] Falha ao notificar resgate de cashback:", err));
+      }
     }
 
     if (txResult.lotId && txResult.cashbackEarnedCents > 0) {
@@ -1165,14 +1211,16 @@ export class CashbackService {
         ipAddress: input.ipAddress,
       });
 
-      void notificacoesService
-        .notifyCashbackEarned({
-          tenantId: input.tenantId,
-          customerId: txResult.customer.id,
-          amountCents: txResult.cashbackEarnedCents,
-          balanceCents: txResult.availableBalanceAfterCents + txResult.pendingBalanceAfterCents,
-        })
-        .catch((err) => console.error("[CashbackService] Falha ao notificar crédito de cashback:", err));
+      if (!input.skipNotifications) {
+        void notificacoesService
+          .notifyCashbackEarned({
+            tenantId: input.tenantId,
+            customerId: txResult.customer.id,
+            amountCents: txResult.cashbackEarnedCents,
+            balanceCents: txResult.availableBalanceAfterCents + txResult.pendingBalanceAfterCents,
+          })
+          .catch((err) => console.error("[CashbackService] Falha ao notificar crédito de cashback:", err));
+      }
     }
 
     if (txResult.transactionId && txResult.pointsEarned > 0) {
@@ -1192,13 +1240,15 @@ export class CashbackService {
         ipAddress: input.ipAddress,
       });
 
-      void notificacoesService
-        .notifyPointsEarned({
-          tenantId: input.tenantId,
-          customerId: txResult.customer.id,
-          pointsEarned: txResult.pointsEarned,
-        })
-        .catch((err) => console.error("[CashbackService] Falha ao notificar pontos híbridos:", err));
+      if (!input.skipNotifications) {
+        void notificacoesService
+          .notifyPointsEarned({
+            tenantId: input.tenantId,
+            customerId: txResult.customer.id,
+            pointsEarned: txResult.pointsEarned,
+          })
+          .catch((err) => console.error("[CashbackService] Falha ao notificar pontos híbridos:", err));
+      }
     }
 
     return txResult;
@@ -1208,6 +1258,88 @@ export class CashbackService {
   // Estornos Cirúrgicos (Admin Only) & Ajuste Manual
   // ---------------------------------------------------------------------------
 
+  async reverseCreditLotInTx(
+    tx: TxType,
+    tenantId: string,
+    lotId: string,
+    reason: string,
+    operatorId?: string
+  ) {
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 5) {
+      throw new AppError("Informe um motivo válido (mínimo 5 caracteres) para o estorno.", 400);
+    }
+
+    const [lot] = await tx
+      .select()
+      .from(cashbackLots)
+      .where(and(eq(cashbackLots.id, lotId), eq(cashbackLots.tenantId, tenantId)))
+      .limit(1);
+
+    if (!lot) {
+      throw new NotFoundError("Lote de cashback não encontrado neste estabelecimento.");
+    }
+
+    if (lot.status === "reversed") {
+      throw new ConflictError("Este lote de cashback já foi estornado anteriormente.");
+    }
+
+    if (lot.status === "expired") {
+      throw new AppError("Não é possível estornar um lote já expirado.", 400);
+    }
+
+    await tx.execute(sql`SELECT id FROM customers WHERE id = ${lot.customerId} FOR UPDATE`);
+
+    const nowIso = new Date().toISOString();
+    const clawbackCents = lot.remainingCents;
+    const unrecoveredCents = lot.amountCents - lot.remainingCents;
+
+    await tx
+      .update(cashbackLots)
+      .set({
+        remainingCents: 0,
+        status: "reversed",
+        updatedAt: nowIso,
+        metadata: {
+          ...(lot.metadata || {}),
+          reversalReason: cleanReason,
+          reversedAt: nowIso,
+          clawbackCents,
+          unrecoveredCents,
+        },
+      })
+      .where(eq(cashbackLots.id, lot.id));
+
+    const balances = await this.getBalancesInTx(tx, tenantId, lot.customerId, nowIso);
+
+    if (clawbackCents > 0) {
+      await tx.insert(cashbackLedger).values({
+        tenantId,
+        customerId: lot.customerId,
+        entryType: "DEBIT_REVERSAL_CLAWBACK",
+        deltaCents: -clawbackCents,
+        balanceAfterCents: balances.activeTotalCents,
+        lotId: lot.id,
+        reason: cleanReason,
+        operatorId: operatorId || null,
+        metadata: {
+          originalAmountCents: lot.amountCents,
+          clawbackCents,
+          unrecoveredCents,
+        },
+      });
+    }
+
+    return {
+      lotId: lot.id,
+      customerId: lot.customerId,
+      originalAmountCents: lot.amountCents,
+      clawbackCents,
+      unrecoveredCents,
+      balanceAfterCents: balances.activeTotalCents,
+    };
+  }
+
   async reverseCreditLot(
     tenantId: string,
     lotId: string,
@@ -1216,79 +1348,8 @@ export class CashbackService {
     ipAddress?: string
   ) {
     const cleanReason = reason.trim();
-    if (cleanReason.length < 5) {
-      throw new AppError("Informe um motivo válido (mínimo 5 caracteres) para o estorno.", 400);
-    }
-
     const result = await db.transaction(async (tx) => {
-      const [lot] = await tx
-        .select()
-        .from(cashbackLots)
-        .where(and(eq(cashbackLots.id, lotId), eq(cashbackLots.tenantId, tenantId)))
-        .limit(1);
-
-      if (!lot) {
-        throw new NotFoundError("Lote de cashback não encontrado neste estabelecimento.");
-      }
-
-      if (lot.status === "reversed") {
-        throw new ConflictError("Este lote de cashback já foi estornado anteriormente.");
-      }
-
-      if (lot.status === "expired") {
-        throw new AppError("Não é possível estornar um lote já expirado.", 400);
-      }
-
-      await tx.execute(sql`SELECT id FROM customers WHERE id = ${lot.customerId} FOR UPDATE`);
-
-      const nowIso = new Date().toISOString();
-      const clawbackCents = lot.remainingCents;
-      const unrecoveredCents = lot.amountCents - lot.remainingCents;
-
-      await tx
-        .update(cashbackLots)
-        .set({
-          remainingCents: 0,
-          status: "reversed",
-          updatedAt: nowIso,
-          metadata: {
-            ...(lot.metadata || {}),
-            reversalReason: cleanReason,
-            reversedAt: nowIso,
-            clawbackCents,
-            unrecoveredCents,
-          },
-        })
-        .where(eq(cashbackLots.id, lot.id));
-
-      const balances = await this.getBalancesInTx(tx, tenantId, lot.customerId, nowIso);
-
-      if (clawbackCents > 0) {
-        await tx.insert(cashbackLedger).values({
-          tenantId,
-          customerId: lot.customerId,
-          entryType: "DEBIT_REVERSAL_CLAWBACK",
-          deltaCents: -clawbackCents,
-          balanceAfterCents: balances.activeTotalCents,
-          lotId: lot.id,
-          reason: cleanReason,
-          operatorId: operatorId || null,
-          metadata: {
-            originalAmountCents: lot.amountCents,
-            clawbackCents,
-            unrecoveredCents,
-          },
-        });
-      }
-
-      return {
-        lotId: lot.id,
-        customerId: lot.customerId,
-        originalAmountCents: lot.amountCents,
-        clawbackCents,
-        unrecoveredCents,
-        balanceAfterCents: balances.activeTotalCents,
-      };
+      return this.reverseCreditLotInTx(tx, tenantId, lotId, cleanReason, operatorId);
     });
 
     await logAuditEvent({
@@ -1320,6 +1381,121 @@ export class CashbackService {
     return result;
   }
 
+  async reverseRedemptionInTx(
+    tx: TxType,
+    tenantId: string,
+    redemptionId: string,
+    reason: string,
+    operatorId?: string
+  ) {
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 5) {
+      throw new AppError("Informe um motivo válido (mínimo 5 caracteres) para o estorno.", 400);
+    }
+
+    const [redemption] = await tx
+      .select()
+      .from(cashbackRedemptions)
+      .where(
+        and(
+          eq(cashbackRedemptions.id, redemptionId),
+          eq(cashbackRedemptions.tenantId, tenantId)
+        )
+      )
+      .limit(1);
+
+    if (!redemption) {
+      throw new NotFoundError("Resgate de cashback não encontrado neste estabelecimento.");
+    }
+
+    if (redemption.status === "reversed") {
+      throw new ConflictError("Este resgate de cashback já foi estornado anteriormente.");
+    }
+
+    await tx.execute(sql`SELECT id FROM customers WHERE id = ${redemption.customerId} FOR UPDATE`);
+
+    const items = await tx
+      .select()
+      .from(cashbackRedemptionItems)
+      .where(
+        and(
+          eq(cashbackRedemptionItems.redemptionId, redemption.id),
+          eq(cashbackRedemptionItems.tenantId, tenantId)
+        )
+      );
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const extendedExpirationIso = new Date(
+      now.getTime() + EXPIRED_RESTORE_GRACE_DAYS * 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    let extendedLotsCount = 0;
+
+    for (const item of items) {
+      const [lot] = await tx
+        .select()
+        .from(cashbackLots)
+        .where(and(eq(cashbackLots.id, item.lotId), eq(cashbackLots.tenantId, tenantId)))
+        .for("update");
+
+      if (!lot) continue;
+
+      const isExpired = new Date(lot.expiresAt).getTime() <= now.getTime();
+      if (isExpired) {
+        extendedLotsCount += 1;
+      }
+
+      const restoredRemaining = Math.min(lot.amountCents, lot.remainingCents + item.deductedCents);
+
+      await tx
+        .update(cashbackLots)
+        .set({
+          remainingCents: restoredRemaining,
+          status: "active",
+          expiresAt: isExpired ? extendedExpirationIso : lot.expiresAt,
+          updatedAt: nowIso,
+        })
+        .where(eq(cashbackLots.id, lot.id));
+    }
+
+    await tx
+      .update(cashbackRedemptions)
+      .set({
+        status: "reversed",
+        reversedAt: nowIso,
+        reversalReason: cleanReason,
+        updatedAt: nowIso,
+      })
+      .where(eq(cashbackRedemptions.id, redemption.id));
+
+    const balances = await this.getBalancesInTx(tx, tenantId, redemption.customerId, nowIso);
+
+    await tx.insert(cashbackLedger).values({
+      tenantId,
+      customerId: redemption.customerId,
+      entryType: "CREDIT_REVERSAL_RESTORE",
+      deltaCents: redemption.redeemedCents,
+      balanceAfterCents: balances.activeTotalCents,
+      redemptionId: redemption.id,
+      reason: cleanReason,
+      operatorId: operatorId || null,
+      metadata: {
+        restoredCents: redemption.redeemedCents,
+        extendedLotsCount,
+        graceDaysApplied: extendedLotsCount > 0 ? EXPIRED_RESTORE_GRACE_DAYS : 0,
+      },
+    });
+
+    return {
+      redemptionId: redemption.id,
+      customerId: redemption.customerId,
+      restoredCents: redemption.redeemedCents,
+      extendedLotsCount,
+      balanceAfterCents: balances.activeTotalCents,
+    };
+  }
+
   async reverseRedemption(
     tenantId: string,
     redemptionId: string,
@@ -1328,112 +1504,8 @@ export class CashbackService {
     ipAddress?: string
   ) {
     const cleanReason = reason.trim();
-    if (cleanReason.length < 5) {
-      throw new AppError("Informe um motivo válido (mínimo 5 caracteres) para o estorno.", 400);
-    }
-
     const result = await db.transaction(async (tx) => {
-      const [redemption] = await tx
-        .select()
-        .from(cashbackRedemptions)
-        .where(
-          and(
-            eq(cashbackRedemptions.id, redemptionId),
-            eq(cashbackRedemptions.tenantId, tenantId)
-          )
-        )
-        .limit(1);
-
-      if (!redemption) {
-        throw new NotFoundError("Resgate de cashback não encontrado neste estabelecimento.");
-      }
-
-      if (redemption.status === "reversed") {
-        throw new ConflictError("Este resgate de cashback já foi estornado anteriormente.");
-      }
-
-      await tx.execute(sql`SELECT id FROM customers WHERE id = ${redemption.customerId} FOR UPDATE`);
-
-      const items = await tx
-        .select()
-        .from(cashbackRedemptionItems)
-        .where(
-          and(
-            eq(cashbackRedemptionItems.redemptionId, redemption.id),
-            eq(cashbackRedemptionItems.tenantId, tenantId)
-          )
-        );
-
-      const now = new Date();
-      const nowIso = now.toISOString();
-      const extendedExpirationIso = new Date(
-        now.getTime() + EXPIRED_RESTORE_GRACE_DAYS * 24 * 60 * 60 * 1000
-      ).toISOString();
-
-      let extendedLotsCount = 0;
-
-      for (const item of items) {
-        const [lot] = await tx
-          .select()
-          .from(cashbackLots)
-          .where(and(eq(cashbackLots.id, item.lotId), eq(cashbackLots.tenantId, tenantId)))
-          .for("update");
-
-        if (!lot) continue;
-
-        const isExpired = new Date(lot.expiresAt).getTime() <= now.getTime();
-        if (isExpired) {
-          extendedLotsCount += 1;
-        }
-
-        const restoredRemaining = Math.min(lot.amountCents, lot.remainingCents + item.deductedCents);
-
-        await tx
-          .update(cashbackLots)
-          .set({
-            remainingCents: restoredRemaining,
-            status: "active",
-            expiresAt: isExpired ? extendedExpirationIso : lot.expiresAt,
-            updatedAt: nowIso,
-          })
-          .where(eq(cashbackLots.id, lot.id));
-      }
-
-      await tx
-        .update(cashbackRedemptions)
-        .set({
-          status: "reversed",
-          reversedAt: nowIso,
-          reversalReason: cleanReason,
-          updatedAt: nowIso,
-        })
-        .where(eq(cashbackRedemptions.id, redemption.id));
-
-      const balances = await this.getBalancesInTx(tx, tenantId, redemption.customerId, nowIso);
-
-      await tx.insert(cashbackLedger).values({
-        tenantId,
-        customerId: redemption.customerId,
-        entryType: "CREDIT_REVERSAL_RESTORE",
-        deltaCents: redemption.redeemedCents,
-        balanceAfterCents: balances.activeTotalCents,
-        redemptionId: redemption.id,
-        reason: cleanReason,
-        operatorId: operatorId || null,
-        metadata: {
-          restoredCents: redemption.redeemedCents,
-          extendedLotsCount,
-          graceDaysApplied: extendedLotsCount > 0 ? EXPIRED_RESTORE_GRACE_DAYS : 0,
-        },
-      });
-
-      return {
-        redemptionId: redemption.id,
-        customerId: redemption.customerId,
-        restoredCents: redemption.redeemedCents,
-        extendedLotsCount,
-        balanceAfterCents: balances.activeTotalCents,
-      };
+      return this.reverseRedemptionInTx(tx, tenantId, redemptionId, cleanReason, operatorId);
     });
 
     await logAuditEvent({

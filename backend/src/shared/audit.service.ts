@@ -31,6 +31,18 @@ export type AuditAction =
   | 'CASHBACK_REVERSE_REDEMPTION'
   | 'CASHBACK_MANUAL_ADJUST'
   | 'CASHBACK_EXPIRED'
+  | 'OPEN_CASH_SHIFT'
+  | 'CLOSE_CASH_SHIFT'
+  | 'CASH_MOVEMENT'
+  | 'PDV_CHECKOUT'
+  | 'PDV_CANCEL_ORDER'
+  | 'PDV_CANCEL_ITEM'
+  | 'PDV_DISCOUNT_OVERRIDE'
+  | 'PDV_CATALOG_UPDATE'
+  | 'PDV_TOGGLE_AVAILABILITY'
+  | 'UPDATE_USER_PIN'
+  | 'UPDATE_USER_PERMISSIONS'
+  | 'START_FEATURE_TRIAL'
 
 export type AuditStatus = 'SUCESSO' | 'FALHA'
 
@@ -43,11 +55,13 @@ export interface LogAuditParams {
   metadata?: any
   status?: AuditStatus
   ipAddress?: string
+  tx?: any
 }
 
 export async function logAuditEvent(params: LogAuditParams) {
   try {
-    await db.insert(auditLogs).values({
+    const executor = params.tx || db;
+    await executor.insert(auditLogs).values({
       tenantId: params.tenantId,
       operatorId: params.operatorId || null,
       action: params.action,

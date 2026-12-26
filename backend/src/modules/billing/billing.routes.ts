@@ -4,12 +4,73 @@ import { requireRole } from "../../shared/security/require-role.js";
 import { successResponse } from "../../shared/http/response.js";
 import { stripeService } from "./stripe.service.js";
 import { db } from "../../infra/database/db.js";
-import { tenants, stripeWebhookEvents, stripeInvoices } from "../../infra/database/schema.js";
-import { eq } from "drizzle-orm";
-import { AppError } from "../../shared/errors/app-error.js";
+import {
+  tenants,
+  stripeWebhookEvents,
+  stripeInvoices,
+  tenantSubscriptionItems,
+  tenantFeatureTrials,
+} from "../../infra/database/schema.js";
+import { and, eq } from "drizzle-orm";
+import { AppError, ConflictError } from "../../shared/errors/app-error.js";
 import { env } from "../../config/env.js";
 import Stripe from "stripe";
 import { planLimitService } from "./plan-limit.service.js";
+import { logAuditEvent } from "../../shared/audit.service.js";
+
+async function syncSubscriptionItems(
+  tx: any,
+  tenantId: string,
+  subscription: Stripe.Subscription
+) {
+  try {
+    const items = subscription?.items?.data;
+    if (!Array.isArray(items) || items.length === 0) return;
+
+    const nowIso = new Date().toISOString();
+    for (const item of items) {
+      const priceId = item?.price?.id;
+      if (!item?.id || !priceId) continue;
+
+      const isBasePlan =
+        priceId === env.STRIPE_PRICE_PRO_MENSAL ||
+        priceId === env.STRIPE_PRICE_PRO_ANUAL;
+      const interval = item.price?.recurring?.interval || "month";
+      const catalogKey =
+        (item.price?.lookup_key as string | null) ||
+        (priceId === env.STRIPE_PRICE_PRO_ANUAL
+          ? "pro_anual"
+          : priceId === env.STRIPE_PRICE_PRO_MENSAL
+            ? "pro_mensal"
+            : priceId);
+
+      await tx
+        .insert(tenantSubscriptionItems)
+        .values({
+          tenantId,
+          stripeSubscriptionItemId: item.id,
+          stripePriceId: priceId,
+          catalogKey,
+          itemType: isBasePlan ? "base_plan" : "other",
+          quantity: item.quantity || 1,
+          interval,
+          updatedAt: nowIso,
+        })
+        .onConflictDoUpdate({
+          target: tenantSubscriptionItems.stripeSubscriptionItemId,
+          set: {
+            stripePriceId: priceId,
+            catalogKey,
+            quantity: item.quantity || 1,
+            interval,
+            updatedAt: nowIso,
+          },
+        });
+    }
+  } catch {
+    // Payloads mockados ou versões reduzidas da API podem omitir campos de items
+  }
+}
 
 export async function billingRoutes(app: FastifyInstance) {
   // Sobrescreve o parser de JSON nesta rota/plugin para capturar o raw body (Buffer) necessário para a assinatura do Stripe Webhook
@@ -264,6 +325,76 @@ export async function billingRoutes(app: FastifyInstance) {
   );
 
   /**
+   * POST /billing/feature-trials/pdv
+   * Ativa um único trial in-app de 14 dias do módulo PDV sem alterar a assinatura Stripe ativa.
+   */
+  app.post(
+    "/feature-trials/pdv",
+    {
+      preHandler: [requireAuth, requireRole(["admin"])],
+    },
+    async (request: FastifyRequest, _reply: FastifyReply) => {
+      const user = request.user!;
+      const now = new Date();
+      const endsAt = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+
+      const trial = await db.transaction(async (tx) => {
+        const existing = await tx.query.tenantFeatureTrials.findFirst({
+          where: and(
+            eq(tenantFeatureTrials.tenantId, user.tenantId),
+            eq(tenantFeatureTrials.featureCode, "pdv")
+          ),
+        });
+
+        if (existing) {
+          throw new ConflictError("O período de teste do módulo PDV já foi utilizado neste estabelecimento.");
+        }
+
+        const [created] = await tx
+          .insert(tenantFeatureTrials)
+          .values({
+            tenantId: user.tenantId,
+            featureCode: "pdv",
+            startsAt: now.toISOString(),
+            endsAt: endsAt.toISOString(),
+          })
+          .returning();
+
+        await tx
+          .update(tenants)
+          .set({
+            pdvEnabled: true,
+            updatedAt: now.toISOString(),
+          })
+          .where(eq(tenants.id, user.tenantId));
+
+        await logAuditEvent({
+          tenantId: user.tenantId,
+          operatorId: user.authUserId,
+          action: "START_FEATURE_TRIAL",
+          entityType: "FEATURE_TRIAL",
+          entityId: created.id,
+          metadata: { featureCode: "pdv", endsAt: created.endsAt },
+          ipAddress: request.ip,
+          tx,
+        });
+
+        return created;
+      });
+
+      return successResponse(
+        {
+          featureCode: trial.featureCode,
+          startsAt: trial.startsAt,
+          endsAt: trial.endsAt,
+          pdvEnabled: true,
+        },
+        "Período de teste de 14 dias do PDV ativado com sucesso."
+      );
+    }
+  );
+
+  /**
    * POST /billing/webhook
    * Endpoint de Webhook público do Stripe.
    */
@@ -383,8 +514,11 @@ export async function billingRoutes(app: FastifyInstance) {
                     stripeSubscriptionLastEventAt: event.created,
                     stripeBillingCachedDetails: null,
                     stripeBillingLastSyncedAt: null,
+                    ...(status === "active" ? { pastDueSince: null } : {}),
                   })
                   .where(eq(tenants.id, tenant.id));
+
+                await syncSubscriptionItems(tx, tenant.id, subscription);
                 
                 app.log.info(`[Stripe Webhook] Tenant ${tenant.id} atualizado para status: ${status}`);
               } else {
@@ -473,12 +607,13 @@ export async function billingRoutes(app: FastifyInstance) {
                     },
                   });
 
-                // Invalida cache de faturamento do dashboard
+                // Invalida cache de faturamento do dashboard e limpa pastDueSince quando fatura for paga
                 await tx
                   .update(tenants)
                   .set({
                     stripeBillingCachedDetails: null,
                     stripeBillingLastSyncedAt: null,
+                    ...(event.type === "invoice.paid" ? { pastDueSince: null } : {}),
                   })
                   .where(eq(tenants.id, tenant.id));
 
@@ -541,6 +676,7 @@ export async function billingRoutes(app: FastifyInstance) {
                   .update(tenants)
                   .set({
                     subscriptionStatus: "past_due",
+                    pastDueSince: tenant.pastDueSince || new Date().toISOString(),
                     stripeSubscriptionLastEventAt: event.created,
                     stripeBillingCachedDetails: null,
                     stripeBillingLastSyncedAt: null,

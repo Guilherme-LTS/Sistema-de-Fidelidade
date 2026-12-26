@@ -5,6 +5,8 @@ import rateLimit from "@fastify/rate-limit";
 import { corsConfig } from "./config/cors.js";
 import { setupErrorHandler } from "./shared/errors/error-handler.js";
 import { successResponse } from "./shared/http/response.js";
+import { sql } from "drizzle-orm";
+import { db } from "./infra/database/db.js";
 
 export const app = fastify({
   logger: false, // Usamos nosso logger customizado infra/logger para controle total
@@ -22,6 +24,10 @@ await app.register(cors, corsConfig);
 await app.register(rateLimit, {
   timeWindow: "1 minute",
   max: (req, key) => {
+    // Rotas PDV operam com múltiplos terminais e sincronização de alta frequência
+    if (key.startsWith("pdv:")) {
+      return 1200;
+    }
     // Se a chave for identificada por tenant ou token autenticado, permite 300 req/min (suporta múltiplos caixas em um mesmo restaurante/IP)
     if (key.startsWith("tenant:") || key.startsWith("auth:")) {
       return 300;
@@ -29,10 +35,14 @@ await app.register(rateLimit, {
     return 100; // Limite para acessos anônimos por IP
   },
   keyGenerator: (req) => {
-    const tenantId = req.headers["x-tenant-id"] as string | undefined;
+    const tenantId = (req.headers["x-tenant-id"] as string | undefined) || "unknown";
+    const terminalId = (req.headers["x-terminal-id"] as string | undefined) || "unknown";
     const authHeader = req.headers.authorization;
 
-    if (tenantId) {
+    if (req.url.startsWith("/pdv")) {
+      return `pdv:${tenantId}:${terminalId}:${req.ip}`;
+    }
+    if (req.headers["x-tenant-id"]) {
       return `tenant:${tenantId}:${req.ip}`;
     }
     if (authHeader && authHeader.startsWith("Bearer ")) {
@@ -45,6 +55,8 @@ await app.register(rateLimit, {
     const url = req.url;
     return (
       url === "/health" ||
+      url === "/health/live" ||
+      url === "/health/ready" ||
       url.startsWith("/billing/webhook") ||
       url.startsWith("/webhooks/")
     );
@@ -85,6 +97,7 @@ import {
   captacaoPublicRoutes,
 } from "./modules/captacao/captacao.routes.js";
 import { cashbackRoutes } from "./modules/cashback/cashback.routes.js";
+import { pdvRoutes } from "./modules/pdv/pdv.routes.js";
 
 // Rota de Health Check (/health)
 app.get("/health", async (_request, _reply) => {
@@ -94,6 +107,44 @@ app.get("/health", async (_request, _reply) => {
     uptime: process.uptime(),
     env: process.env.NODE_ENV || "development",
   });
+});
+
+// Liveness probe (/health/live)
+app.get("/health/live", async (_request, _reply) => {
+  return successResponse({
+    status: "ok",
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+  });
+});
+
+// Readiness probe (/health/ready) — valida conectividade com PostgreSQL com timeout de 2s
+app.get("/health/ready", async (_request, reply) => {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      db.execute(sql`SELECT 1`),
+      new Promise((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error("Database readiness timeout")), 2000);
+      }),
+    ]);
+    return successResponse({
+      status: "ready",
+      database: "ok",
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    return reply.status(503).send({
+      success: false,
+      error: {
+        code: "SERVICE_UNAVAILABLE",
+        message: "Banco de dados indisponível.",
+        details: err?.message || "unknown",
+      },
+    });
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 });
 
 // Registra as rotas da aplicação
@@ -116,3 +167,4 @@ app.register(captacaoAdminRoutes, { prefix: "/captacao" });
 app.register(captacaoPublicRoutes, { prefix: "/public/captacao" });
 app.register(notificacoesConsumerRoutes, { prefix: "/consumer/notificacoes" });
 app.register(cashbackRoutes, { prefix: "/cashback" });
+app.register(pdvRoutes, { prefix: "/pdv" });

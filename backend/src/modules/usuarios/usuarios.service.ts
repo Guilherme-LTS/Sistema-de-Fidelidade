@@ -6,17 +6,25 @@ import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
 import { EmailService } from "../../infra/email/email.service.js";
 import { planLimitService } from "../billing/plan-limit.service.js";
+import { OPERATIONAL_ROLES, type TeamRole } from "../../shared/security/roles.js";
+import { hashPin } from "../../shared/security/pin.js";
 
 interface CriarUsuarioDTO {
   name?: string;
   email: string;
   password?: string;
-  role: "admin" | "operador" | "novato";
+  role: TeamRole;
 }
 
 interface AtualizarUsuarioDTO {
   name?: string;
-  role?: "admin" | "operador" | "novato";
+  role?: TeamRole;
+}
+
+interface AtualizarPermissoesDTO {
+  maxDiscountBps?: number;
+  role?: TeamRole;
+  permissions?: Record<string, boolean> | null;
 }
 
 export class UsuariosService {
@@ -99,7 +107,7 @@ export class UsuariosService {
 
     const tenant = await db.query.tenants.findFirst({ where: eq(tenants.id, tenantId) });
 
-    if (data.role === "operador") {
+    if (OPERATIONAL_ROLES.includes(data.role)) {
       await planLimitService.checkOperatorLimit(tenantId);
     }
 
@@ -136,7 +144,7 @@ export class UsuariosService {
     }
 
     if (data.role && data.role !== usuario.role) {
-      if (data.role === "operador") {
+      if (OPERATIONAL_ROLES.includes(data.role)) {
         await planLimitService.checkOperatorLimit(tenantId);
       }
       if (usuario.userId) {
@@ -180,7 +188,7 @@ export class UsuariosService {
       throw new AppError("Você não pode desativar sua própria conta.", 400);
     }
 
-    if (isActive && !usuario.isActive && usuario.role === "operador") {
+    if (isActive && !usuario.isActive && OPERATIONAL_ROLES.includes(usuario.role as TeamRole)) {
       await planLimitService.checkOperatorLimit(tenantId);
     }
 
@@ -246,6 +254,90 @@ export class UsuariosService {
     }
 
     throw new NotFoundError("Usuário ou convite não encontrado.");
+  }
+
+  async definirPin(tenantId: string, operatorId: string, id: string, pin: string) {
+    const usuario = await db.query.tenantUsers.findFirst({
+      where: and(eq(tenantUsers.id, id), eq(tenantUsers.tenantId, tenantId), isNull(tenantUsers.deletedAt)),
+    });
+
+    if (!usuario) {
+      throw new NotFoundError("Usuário não encontrado.");
+    }
+
+    const pinHash = hashPin(pin);
+
+    await db
+      .update(tenantUsers)
+      .set({ pinHash, updatedAt: new Date().toISOString() })
+      .where(and(eq(tenantUsers.id, id), eq(tenantUsers.tenantId, tenantId)));
+
+    await logAuditEvent({
+      tenantId,
+      operatorId,
+      action: "UPDATE_USER_PIN",
+      entityType: "USUARIO",
+      entityId: id,
+      metadata: { targetName: usuario.name },
+    });
+
+    return { id: usuario.id, hasPin: true };
+  }
+
+  async atualizarPermissoes(
+    tenantId: string,
+    operatorId: string,
+    id: string,
+    data: AtualizarPermissoesDTO
+  ) {
+    const usuario = await db.query.tenantUsers.findFirst({
+      where: and(eq(tenantUsers.id, id), eq(tenantUsers.tenantId, tenantId), isNull(tenantUsers.deletedAt)),
+    });
+
+    if (!usuario) {
+      throw new NotFoundError("Usuário não encontrado.");
+    }
+
+    if (data.role && data.role !== usuario.role) {
+      if (OPERATIONAL_ROLES.includes(data.role)) {
+        await planLimitService.checkOperatorLimit(tenantId);
+      }
+      if (usuario.userId) {
+        await supabaseAuthGateway.admin.updateUserById(usuario.userId, {
+          app_metadata: { tenant_id: tenantId, role: data.role },
+        });
+      }
+    }
+
+    const [atualizado] = await db
+      .update(tenantUsers)
+      .set({
+        maxDiscountBps:
+          data.maxDiscountBps !== undefined ? data.maxDiscountBps : usuario.maxDiscountBps,
+        role: data.role !== undefined ? data.role : usuario.role,
+        permissions:
+          data.permissions !== undefined ? data.permissions : usuario.permissions,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(and(eq(tenantUsers.id, id), eq(tenantUsers.tenantId, tenantId)))
+      .returning({
+        id: tenantUsers.id,
+        name: tenantUsers.name,
+        role: tenantUsers.role,
+        maxDiscountBps: tenantUsers.maxDiscountBps,
+        permissions: tenantUsers.permissions,
+      });
+
+    await logAuditEvent({
+      tenantId,
+      operatorId,
+      action: "UPDATE_USER_PERMISSIONS",
+      entityType: "USUARIO",
+      entityId: id,
+      metadata: { alteracoes: data },
+    });
+
+    return atualizado;
   }
 }
 

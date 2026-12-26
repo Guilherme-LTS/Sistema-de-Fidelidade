@@ -1,13 +1,29 @@
 import { db } from "../../infra/database/db.js";
-import { tenants, tenantUsers, invitations } from "../../infra/database/schema.js";
-import { eq, and, isNull, count } from "drizzle-orm";
+import {
+  tenants,
+  tenantUsers,
+  invitations,
+  tenantEntitlements,
+  tenantFeatureTrials,
+} from "../../infra/database/schema.js";
+import { eq, and, isNull, count, inArray } from "drizzle-orm";
 import { AppError } from "../../shared/errors/app-error.js";
+import { OPERATIONAL_ROLES } from "../../shared/security/roles.js";
+import { isWithinGracePeriod } from "../../shared/security/require-subscription.js";
 
 export interface PlanLimits {
   name: "Trial" | "Pro" | "Bloqueado";
   maxOperators: number;
   maxCustomers: number;
   allowCustomRegulation: boolean;
+}
+
+export interface TenantEntitlements {
+  pdvCore: boolean;
+  pdvTablesKds: boolean;
+  pdvFiscalNfce: boolean;
+  maxTerminals: number;
+  maxOperators: number;
 }
 
 export const PLAN_LIMITS_MAP = {
@@ -42,6 +58,11 @@ class PlanLimitService {
 
     const status = tenant.subscriptionStatus;
 
+    // Grace period de inadimplência (5 dias a partir de pastDueSince)
+    if (isWithinGracePeriod(status, tenant.pastDueSince)) {
+      return PLAN_LIMITS_MAP.PRO;
+    }
+
     // Se a assinatura está explicitamente cancelada, não-paga ou inadimplente
     const isCanceled = status === "canceled" || status === "unpaid" || status === "past_due";
 
@@ -67,38 +88,101 @@ class PlanLimitService {
   }
 
   /**
-   * Valida se o Tenant pode adicionar mais um operador (atendente).
-   * Conta usuários de equipe ativos com role = 'operador' + convites pendentes com role = 'operador'.
+   * Retorna os entitlements consolidados do tenant (PDV, Mesas/KDS, Fiscal NFC-e, cotas).
+   */
+  async getTenantEntitlements(tenantId: string, tx?: any): Promise<TenantEntitlements> {
+    const queryExecutor = tx || db;
+    const limits = await this.getTenantLimits(tenantId, queryExecutor);
+    const hasActiveBasePlan = limits.name !== "Bloqueado";
+
+    const [entitlementRows, pdvTrial] = await Promise.all([
+      queryExecutor
+        .select()
+        .from(tenantEntitlements)
+        .where(eq(tenantEntitlements.tenantId, tenantId)),
+      queryExecutor.query.tenantFeatureTrials.findFirst({
+        where: and(
+          eq(tenantFeatureTrials.tenantId, tenantId),
+          eq(tenantFeatureTrials.featureCode, "pdv")
+        ),
+      }),
+    ]);
+
+    const nowMs = Date.now();
+    const isTrialActive = Boolean(
+      pdvTrial &&
+        (pdvTrial.convertedAt ||
+          new Date(pdvTrial.endsAt).getTime() > nowMs)
+    );
+
+    const byKey = new Map<string, typeof tenantEntitlements.$inferSelect>();
+    for (const row of entitlementRows) {
+      byKey.set(row.featureKey, row);
+    }
+
+    const isEntitlementActive = (key: string): boolean => {
+      const row = byKey.get(key);
+      if (!row) return false;
+      if (!["active", "trialing", "grace_period"].includes(row.status)) return false;
+      if (row.validUntil && new Date(row.validUntil).getTime() <= nowMs) return false;
+      return true;
+    };
+
+    const pdvCore = hasActiveBasePlan || isTrialActive || isEntitlementActive("pdv_core");
+    const pdvTablesKds =
+      hasActiveBasePlan || isTrialActive || isEntitlementActive("pdv_tables_kds");
+    const pdvFiscalNfce = isEntitlementActive("pdv_fiscal_nfce");
+
+    const pdvQuota = (byKey.get("pdv_core")?.quotaJson as Record<string, unknown> | undefined) || {};
+    const maxTerminals =
+      typeof pdvQuota.maxTerminals === "number" && pdvQuota.maxTerminals > 0
+        ? pdvQuota.maxTerminals
+        : pdvCore
+          ? 3
+          : 0;
+
+    return {
+      pdvCore,
+      pdvTablesKds,
+      pdvFiscalNfce,
+      maxTerminals,
+      maxOperators: limits.maxOperators,
+    };
+  }
+
+  /**
+   * Valida se o Tenant pode adicionar mais um membro operacional de equipe.
+   * Conta usuários ativos + convites pendentes com role em OPERATIONAL_ROLES.
    */
   async checkOperatorLimit(tenantId: string, tx?: any): Promise<void> {
     const limits = await this.getTenantLimits(tenantId, tx);
-    
+
     if (limits.maxOperators === Infinity) return;
 
     const queryExecutor = tx || db;
 
-    // 1. Contar usuários de equipe ativos com role 'operador'
+    // 1. Contar usuários de equipe ativos em roles operacionais
     const activeOperatorsResult = await queryExecutor
       .select({ val: count() })
       .from(tenantUsers)
       .where(
         and(
           eq(tenantUsers.tenantId, tenantId),
-          eq(tenantUsers.role, "operador"),
+          inArray(tenantUsers.role, OPERATIONAL_ROLES),
           eq(tenantUsers.isActive, true),
           isNull(tenantUsers.deletedAt)
         )
       );
     const activeOperatorsCount = activeOperatorsResult[0]?.val || 0;
 
-    // 2. Contar convites pendentes com role 'operador'
+    // 2. Contar convites pendentes em roles operacionais
     const pendingInvitesResult = await queryExecutor
       .select({ val: count() })
       .from(invitations)
       .where(
         and(
           eq(invitations.tenantId, tenantId),
-          eq(invitations.role, "operador"),
+          inArray(invitations.role, OPERATIONAL_ROLES),
           eq(invitations.status, "pending")
         )
       );
@@ -120,14 +204,14 @@ class PlanLimitService {
   async getTenantUsage(tenantId: string, tx?: any) {
     const queryExecutor = tx || db;
 
-    // Contar operadores ativos
+    // Contar operadores ativos em roles operacionais
     const activeOperatorsResult = await queryExecutor
       .select({ val: count() })
       .from(tenantUsers)
       .where(
         and(
           eq(tenantUsers.tenantId, tenantId),
-          eq(tenantUsers.role, "operador"),
+          inArray(tenantUsers.role, OPERATIONAL_ROLES),
           eq(tenantUsers.isActive, true),
           isNull(tenantUsers.deletedAt)
         )
@@ -141,7 +225,7 @@ class PlanLimitService {
       .where(
         and(
           eq(invitations.tenantId, tenantId),
-          eq(invitations.role, "operador"),
+          inArray(invitations.role, OPERATIONAL_ROLES),
           eq(invitations.status, "pending")
         )
       );

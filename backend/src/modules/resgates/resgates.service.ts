@@ -49,14 +49,31 @@ export class ResgatesService {
         .where(eq(customers.id, cliente.id))
         .for("update");
 
-      const saldoInfo = await clientesService.consultarSaldo(input.tenantId, input.document);
+      const now = new Date().toISOString();
 
-      if (saldoInfo.cliente.pontosDisponiveis < recompensa.pointsCost) {
-        throw new AppError(`Saldo insuficiente. O cliente possui ${saldoInfo.cliente.pontosDisponiveis} pontos, mas o prêmio custa ${recompensa.pointsCost} pontos.`);
+      // 3. Ler saldo disponível DENTRO da transação (após lock FOR UPDATE) filtrando status = 'active'
+      const historicoPositivo = await tx.query.transactions.findMany({
+        where: (t, { eq, and }) => and(
+          eq(t.customerId, cliente.id),
+          eq(t.tenantId, input.tenantId),
+          eq(t.status, "active"),
+          sql`${t.availableAt} <= ${now}`,
+          sql`${t.expiresAt} > ${now}`,
+          sql`${t.remainingPoints} > 0`
+        ),
+        orderBy: (t, { asc }) => [asc(t.expiresAt)],
+      });
+
+      const pontosDisponiveis = historicoPositivo.reduce(
+        (acc, t) => acc + (t.remainingPoints || 0),
+        0
+      );
+
+      if (pontosDisponiveis < recompensa.pointsCost) {
+        throw new AppError(`Saldo insuficiente. O cliente possui ${pontosDisponiveis} pontos, mas o prêmio custa ${recompensa.pointsCost} pontos.`);
       }
 
-
-      // 3. Registrar Resgate primeiro para obter o ID
+      // 4. Registrar Resgate primeiro para obter o ID
       const [resgate] = await tx.insert(redemptions).values({
         customerId: cliente.id,
         rewardId: recompensa.id,
@@ -65,18 +82,7 @@ export class ResgatesService {
         tenantId: input.tenantId,
       }).returning();
 
-      // 4. FIFO Dedução
-      const now = new Date().toISOString();
-      const historicoPositivo = await tx.query.transactions.findMany({
-        where: (t, { eq, and }) => and(
-          eq(t.customerId, cliente.id),
-          eq(t.tenantId, input.tenantId),
-          sql`${t.availableAt} <= ${now}`,
-          sql`${t.expiresAt} > ${now}`,
-          sql`${t.remainingPoints} > 0`
-        ),
-        orderBy: (t, { asc }) => [asc(t.expiresAt)],
-      });
+      // 5. FIFO Dedução
 
       let pontosRestantesParaDeduzir = recompensa.pointsCost;
       const ledgerItems = [];

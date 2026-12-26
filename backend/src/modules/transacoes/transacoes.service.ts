@@ -1,13 +1,12 @@
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
-import { transactions, tenants } from "../../infra/database/schema.js";
-import { AppError } from "../../shared/errors/app-error.js";
+import { transactions, tenants, customers, consumerProfiles } from "../../infra/database/schema.js";
+import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
-import { clientesService } from "../clientes/clientes.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
 
-type LancarPontosInput = {
+export type LancarPontosInput = {
   tenantId: string;
   operatorId?: string;
   authUserId?: string;
@@ -16,10 +15,21 @@ type LancarPontosInput = {
   nome?: string;
   lgpdConsentimento?: boolean;
   ipAddress?: string;
+  externalOrderRef?: string | null;
+  idempotencyKey?: string | null;
+  source?: string;
+  skipNotifications?: boolean;
+};
+
+export type ReverseTransactionInTxInput = {
+  tenantId: string;
+  transactionId: number;
+  reason: string;
+  operatorId?: string | null;
 };
 
 export class TransacoesService {
-  async lancarPontos(input: LancarPontosInput) {
+  async lancarPontosInTx(tx: any, input: LancarPontosInput) {
     if (input.valor <= 0) {
       throw new AppError("O valor da compra deve ser maior que zero.");
     }
@@ -32,14 +42,14 @@ export class TransacoesService {
     const cleanedDoc = cpfValidation.cleaned;
 
     // Buscar configurações do Tenant
-    const tenant = await db.query.tenants.findFirst({
+    const tenant = await tx.query.tenants.findFirst({
       where: eq(tenants.id, input.tenantId),
       columns: {
         loyaltyGracePeriodDays: true,
         loyaltyExpirationDays: true,
         pointsConversionReal: true,
         loyaltyEnabled: true,
-      }
+      },
     });
 
     if (tenant && tenant.loyaltyEnabled === false) {
@@ -55,7 +65,9 @@ export class TransacoesService {
 
     const pontosGanhos = Math.floor(input.valor / divisor);
     if (pontosGanhos === 0) {
-      throw new AppError(`O valor da compra não é suficiente para gerar pontos. Valor mínimo para este estabelecimento: R$ ${divisor.toFixed(2).replace(".", ",")}.`);
+      throw new AppError(
+        `O valor da compra não é suficiente para gerar pontos. Valor mínimo para este estabelecimento: R$ ${divisor.toFixed(2).replace(".", ",")}.`
+      );
     }
 
     const carenciaDias = tenant?.loyaltyGracePeriodDays || 0;
@@ -64,76 +76,213 @@ export class TransacoesService {
     const now = new Date();
     const availableAt = new Date(now.getTime() + carenciaDias * 24 * 60 * 60 * 1000);
     const expiresAt = new Date(now.getTime() + expiracaoDias * 24 * 60 * 60 * 1000);
+    const validOperatorId = input.operatorId && input.operatorId !== "SISTEMA" ? input.operatorId : null;
+    const validAuthUserId = input.authUserId && input.authUserId !== "SISTEMA" ? input.authUserId : null;
 
-    let cliente: any = await clientesService.buscarPorCpf(input.tenantId, cleanedDoc);
+    // Resolver ou vincular/cadastrar cliente dentro da mesma transação
+    const [existingGlobal] = await tx
+      .select()
+      .from(consumerProfiles)
+      .where(eq(consumerProfiles.document, cleanedDoc))
+      .limit(1);
 
-    if (!cliente) {
-      // 1. Tenta buscar na base global de clientes (já aceitou LGPD na plataforma)
-      const perfilGlobal = await clientesService.buscarPerfilGlobalPorCpf(cleanedDoc);
+    let profile = existingGlobal;
 
-      if (perfilGlobal) {
-        // Se existe globalmente, vincula o cliente ao restaurante automaticamente
-        cliente = await clientesService.vincularPerfilExistente(input.tenantId, perfilGlobal, input.authUserId);
-      } else {
-        // 2. Não existe globalmente, precisamos do aceite da LGPD para criar o perfil
-        if (input.lgpdConsentimento !== true) {
-          throw new AppError("Cliente não encontrado na base. Para cadastrá-lo, é necessário o aceite da LGPD.");
-        }
-        cliente = await clientesService.cadastrarCliente(input.tenantId, input.authUserId || "SISTEMA", {
+    if (!profile) {
+      if (input.lgpdConsentimento !== true) {
+        throw new AppError("Cliente não encontrado na base. Para cadastrá-lo, é necessário o aceite da LGPD.");
+      }
+
+      const [createdProfile] = await tx
+        .insert(consumerProfiles)
+        .values({
           document: cleanedDoc,
-          nome: input.nome, // O nome agora é 100% opcional, o próprio cliente preencherá no portal
-          lgpdConsentimento: input.lgpdConsentimento,
-        });
+          name: input.nome?.trim() || null,
+          lgpdConsent: true,
+          consentDate: now.toISOString(),
+          consentOperatorId: validAuthUserId || validOperatorId,
+        })
+        .onConflictDoNothing({ target: consumerProfiles.document })
+        .returning();
+
+      if (createdProfile) {
+        profile = createdProfile;
+      } else {
+        const [retried] = await tx
+          .select()
+          .from(consumerProfiles)
+          .where(eq(consumerProfiles.document, cleanedDoc))
+          .limit(1);
+        profile = retried;
       }
     }
 
+    let [customer] = await tx
+      .select()
+      .from(customers)
+      .where(
+        and(
+          eq(customers.tenantId, input.tenantId),
+          eq(customers.consumerProfileId, profile.id),
+          sql`${customers.deletedAt} IS NULL`
+        )
+      )
+      .limit(1);
+
+    if (!customer) {
+      const [createdCustomer] = await tx
+        .insert(customers)
+        .values({
+          tenantId: input.tenantId,
+          consumerProfileId: profile.id,
+        })
+        .onConflictDoNothing()
+        .returning();
+
+      if (createdCustomer) {
+        customer = createdCustomer;
+      } else {
+        const [retried] = await tx
+          .select()
+          .from(customers)
+          .where(
+            and(
+              eq(customers.tenantId, input.tenantId),
+              eq(customers.consumerProfileId, profile.id),
+              sql`${customers.deletedAt} IS NULL`
+            )
+          )
+          .limit(1);
+        customer = retried;
+      }
+    }
+
+    const amountSpentCents = Math.round(input.valor * 100);
+
     // Inserir a transação
-    const [novaTransacao] = await db.insert(transactions).values({
-      customerId: cliente.id,
-      tenantId: input.tenantId,
-      operatorId: input.operatorId,
-      amountSpent: input.valor.toString(), // numeric column
-      pointsEarned: pontosGanhos,
-      remainingPoints: pontosGanhos,
-      availableAt: availableAt.toISOString(),
-      expiresAt: expiresAt.toISOString(),
-    }).returning();
+    const [novaTransacao] = await tx
+      .insert(transactions)
+      .values({
+        customerId: customer.id,
+        tenantId: input.tenantId,
+        operatorId: validOperatorId,
+        amountSpent: input.valor.toString(), // numeric column
+        amountSpentCents,
+        pointsEarned: pontosGanhos,
+        remainingPoints: pontosGanhos,
+        source: input.source || "purchase",
+        status: "active",
+        availableAt: availableAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+        externalOrderRef: input.externalOrderRef?.trim() || null,
+        idempotencyKey: input.idempotencyKey?.trim() || null,
+      })
+      .returning();
+
+    return {
+      transactionId: novaTransacao.id,
+      pontosGanhos,
+      amountSpentCents,
+      cliente: {
+        id: customer.id,
+        nome: profile.name,
+        document: profile.document,
+      },
+    };
+  }
+
+  async reverseTransactionInTx(tx: any, params: ReverseTransactionInTxInput) {
+    const cleanReason = params.reason.trim();
+    if (cleanReason.length < 3) {
+      throw new AppError("Informe um motivo válido para o estorno dos pontos.", 400);
+    }
+
+    const [txRow] = await tx
+      .select()
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.id, params.transactionId),
+          eq(transactions.tenantId, params.tenantId)
+        )
+      )
+      .for("update");
+
+    if (!txRow) {
+      throw new NotFoundError("Transação de pontos não encontrada neste estabelecimento.");
+    }
+
+    if (txRow.status === "reversed") {
+      return {
+        transactionId: txRow.id,
+        customerId: txRow.customerId,
+        pointsEarned: txRow.pointsEarned,
+        clawbackPoints: 0,
+        alreadyReversed: true,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const clawbackPoints = txRow.remainingPoints;
+
+    await tx
+      .update(transactions)
+      .set({
+        status: "reversed",
+        remainingPoints: 0,
+        reversedAt: nowIso,
+        reversalReason: cleanReason,
+        updatedAt: nowIso,
+      })
+      .where(eq(transactions.id, txRow.id));
+
+    return {
+      transactionId: txRow.id,
+      customerId: txRow.customerId,
+      pointsEarned: txRow.pointsEarned,
+      clawbackPoints,
+      alreadyReversed: false,
+    };
+  }
+
+  async lancarPontos(input: LancarPontosInput) {
+    const result = await db.transaction(async (tx) => {
+      return this.lancarPontosInTx(tx, input);
+    });
 
     // Registrar o evento na Auditoria
     await logAuditEvent({
       tenantId: input.tenantId,
       operatorId: input.authUserId,
-      action: 'ADD_POINTS',
-      entityType: 'TRANSACTION',
-      entityId: String(novaTransacao.id),
+      action: "ADD_POINTS",
+      entityType: "TRANSACTION",
+      entityId: String(result.transactionId),
       metadata: {
-        clienteId: cliente.id,
-        clienteNome: cliente.nome || cliente.name,
-        clienteCpf: cliente.document,
-        pontosGanhos,
+        clienteId: result.cliente.id,
+        clienteNome: result.cliente.nome,
+        clienteCpf: result.cliente.document,
+        pontosGanhos: result.pontosGanhos,
         valorCompra: input.valor,
       },
       ipAddress: input.ipAddress,
     });
 
-    // Disparo assíncrono (non-blocking) de notificação ao consumidor para não impactar a velocidade do caixa
-    void notificacoesService
-      .notifyPointsEarned({
-        tenantId: input.tenantId,
-        customerId: cliente.id,
-        pointsEarned: pontosGanhos,
-      })
-      .catch((err) => {
-        console.error("[TransacoesService] Falha ao disparar notificação de pontos ganhos:", err);
-      });
+    if (!input.skipNotifications) {
+      // Disparo assíncrono (non-blocking) de notificação ao consumidor para não impactar a velocidade do caixa
+      void notificacoesService
+        .notifyPointsEarned({
+          tenantId: input.tenantId,
+          customerId: result.cliente.id,
+          pointsEarned: result.pontosGanhos,
+        })
+        .catch((err) => {
+          console.error("[TransacoesService] Falha ao disparar notificação de pontos ganhos:", err);
+        });
+    }
 
     return {
-      pontosGanhos,
-      cliente: {
-        id: cliente.id,
-        nome: cliente.nome || cliente.name,
-        document: cliente.document,
-      }
+      pontosGanhos: result.pontosGanhos,
+      cliente: result.cliente,
     };
   }
 }

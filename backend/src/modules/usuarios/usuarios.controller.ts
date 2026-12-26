@@ -3,16 +3,28 @@ import { z } from "zod";
 import { usuariosService } from "./usuarios.service.js";
 import { successResponse } from "../../shared/http/response.js";
 
+const teamRoleEnum = z.enum(["admin", "gerente", "operador", "garcom", "cozinha", "novato"]);
+
 const criarUsuarioSchema = z.object({
   name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").optional(),
   email: z.string().email("E-mail inválido"),
   password: z.string().min(6, "Senha deve ter pelo menos 6 caracteres").optional().or(z.literal("")),
-  role: z.enum(["admin", "operador", "novato"]),
+  role: teamRoleEnum,
 });
 
 const atualizarUsuarioSchema = z.object({
   name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").optional(),
-  role: z.enum(["admin", "operador", "novato"]).optional(),
+  role: teamRoleEnum.optional(),
+});
+
+const definirPinSchema = z.object({
+  pin: z.string().regex(/^\d{4,6}$/, "O PIN deve conter entre 4 e 6 dígitos numéricos."),
+});
+
+const atualizarPermissoesSchema = z.object({
+  maxDiscountBps: z.number().int().min(0).max(10000).optional(),
+  role: teamRoleEnum.optional(),
+  permissions: z.record(z.string(), z.boolean()).nullable().optional(),
 });
 
 const alterarStatusSchema = z.object({
@@ -58,6 +70,22 @@ export class UsuariosController {
     const { id } = uuidParamSchema.parse(request.params);
     await usuariosService.excluir(tenantId, tenantUserId, id);
     return reply.status(204).send();
+  }
+
+  async definirPin(request: FastifyRequest, reply: FastifyReply) {
+    const { tenantId, tenantUserId } = request.user!;
+    const { id } = uuidParamSchema.parse(request.params);
+    const { pin } = definirPinSchema.parse(request.body);
+    const result = await usuariosService.definirPin(tenantId, tenantUserId, id, pin);
+    return reply.send(successResponse(result));
+  }
+
+  async atualizarPermissoes(request: FastifyRequest, reply: FastifyReply) {
+    const { tenantId, tenantUserId } = request.user!;
+    const { id } = uuidParamSchema.parse(request.params);
+    const data = atualizarPermissoesSchema.parse(request.body);
+    const result = await usuariosService.atualizarPermissoes(tenantId, tenantUserId, id, data);
+    return reply.send(successResponse(result));
   }
 }
 

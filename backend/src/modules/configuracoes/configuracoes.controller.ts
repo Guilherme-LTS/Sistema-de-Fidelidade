@@ -41,6 +41,8 @@ const fidelidadeSchema = z.object({
 const modulosSchema = z.object({
   loyaltyEnabled: z.boolean(),
   cashbackEnabled: z.boolean(),
+  pdvEnabled: z.boolean().optional(),
+  defaultServiceFeeBps: z.number().int().min(0).max(3000).optional(),
 });
 
 export class ConfiguracoesController {

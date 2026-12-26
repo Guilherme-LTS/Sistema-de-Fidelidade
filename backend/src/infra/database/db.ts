@@ -9,6 +9,9 @@ const { Pool } = pg;
 export const pool = new Pool({
   connectionString: env.DATABASE_URL,
   ssl: env.NODE_ENV === "production" ? { rejectUnauthorized: false } : undefined,
+  max: 15,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 5_000,
 });
 
 export const db = drizzle(pool, { schema });
@@ -17,6 +20,9 @@ export const db = drizzle(pool, { schema });
 export const appPool = new Pool({
   connectionString: env.APP_DATABASE_URL || env.DATABASE_URL,
   ssl: env.NODE_ENV === "production" ? { rejectUnauthorized: false } : undefined,
+  max: 15,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 5_000,
 });
 
 export const appDb = drizzle(appPool, { schema });

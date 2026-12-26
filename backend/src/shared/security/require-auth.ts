@@ -2,6 +2,7 @@ import { FastifyReply, FastifyRequest } from "fastify";
 import { UnauthorizedError, ForbiddenError } from "../errors/app-error.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { db } from "../../infra/database/db.js";
+import type { TeamRole } from "./roles.js";
 
 export type AuthenticatedUser = {
   authUserId: string;
@@ -10,7 +11,7 @@ export type AuthenticatedUser = {
   tenantName: string;
   tenantLogoUrl?: string | null;
   pointName?: string | null;
-  role: "admin" | "operador" | "novato";
+  role: TeamRole;
   email?: string;
   phone?: string | null;
   name: string;
@@ -21,6 +22,11 @@ export type AuthenticatedUser = {
   trialOnboardingShown?: boolean;
   loyaltyEnabled?: boolean;
   cashbackEnabled?: boolean;
+  pdvEnabled?: boolean;
+  defaultServiceFeeBps?: number;
+  pastDueSince?: string | null;
+  maxDiscountBps?: number;
+  hasPin?: boolean;
 };
 
 // Declaração para estender o FastifyRequest com a propriedade do usuário autenticado
@@ -142,5 +148,10 @@ export async function requireAuth(request: FastifyRequest, _reply: FastifyReply)
     trialOnboardingShown: tenantUserRecord.tenant?.trialOnboardingShown ?? false,
     loyaltyEnabled: tenantUserRecord.tenant?.loyaltyEnabled ?? true,
     cashbackEnabled: tenantUserRecord.tenant?.cashbackEnabled ?? false,
+    pdvEnabled: tenantUserRecord.tenant?.pdvEnabled ?? false,
+    defaultServiceFeeBps: tenantUserRecord.tenant?.defaultServiceFeeBps ?? 1000,
+    pastDueSince: tenantUserRecord.tenant?.pastDueSince ?? null,
+    maxDiscountBps: tenantUserRecord.maxDiscountBps ?? 0,
+    hasPin: Boolean(tenantUserRecord.pinHash),
   };
 }
