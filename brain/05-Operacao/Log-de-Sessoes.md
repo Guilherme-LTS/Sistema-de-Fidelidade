@@ -16,6 +16,21 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-26 — Implementação MVP do Pontus PDV (Etapa 0 + Etapa 1 — Branch `feat/ponto-de-venda`)
+- **Multiagente (6 especialistas em paralelo, isolado em `feat/ponto-de-venda` — `Ambiente-DEV` e `main` intocados)**:
+  - **Banco & Migrations (`0012`, `0013`, `0014`)**: +25 tabelas aplicadas de forma idempotente no Supabase Pontus (`hzzujdjgyqnlhtrsfagz`) em centavos BRL, `bps` e `quantity_millis` com RLS ativo, `anon` revogado e `tenant_isolation_*` (`NULLIF` em `request.jwt.claims`).
+  - **Bugs reais capturados e corrigidos antes da produção**:
+    1. `[P0]` `tenant_users.pin_hash` ampliado de `varchar(128)` para `varchar(255)` (hash `scrypt` gera 161 chars).
+    2. `[P0]` CHECK constraint legada `funcionarios_role_check` substituída por `tenant_users_role_check` liberando os 6 papéis (`admin`, `gerente`, `operador`, `garcom`, `cozinha`, `novato`).
+    3. `[P1]` Policies RLS das 25 novas tabelas protegidas com `NULLIF(..., '')` antes do cast `::json`.
+    4. `[P1]` Baixa de estoque em `orders.service.ts` tornada atômica via SQL (`stock_quantity_millis - qty`).
+    5. `[P1]` Contratos dos 5 relatórios em `pdv.types.ts` / `pdv.api.ts` / `relatorios-pdv-view.tsx` alinhados ao JSON exato de `reports.service.ts`.
+    6. `[P1 UX]` Adicionado `<PdvDisabledCard />` + `enabled: pdvEnabled` nas 3 páginas `/admin/pdv/*` (eliminando spinner infinito + `403` quando PDV está inativo).
+    7. `[P2 UI]` Adicionado `attribute="class"` no `<ThemeProvider>` em `frontend/src/app/layout.tsx` (Dark Mode nativo do PDV agora aplica `.dark` de `globals.css`).
+  - **Backend**: `roles.ts`, `pin.ts`, `require-entitlement.ts`, Grace Period 5d + Closing-Only Mode, `*InTx` em `cashback`/`transacoes`/`resgates`/`audit`, billing multi-item + trial 14d, `/health/live` & `/health/ready`, rate-limit `/pdv` (1200 req/min) e módulos `catalog` (Modo 86 + EAN-13 `2`), `cash-register` (Fechamento Cego), `tables`, `kds`, `bridges/pdv-loyalty.bridge.ts`, `orders` (checkout ACID multi-tender + idempotência + estorno 4 vias + `/sync/delta`) e `reports`.
+  - **Frontend**: Landing Page corrigida (`R$ 99 / R$ 189 / R$ 299`, placeholder removido), `middleware.ts` (`/pdv/*`, `/kds/*`), `api/client.ts` (silent refresh 401), toggles/PIN em Configurações/Equipe/Perfil, `/admin/pdv/{cardapio,mesas,relatorios}`, libs (`offline-store`, `print-transport`, `barcode-scanner`, `use-pdv-realtime`) e telas full-screen `(pdv)/` (`/pdv`, `/pdv/mesas`, `/pdv/historico`, `/kds`).
+  - **QA**: `backend npm run check` **24/24 suítes, 111/111 testes verdes** (incl. **RLS real `NOBYPASSRLS`** e **10/10 E2E PDV**); `frontend pnpm check` **0 erros, 34/34 rotas**; QA ao vivo no navegador validado.
+
 ## 2026-12-26 — Planejamento Estratégico & Arquitetural Completo do PDV (Multiagente — Zero Código)
 - **Escopo**: Execução de pesquisa, benchmarking, auditoria de código e blueprint arquitetural/comercial/fiscal do **Pontus PDV** com **6 agentes especialistas em paralelo**, consolidados e reconciliados em **10 ADRs (`ADR-01` a `ADR-10`)** — **nenhum arquivo de código-fonte foi alterado**.
 - **Documentação criada (`brain/06-PDV-Ponto-de-Venda/` — 23 notas interconectadas)**:

@@ -7,7 +7,7 @@ tags:
   - roles
   - b2b
   - b2c
-updated: 2026-11-23
+updated: 2026-12-26
 summary: Separação entre autenticação de lojistas (B2B) e consumidores (B2C), papéis de equipe e regras de bloqueio por assinatura.
 ---
 
@@ -33,24 +33,23 @@ Tanto os usuários de restaurantes (B2B) quanto os consumidores finais (B2C) aut
 
 ---
 
-## 2. Roles B2B (`tenant_users.role`)
+## 2. Roles B2B (`tenant_users.role` — `TeamRole`)
 
-O middleware `requireRole(["admin", ...])` controla o que cada membro da equipe pode fazer:
+O middleware `requireRole([...])` controla o que cada membro da equipe pode fazer (CHECK constraint `tenant_users_role_check` atualizada na migration `0014` para substituir a legada `funcionarios_role_check`):
 
-1. **`admin` (Proprietário / Administrador do Restaurante)**:
-   - Acesso total ao painel `/admin/*`.
-   - Único que pode gerenciar **Assinatura/Stripe** (`/billing/*`), **Configurações do Restaurante**, **Convidar/Remover Equipe** (`/usuarios/*`) e visualizar **Auditoria**.
-2. **`operador` (Atendente / Caixa)**:
-   - Focado na operação rápida de balcão/caixa: lançar pontos (`/transacoes`), resgatar recompensas (`/resgates`), cadastrar/consultar clientes (`/clientes`).
-   - Sujeito ao limite de operadores do plano (`PlanLimitService.checkOperatorLimit`: máx. 10 no plano Pro/Trial, somando operadores ativos + convites pendentes).
-3. **`novato` (Estado transitório)**:
-   - Usuário autenticado no Supabase Auth que ainda não possui registro ativo em `tenant_users` (ex: acabou de criar conta para aceitar um convite).
-   - O `requireAuth` permite ao `novato` acessar **apenas** `/auth/invitations*`, `/auth/me` e `/auth/tenants`. Qualquer outra rota retorna `403 Forbidden`.
+1. **`admin` (Proprietário / Administrador)**: acesso total (`/admin/*`, `/pdv/*`, `/kds`), assinatura Stripe, equipe, auditoria e configurações.
+2. **`gerente` (Gerente de Loja — novo no PDV)**: acesso operacional completo (`/pdv/*`, `/kds`, `/admin/pdv/*`, `/admin/dashboard`), aprova sangrias/cancelamentos/estornos/descontos acima da alçada via **PIN 4–6 dígitos** (`scryptSync` + `timingSafeEqual` em `pin_hash varchar(255)`). Não altera assinatura Stripe nem exclui `admin`.
+3. **`operador` (Operador de Caixa / Balcão)**: pontos, resgates, cashback, frente de caixa, próprio turno (Fechamento Cego) e abertura de mesas. Contabilizado no limite de equipe (`OPERATIONAL_ROLES`).
+4. **`garcom` (Garçom Mobile — novo no PDV)**: `/pdv/mesas` e lançamento de rodadas; bloqueado em `/admin/*` e no fechamento financeiro padrão.
+5. **`cozinha` (Monitor KDS — novo no PDV)**: `/kds` e pausa rápida (Modo 86); bloqueado em caixa, faturamento e `/admin/*`.
+6. **`novato` (Estado transitório)**: autenticado sem vínculo ativo em `tenant_users`; acessa apenas `/auth/invitations*`, `/auth/me` e `/auth/tenants`.
+
+> **Troca e Aprovação por PIN sem Derrubar Sessão:** `PUT /auth/pin`, `PUT /usuarios/:id/pin` e `POST /auth/verify-pin` permitem troca rápida (`Alt+L`) e aprovação gerencial (`verifySupervisorPin`) no terminal compartilhado, gravando `operator_id` + `supervisor_id` na auditoria.
 
 ---
 
-## 3. Bloqueio por Inadimplência ou Fim de Trial (`requireSubscription`)
+## 3. Bloqueio por Inadimplência, Grace Period & Closing-Only Mode (`requireSubscription`)
 
-Aplicado nos módulos operacionais (`clientes`, `transacoes`, `recompensas`, `resgates`, `usuarios`):
-- **Leituras (`GET`)**: Sempre liberadas, mesmo com assinatura vencida/cancelada, para que o lojista não perca visibilidade dos seus dados.
-- **Mutações (`POST`, `PUT`, `PATCH`, `DELETE`)**: Exigem `subscriptionStatus === "active"` ou `"trialing"` dentro da validade de 14 dias. Caso contrário, retorna **HTTP `402 Payment Required`**, acionando o modal/aviso de regularização no frontend.
+- **Leituras (`GET`)**: sempre liberadas.
+- **Grace Period de 5 dias (`past_due_since`)**: quando `subscriptionStatus === "past_due"` com `past_due_since` dentro de 5 dias, mutações seguem liberadas (evita travar o caixa no pico!), exibindo banner âmbar apenas para `admin`/`gerente`.
+- **Closing-Only Mode (`requireSubscriptionOrClosingOnly`)**: após vencer o trial ou a carência de 5 dias, novas vendas/pedidos retornam **`HTTP 402`**, mas **fechar mesas já abertas e encerrar turnos em andamento** continua permitido.

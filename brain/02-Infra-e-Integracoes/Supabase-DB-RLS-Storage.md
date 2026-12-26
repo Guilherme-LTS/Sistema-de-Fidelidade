@@ -7,7 +7,7 @@ tags:
   - database
   - rls
 updated: 2026-12-26
-summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 28 tabelas (incluindo Cashback Closed-Loop `0011`), status real do RLS e buckets de storage.
+summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 53 tabelas (incluindo Cashback `0011` e PDV `0012`/`0013`/`0014`), status real do RLS e buckets de storage.
 ---
 
 # 🗄️ Supabase — Banco de Dados, RLS, Auth e Storage
@@ -26,7 +26,7 @@ O backend instancia dois pools do `node-postgres` (`pg`) com Drizzle ORM:
 
 ## 2. Schema Completo (`backend/src/infra/database/schema.ts`)
 
-Total de **28 tabelas** (incluindo notificações `0007`, captação/bônus `0008`, fila `notification_outbox` da migration `0009` e subledger de cashback `0011_add_cashback_module.sql`):
+Total de **53 tabelas** (28 do core/cashback + **25 novas tabelas** das migrations `0012_pdv_foundation_and_entitlements.sql`, `0013_add_pdv_core_tables.sql` e `0014_fix_pin_hash_and_rls_policies.sql`):
 
 ### Núcleo B2B (Restaurantes & Equipe)
 | Tabela | PK | Campos-Chave e Regras |
@@ -85,6 +85,12 @@ Total de **28 tabelas** (incluindo notificações `0007`, captação/bônus `000
 | `cashback_ledger` | `id` (`uuid`) | Razão contábil append-only imutável (`entry_type`, `delta_cents`, `balance_after_cents >= 0`, `lot_id`, `redemption_id`, `reason`, `metadata`, `idempotency_key` único parcial). |
 
 > Todas as 5 tabelas de cashback nasceram com **RLS habilitado**, `REVOKE ALL FROM anon`, policy `tenant_isolation_*` restrita a `authenticated` (validado via PostgREST `HEAD` retornando HTTP `401`).
+
+### Fundação PDV & Módulo PDV Core (`0012`, `0013`, `0014`)
+- **Extensões no core (`0012` + `0014`)**: `tenants` (`pdv_enabled`, `default_service_fee_bps`, `past_due_since`, `fiscal_regime`, `organization_id`), `tenant_users` (`pin_hash varchar(255)`, `max_discount_bps`, `permissions`, CHECK constraint `tenant_users_role_check` substituindo a legada `funcionarios_role_check`), `transactions` (`amount_spent_cents`, `status`, `reversed_at`, `reversal_reason`, `idempotency_key`).
+- **4 tabelas de fundação (`0012`)**: `tenant_subscription_items`, `tenant_entitlements`, `tenant_feature_trials`, `idempotency_records`.
+- **21 tabelas PDV (`0013`)** — 100% em centavos BRL, `bps` e `quantity_millis`: `pos_terminals`, `tenant_sequences`, `kds_stations`, `catalog_categories`, `catalog_products`, `catalog_modifier_groups`, `catalog_modifier_options`, `catalog_product_modifier_groups`, `inventory_movements`, `cash_shifts` (índice parcial único `idx_cash_shifts_one_open_per_terminal`), `cash_movements`, `dining_areas`, `dining_tables`, `orders`, `order_items`, `order_item_modifiers`, `order_events`, `sale_payments` (`CHECK (change_cents = tendered_cents - amount_cents)`), `sale_refunds`, `kds_tickets`, `kds_ticket_items`.
+- **Hardening RLS (`0014`)**: todas as 25 tabelas possuem RLS ativo, `REVOKE ALL FROM anon` e policy `tenant_isolation_*` com `NULLIF(current_setting('request.jwt.claims', true), '')::json` (validado em teste **REAL** `NOBYPASSRLS` em `backend/tests/integration/pdv-rls-isolation.test.ts`!).
 
 ---
 
