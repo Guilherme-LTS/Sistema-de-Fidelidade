@@ -57,7 +57,7 @@ export function CashbackRoiSection({ period }: Props) {
           <CardContent>
             <div className="text-2xl font-bold">{formatBrlCents(metrics.returnRevenueCents)}</div>
             <p className="text-xs text-muted-foreground mt-1">
-              {metrics.redemptionsCount} pedidos com resgate de cashback
+              {metrics.redemptionsCount} {metrics.redemptionsCount === 1 ? "pedido" : "pedidos"} com resgate de cashback
             </p>
           </CardContent>
         </Card>

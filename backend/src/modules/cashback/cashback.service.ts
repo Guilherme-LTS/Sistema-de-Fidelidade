@@ -337,6 +337,13 @@ export class CashbackService {
           .limit(1);
         profile = retried;
       }
+    } else if ((!profile.name || !profile.name.trim()) && params.nome?.trim()) {
+      const [updatedProfile] = await tx
+        .update(consumerProfiles)
+        .set({ name: params.nome.trim(), updatedAt: nowIso })
+        .where(eq(consumerProfiles.id, profile.id))
+        .returning();
+      profile = updatedProfile;
     }
 
     let [customer] = await tx
@@ -455,6 +462,7 @@ export class CashbackService {
         expiringSoonCents: 0,
         nextExpirationAt: null,
         pointsAvailable: 0,
+        pointsPending: 0,
         activeLots: [],
         modules,
         settings,
@@ -493,6 +501,7 @@ export class CashbackService {
         expiringSoonCents: 0,
         nextExpirationAt: null,
         pointsAvailable: 0,
+        pointsPending: 0,
         activeLots: [],
         modules,
         settings,
@@ -556,13 +565,19 @@ export class CashbackService {
           AND status = 'active'
           AND remaining_cents > 0
       `),
-      db.execute<{ points_available: number }>(sql`
-        SELECT COALESCE(SUM(remaining_points), 0)::int AS points_available
+      db.execute<{ points_available: number; points_pending: number }>(sql`
+        SELECT
+          COALESCE(SUM(CASE
+            WHEN available_at <= ${nowIso}::timestamptz AND expires_at > ${nowIso}::timestamptz
+            THEN remaining_points ELSE 0
+          END), 0)::int AS points_available,
+          COALESCE(SUM(CASE
+            WHEN available_at > ${nowIso}::timestamptz AND expires_at > ${nowIso}::timestamptz
+            THEN remaining_points ELSE 0
+          END), 0)::int AS points_pending
         FROM transactions
         WHERE tenant_id = ${tenantId}
           AND customer_id = ${customer.id}
-          AND available_at <= ${nowIso}::timestamptz
-          AND expires_at > ${nowIso}::timestamptz
           AND remaining_points > 0
       `),
     ]);
@@ -582,6 +597,7 @@ export class CashbackService {
       expiringSoonCents: Number(summary?.expiring_soon_cents || 0),
       nextExpirationAt: summary?.next_expiration_at || null,
       pointsAvailable: Number(pointsRes.rows[0]?.points_available || 0),
+      pointsPending: Number(pointsRes.rows[0]?.points_pending || 0),
       activeLots: lots,
       modules,
       settings,

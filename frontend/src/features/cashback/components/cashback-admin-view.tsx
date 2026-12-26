@@ -131,6 +131,8 @@ export function CashbackAdminView() {
     setPinCode("")
     setUseCashback(false)
     setRedeemInput("")
+    setNewCustomerName("")
+    setLgpdAccepted(false)
     try {
       const data = await getCashbackWallet(cpfInput)
       setWallet(data)
@@ -265,7 +267,10 @@ export function CashbackAdminView() {
         externalOrderRef: externalRef.trim() || null,
         idempotencyKey,
         pinCode: requiresPin ? pinCode.trim() : undefined,
-        nome: wallet.status === "not_found" ? newCustomerName.trim() || undefined : undefined,
+        nome:
+          wallet.status === "not_found" || (wallet.status === "global_only" && !wallet.customer?.nome)
+            ? newCustomerName.trim() || undefined
+            : undefined,
         lgpdConsentimento: wallet.status === "not_found" ? lgpdAccepted : undefined,
       })
 
@@ -280,6 +285,8 @@ export function CashbackAdminView() {
       setExternalRef("")
       setPinCode("")
       setPinSentTo(null)
+      setNewCustomerName("")
+      setLgpdAccepted(false)
     } catch (err: any) {
       toast.error(err?.message || "Erro ao registrar operação de cashback.")
     } finally {
@@ -386,12 +393,12 @@ export function CashbackAdminView() {
       <Tabs value={tab} onValueChange={setTab} className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <TabsList className="bg-muted/50 p-1">
-            <TabsTrigger value="balcao" className="data-[state=active]:bg-background gap-2">
+            <TabsTrigger value="balcao" className="data-[state=active]:bg-background gap-2 whitespace-nowrap">
               <Wallet className="h-4 w-4" />
               Balcão Rápido
             </TabsTrigger>
             {!isNovato && (
-              <TabsTrigger value="extrato" className="data-[state=active]:bg-background gap-2">
+              <TabsTrigger value="extrato" className="data-[state=active]:bg-background gap-2 whitespace-nowrap">
                 <RotateCcw className="h-4 w-4" />
                 Extrato &amp; Estornos
               </TabsTrigger>
@@ -472,12 +479,31 @@ export function CashbackAdminView() {
                   </div>
 
                   {wallet.modules.loyaltyEnabled && (
-                    <div className="rounded-lg bg-background border p-3 flex items-center justify-between text-xs">
+                    <div className="rounded-lg bg-background border p-3 flex items-center justify-between text-xs gap-2">
                       <span className="text-muted-foreground flex items-center gap-1.5">
                         <Trophy className="h-3.5 w-3.5 text-primary" />
                         Saldo de {wallet.modules.pointName}
                       </span>
-                      <span className="font-bold text-foreground">{wallet.pointsAvailable}</span>
+                      <div className="text-right">
+                        <span className="font-bold text-foreground">{wallet.pointsAvailable}</span>
+                        {(wallet.pointsPending ?? 0) > 0 && (
+                          <span className="block text-[10px] text-muted-foreground">
+                            +{wallet.pointsPending} pendentes
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {wallet.status === "global_only" && !wallet.customer?.nome && (
+                    <div className="rounded-lg border border-border bg-background p-3 text-xs space-y-2">
+                      <p className="font-semibold text-foreground">Cliente encontrado na rede Pontus</p>
+                      <Input
+                        placeholder="Nome do cliente (opcional)"
+                        value={newCustomerName}
+                        onChange={(e) => setNewCustomerName(e.target.value)}
+                        className="bg-background h-9 text-xs"
+                      />
                     </div>
                   )}
 
@@ -725,11 +751,11 @@ export function CashbackAdminView() {
               </div>
               <div className="flex flex-col sm:flex-row gap-2">
                 <Input
-                  placeholder="Buscar por nome, CPF ou motivo"
+                  placeholder="Buscar nome, CPF ou motivo"
                   value={ledgerSearch}
                   onChange={(e) => setLedgerSearch(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && fetchLedger(1)}
-                  className="sm:w-56 h-9"
+                  className="sm:w-64 h-9"
                 />
                 <Select value={ledgerFilterType} onValueChange={setLedgerFilterType}>
                   <SelectTrigger className="sm:w-48 h-9">
@@ -851,7 +877,7 @@ export function CashbackAdminView() {
 
       {/* Modal de Estorno */}
       <Dialog open={Boolean(reverseTarget)} onOpenChange={(open) => !open && setReverseTarget(null)}>
-        <DialogContent>
+        <DialogContent className="bg-card text-card-foreground border-border shadow-2xl z-[60]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-amber-500" />
@@ -864,7 +890,7 @@ export function CashbackAdminView() {
 
           {reverseTarget && (
             <div className="space-y-4">
-              <div className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1">
+              <div className="rounded-lg border bg-muted/60 p-3 text-xs space-y-1">
                 <p><strong>Cliente:</strong> {reverseTarget.customerName}</p>
                 <p><strong>Valor original:</strong> {formatBrlCents(Math.abs(reverseTarget.deltaCents))}</p>
                 {reverseTarget.canReverseLot &&
@@ -907,7 +933,7 @@ export function CashbackAdminView() {
 
       {/* Modal de Ajuste Manual */}
       <Dialog open={adjustOpen} onOpenChange={setAdjustOpen}>
-        <DialogContent>
+        <DialogContent className="bg-card text-card-foreground border-border shadow-2xl z-[60]">
           <DialogHeader>
             <DialogTitle>Ajuste Manual de Cashback</DialogTitle>
             <DialogDescription>

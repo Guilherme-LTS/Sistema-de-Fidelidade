@@ -40,6 +40,7 @@ export interface CashbackWallet {
   expiringSoonCents: number
   nextExpirationAt: string | null
   pointsAvailable: number
+  pointsPending?: number
   activeLots: Array<{
     id: string
     source: string

@@ -69,7 +69,7 @@ export default function DashboardPage() {
         actions={
           <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto mt-2 sm:mt-0">
             <Select value={period} onValueChange={setPeriod} disabled={loading}>
-              <SelectTrigger className="w-full sm:w-[140px] h-9">
+              <SelectTrigger className="w-full sm:w-[165px] h-9 whitespace-nowrap">
                 <SelectValue placeholder="Período" />
               </SelectTrigger>
               <SelectContent>
