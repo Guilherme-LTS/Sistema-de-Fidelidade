@@ -14,8 +14,8 @@ summary: Documento mestre (MOC) do planejamento estratégico, operacional, técn
 
 Relacionado: [[00-INDEX]] | [[04-Produto-e-Design/Identidade-Visual-e-UI]] | [[04-Produto-e-Design/Roadmap-e-Ideias-Futuras]] | [[03-Regras-de-Negocio/Cashback-e-Integracao-Fidelidade]] | [[02-Infra-e-Integracoes/Stripe-Billing-e-Planos]]
 
-> [!IMPORTANT] Status do Projeto — ZERO Código Implementado
-> Este diretório contém **exclusivamente pesquisa, benchmarking, decisões arquiteturais (ADRs), especificações operacionais/UI e modelagem comercial**. Nenhuma linha de código-fonte do PDV foi escrita ainda. A implementação só começa após a aprovação explícita das decisões abertas listadas em [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Decisoes-Arquiteturais-ADRs]].
+> [!IMPORTANT] Status do Projeto — MVP Implementado em `feat/ponto-de-venda` (Em Auditoria/Hardening Pré-Merge)
+> O MVP (Etapa 0 + Etapa 1) foi implementado na branch isolada `feat/ponto-de-venda` e passou por **auditoria completa multiagente P0/P1/P2** em [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Auditoria-Regressao-PDV-MVP]] (**19 P0 / 32 P1 / 16 P2**). O merge em `Ambiente-DEV`/`main` está bloqueado até o fechamento dos itens críticos de segurança, integridade ACID, contratos e offline/impressão. Ver decisões estruturais em [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Decisoes-Arquiteturais-ADRs]].
 
 > [!NOTE] Convenção de Rigor em Toda a Documentação do PDV
 > - **`[FATO VERIFICADO]`**: Comprovado diretamente no código-fonte da Pontus, legislação oficial (SEFAZ/CONFAZ/LGPD/CTN/CLT/PAT) ou páginas oficiais públicas 2025/2026.
@@ -42,7 +42,7 @@ A Pontus já resolveu, em produção (`69e8005`), **Fidelidade por Pontos**, **C
 
 ---
 
-## 2. Mapa Completo desta Documentação (23 Notas Conectadas)
+## 2. Mapa Completo desta Documentação (24 Notas Conectadas)
 
 | Bloco | Nota | Conteúdo Principal |
 | :--- | :--- | :--- |
@@ -68,6 +68,7 @@ A Pontus já resolveu, em produção (`69e8005`), **Fidelidade por Pontos**, **C
 | **07 · Roadmap** | [[06-PDV-Ponto-de-Venda/07-Roadmap/Roadmap-MVP-V1-e-Evolucoes]] | Etapas 0, 1 (MVP), 2 (V1.0) e 3 (ERP/Futuro) com dependências, riscos, critérios de saída e plano de QA/carga. |
 | **08 · Governança** | [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Riscos-Tecnicos-e-Comerciais]] | Matriz consolidada de riscos técnicos, fiscais, operacionais e comerciais com severidade e mitigações. |
 | **08 · Governança** | [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Decisoes-Arquiteturais-ADRs]] | As **10 ADRs reconciliadas (`ADR-01` a `ADR-10`)** + lista de decisões abertas para aprovação do fundador. |
+| **08 · Governança** | [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Auditoria-Regressao-PDV-MVP]] | Auditoria linha a linha multiagente do MVP (`feat/ponto-de-venda`): **19 P0 / 32 P1 / 16 P2**, plano de correção em 3 ondas e 12 lições aprendidas. |
 | **09 · Fontes** | [[06-PDV-Ponto-de-Venda/09-Referencias-e-Fontes]] | Índice consolidado de todas as URLs oficiais, normas legais e arquivos do repositório inspecionados. |
 
 ---

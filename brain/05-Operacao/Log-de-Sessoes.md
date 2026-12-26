@@ -16,6 +16,11 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-26 — Auditoria Completa de Regressão Multiagente do PDV MVP (P0/P1/P2)
+- **Escopo (somente leitura — ZERO código alterado, branch `feat/ponto-de-venda` @ `4db6f5e`)**: 5 auditores especialistas auditaram linha a linha segurança/RLS/legado, integridade financeira/ACID, domínios PDV backend/SQL/Realtime, contratos frontend↔backend/admin/auth/landing e POS UX/offline/impressão/testes.
+- **Veredito (`🔴 NÃO APROVADO PARA MERGE` em `Ambiente-DEV`/`main`)**: **19 P0**, **32 P1**, **16 grupos P2** e **12 pilares aprovados**. Principais bloqueadores: escalação `gerente→admin` em `PUT /usuarios/:id/pin`, bypass de rate-limit via `X-Terminal-Id`/`X-Tenant-Id` + `scryptSync`, vazamento de `pinHash` + `supervisorPin` em query string, ausência de `requireRole` em `/pdv/orders` + bypass `novato`, paywall PDV burlável, quebra do Fechamento Cego (`balanceAfterCents` + Realtime), exploit cashback fantasma em `partially_paid`, dupla subtração de estorno em dinheiro no turno, TOCTOU/ressurreição de lote cashback, `remaining_points` negativo em `reverseTransactionInTx`, deadlock AB-BA no KDS, regressão de `transactions.status = 'reversed'` em 7 módulos legados, 4 contratos quebrados (`openTable`/`fireOrder`/`preBill`/`closeShift`), colisão `#orderNumber`, impressão `window.open+noopener`, lockout de `garcom`/`cozinha`/`gerente`, loop/DLQ offline e falha garantida no CI (`drizzle-kit push` pula `0012`–`0014`).
+- **Documentação criada/atualizada**: [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Auditoria-Regressao-PDV-MVP]] (com plano de correção em 3 ondas e 12 lições aprendidas), `00-Visao-Geral-e-Objetivos.md`, `00-INDEX.md` e `Dividas-Tecnicas-e-Auditorias.md`. Aguardando aprovação do usuário antes de executar as correções em código.
+
 ## 2026-12-26 — Implementação MVP do Pontus PDV (Etapa 0 + Etapa 1 — Branch `feat/ponto-de-venda`)
 - **Multiagente (6 especialistas em paralelo, isolado em `feat/ponto-de-venda` — `Ambiente-DEV` e `main` intocados)**:
   - **Banco & Migrations (`0012`, `0013`, `0014`)**: +25 tabelas aplicadas de forma idempotente no Supabase Pontus (`hzzujdjgyqnlhtrsfagz`) em centavos BRL, `bps` e `quantity_millis` com RLS ativo, `anon` revogado e `tenant_isolation_*` (`NULLIF` em `request.jwt.claims`).

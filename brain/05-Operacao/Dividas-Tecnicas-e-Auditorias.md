@@ -5,8 +5,8 @@ tags:
   - operacao
   - auditoria
   - divida-tecnica
-updated: 2026-11-24
-summary: Estado real e atualizado das dívidas técnicas após a revisão de regressão de 2026-11-24.
+updated: 2026-12-26
+summary: Estado real e atualizado das dívidas técnicas após a auditoria de regressão multiagente do PDV MVP (2026-12-26).
 ---
 
 # 🛠️ Dívidas Técnicas e Pendências de Auditoria
@@ -24,10 +24,18 @@ Relacionado: [[00-INDEX]] | [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage]] |
 
 ---
 
+## 🚨 Auditoria de Regressão PDV MVP (2026-12-26 — Branch `feat/ponto-de-venda`)
+- **Veredito:** `🔴 NÃO APROVADO PARA MERGE` em `Ambiente-DEV`/`main` (isoladas em `69e8005`).
+- **Placar (5 auditores especialistas, somente leitura):** **19 P0** (bloqueadores críticos de segurança, ACID, regressão `transactions.status = 'reversed'`, contratos quebrados, impressão `window.open+noopener`, offline loop/DLQ, lockout de papéis e falha determinística no CI), **32 P1** e **16 grupos P2**.
+- **Documentação completa, plano em 3 ondas e 12 lições aprendidas:** [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Auditoria-Regressao-PDV-MVP]].
+
+---
+
 ## 🔴 Pendências Reais em Aberto
 
 ### 1. Defesa em Profundidade com RLS Real (`APP_DATABASE_URL`) — *P1*
 - Hoje o isolamento multi-tenant funciona 100% via filtros `WHERE tenant_id = ...` no código, mas a conexão `DATABASE_URL` usa o role `postgres` (`rolbypassrls = true`) e `withTenantTransaction` (`appDb`) não é chamado nas rotas.
+- **Achado adicional PDV (`P1-04`):** Em `0011`–`0014`, `pontus_app` recebeu grants `UPDATE`/`DELETE` amplos em tabelas append-only (`cash_movements`, `inventory_movements`, `order_events`, `cashback_ledger`, `sale_payments`, `sale_refunds`) e as policies miram apenas `TO authenticated` sem incluir `pontus_app`. Endereçar na migration `0015`.
 - **Quando priorizar**: Antes de escalar para dezenas de clientes pagantes ou passar por auditoria externa de segurança. Configurar uma role Postgres sem `BYPASSRLS` em `APP_DATABASE_URL` e migrar os services para `withTenantTransaction`.
 
 ### 2. Fallback de Timestamp Local em `stripe.service.ts` — *P2*

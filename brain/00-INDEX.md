@@ -49,8 +49,8 @@ summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de pla
 - [[05-Operacao/Dividas-Tecnicas-e-Auditorias|Dividas-Tecnicas-e-Auditorias]]: Resumo acionável das Due Diligences (P0/P1/P2: RLS `appDb`, CI `npm run check`, Node 22 no CI, clock skew no Stripe).
 - [[05-Operacao/Log-de-Sessoes|Log-de-Sessoes]]: Histórico enxuto de decisões e implementações para continuidade entre sessões.
 
-### 06. PDV — Ponto de Venda (`06-PDV-Ponto-de-Venda/`) *(Planejamento Concluído — Zero Código)*
-- [[06-PDV-Ponto-de-Venda/00-Visao-Geral-e-Objetivos|00-Visao-Geral-e-Objetivos]]: *(MOC Mestre — 23 notas)* Tese *"O primeiro PDV de Recorrência do Brasil"*, reconciliação dos 6 agentes especialistas e índice completo (`01` a `09`).
+### 06. PDV — Ponto de Venda (`06-PDV-Ponto-de-Venda/`) *(MVP Implementado em `feat/ponto-de-venda` — Em Hardening Pré-Merge)*
+- [[06-PDV-Ponto-de-Venda/00-Visao-Geral-e-Objetivos|00-Visao-Geral-e-Objetivos]]: *(MOC Mestre — 24 notas)* Tese *"O primeiro PDV de Recorrência do Brasil"*, reconciliação dos 6 agentes especialistas e índice completo (`01` a `09`).
 - [[06-PDV-Ponto-de-Venda/01-Pesquisa-de-Mercado/Benchmarking-e-Oportunidades|01-Pesquisa-de-Mercado]]: Benchmarking de 10 players BR + 5 globais, *whitespace* defensável, reclamações reais e anti-escopo do Dia 1.
 - [[06-PDV-Ponto-de-Venda/02-Funcionamento-PDV/Operacao-Comercial-e-Fluxos-de-Venda|02-Funcionamento-PDV]]: Balcão/QSR, mesas, comandas, Fechamento Cego, antifraude, catálogo/KDS, PAT, Lei da Gorjeta e estorno 4 vias.
 - [[06-PDV-Ponto-de-Venda/03-Arquitetura-Tecnica/Arquitetura-Geral-e-Auditoria-Pontus|03-Arquitetura-Tecnica]]: Auditoria real do codebase (12 gaps P0/P1/P2), 21 tabelas PDV, `*InTx`, Realtime Broadcast, RLS real e 4 estágios de escala.
@@ -59,4 +59,5 @@ summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de pla
 - [[06-PDV-Ponto-de-Venda/06-Modelo-Comercial/Planos-Stripe-e-Go-To-Market|06-Modelo-Comercial]]: Escada R\$ 99 / R\$ 189 / R\$ 299, unit economics, Stripe multi-item + Grace Period, grandfathering e GTM.
 - [[06-PDV-Ponto-de-Venda/07-Roadmap/Roadmap-MVP-V1-e-Evolucoes|07-Roadmap]]: Etapas 0, 1 (MVP), 2 (V1.0) e 3 (ERP/Futuro) com critérios de saída e plano de QA.
 - [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Decisoes-Arquiteturais-ADRs|08-Riscos-e-Decisoes]]: Matriz de riscos + 10 ADRs reconciliadas (`ADR-01` a `ADR-10`) e decisões abertas p/ aprovação.
+- [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Auditoria-Regressao-PDV-MVP|Auditoria P0/P1/P2]]: Regressão multiagente linha a linha do MVP (`19 P0 / 32 P1 / 16 P2`), plano em 3 ondas e lições aprendidas.
 - [[06-PDV-Ponto-de-Venda/09-Referencias-e-Fontes|09-Referencias-e-Fontes]]: Todas as URLs oficiais, legislação e arquivos do código inspecionados.
