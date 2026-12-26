@@ -1,7 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { db } from "../../infra/database/db.js";
-import { consumerProfiles, tenants, customers, transactions, rewards, tenantBonusSettings, customerBonusClaims } from "../../infra/database/schema.js";
+import { consumerProfiles, tenants, customers, rewards, tenantBonusSettings, customerBonusClaims, tenantCashbackSettings } from "../../infra/database/schema.js";
 import { eq, sql, and, desc, inArray } from "drizzle-orm";
 import { successResponse, errorResponse } from "../../shared/http/response.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
@@ -29,6 +29,8 @@ export async function publicRoutes(app: FastifyInstance) {
           tradingName: tenants.tradingName,
           logoUrl: tenants.logoUrl,
           pointName: tenants.pointName,
+          loyaltyEnabled: tenants.loyaltyEnabled,
+          cashbackEnabled: tenants.cashbackEnabled,
           isActive: tenants.isActive,
         })
         .from(tenants)
@@ -105,6 +107,8 @@ export async function publicRoutes(app: FastifyInstance) {
             t.slug AS tenant_slug,
             t.logo_url AS tenant_logo,
             t.point_name AS tenant_point_name,
+            t.loyalty_enabled AS loyalty_enabled,
+            t.cashback_enabled AS cashback_enabled,
             c.id AS customer_id,
             COALESCE(SUM(CASE
               WHEN tr.available_at <= (SELECT now_at FROM app_clock) AND tr.expires_at > (SELECT now_at FROM app_clock)
@@ -129,10 +133,40 @@ export async function publicRoutes(app: FastifyInstance) {
           WHERE c.consumer_profile_id = ${profile.id}
             AND c.deleted_at IS NULL
             AND t.is_active = true
-          GROUP BY t.id, t.name, t.slug, t.logo_url, t.point_name, c.id
+          GROUP BY t.id, t.name, t.slug, t.logo_url, t.point_name, t.loyalty_enabled, t.cashback_enabled, c.id
+        ),
+        customer_cashback AS (
+          SELECT
+            cl.customer_id,
+            COALESCE(SUM(CASE
+              WHEN cl.status = 'active' AND cl.available_at <= (SELECT now_at FROM app_clock) AND cl.expires_at > (SELECT now_at FROM app_clock)
+              THEN cl.remaining_cents
+              ELSE 0
+            END), 0)::int AS cashback_disponivel_cents,
+            COALESCE(SUM(CASE
+              WHEN cl.status = 'active' AND cl.available_at > (SELECT now_at FROM app_clock) AND cl.expires_at > (SELECT now_at FROM app_clock)
+              THEN cl.remaining_cents
+              ELSE 0
+            END), 0)::int AS cashback_pendente_cents,
+            COALESCE(SUM(CASE
+              WHEN cl.status = 'active'
+                   AND cl.available_at <= (SELECT now_at FROM app_clock)
+                   AND cl.expires_at > (SELECT now_at FROM app_clock)
+                   AND cl.expires_at <= (SELECT now_at FROM app_clock) + INTERVAL '30 days'
+              THEN cl.remaining_cents
+              ELSE 0
+            END), 0)::int AS cashback_expirando_cents
+          FROM cashback_lots cl
+          INNER JOIN customers c ON c.id = cl.customer_id
+          WHERE c.consumer_profile_id = ${profile.id}
+            AND c.deleted_at IS NULL
+          GROUP BY cl.customer_id
         )
         SELECT 
           cp.*,
+          COALESCE(cc.cashback_disponivel_cents, 0)::int AS cashback_disponivel_cents,
+          COALESCE(cc.cashback_pendente_cents, 0)::int AS cashback_pendente_cents,
+          COALESCE(cc.cashback_expirando_cents, 0)::int AS cashback_expirando_cents,
           EXISTS (
             SELECT 1 FROM rewards r 
             WHERE r.tenant_id = cp.tenant_id 
@@ -156,6 +190,7 @@ export async function publicRoutes(app: FastifyInstance) {
             '[]'::json
           ) AS rewards
         FROM customer_points cp
+        LEFT JOIN customer_cashback cc ON cc.customer_id = cp.customer_id
       `);
 
       const firstName = profile.name ? profile.name.split(" ")[0] : "Cliente";
@@ -255,6 +290,8 @@ export async function publicRoutes(app: FastifyInstance) {
           name: tenants.name,
           logoUrl: tenants.logoUrl,
           pointName: tenants.pointName,
+          loyaltyEnabled: tenants.loyaltyEnabled,
+          cashbackEnabled: tenants.cashbackEnabled,
           isActive: tenants.isActive,
         })
         .from(tenants)
@@ -338,7 +375,7 @@ export async function publicRoutes(app: FastifyInstance) {
 
       const firstName = profile.name ? profile.name.split(" ")[0] : "Cliente";
 
-      const [[bonusSettingsRow], claimsRows] = await Promise.all([
+      const [[bonusSettingsRow], claimsRows, cashbackBalancesRes, [cashbackSettingsRow]] = await Promise.all([
         db
           .select()
           .from(tenantBonusSettings)
@@ -353,17 +390,64 @@ export async function publicRoutes(app: FastifyInstance) {
               eq(customerBonusClaims.consumerProfileId, profile.id)
             )
           ),
+        db.execute<{
+          available_cents: number;
+          pending_cents: number;
+          expiring_cents: number;
+        }>(sql`
+          SELECT
+            COALESCE(SUM(CASE
+              WHEN status = 'active' AND available_at <= ${nowAt}::timestamptz AND expires_at > ${nowAt}::timestamptz
+              THEN remaining_cents ELSE 0
+            END), 0)::int AS available_cents,
+            COALESCE(SUM(CASE
+              WHEN status = 'active' AND available_at > ${nowAt}::timestamptz AND expires_at > ${nowAt}::timestamptz
+              THEN remaining_cents ELSE 0
+            END), 0)::int AS pending_cents,
+            COALESCE(SUM(CASE
+              WHEN status = 'active'
+                   AND available_at <= ${nowAt}::timestamptz
+                   AND expires_at > ${nowAt}::timestamptz
+                   AND expires_at <= ${nowAt}::timestamptz + INTERVAL '30 days'
+              THEN remaining_cents ELSE 0
+            END), 0)::int AS expiring_cents
+          FROM cashback_lots
+          WHERE customer_id = ${customer.id}
+            AND tenant_id = ${tenant.id}
+        `),
+        db
+          .select({
+            rateBps: tenantCashbackSettings.rateBps,
+            maxRedemptionPercentBps: tenantCashbackSettings.maxRedemptionPercentBps,
+            minRedemptionCents: tenantCashbackSettings.minRedemptionCents,
+            expirationDays: tenantCashbackSettings.expirationDays,
+          })
+          .from(tenantCashbackSettings)
+          .where(eq(tenantCashbackSettings.tenantId, tenant.id))
+          .limit(1),
       ]);
       const claimedTypes = new Set(claimsRows.map((c) => c.bonusType));
+      const cbRow = cashbackBalancesRes.rows[0];
 
       return successResponse({
         tenant: {
           name: tenant.name,
           logoUrl: tenant.logoUrl,
           pointName: tenant.pointName || null,
+          loyaltyEnabled: tenant.loyaltyEnabled,
+          cashbackEnabled: tenant.cashbackEnabled,
         },
         firstName,
         points: pontos_disponiveis,
+        cashback: {
+          availableCents: Number(cbRow?.available_cents || 0),
+          pendingCents: Number(cbRow?.pending_cents || 0),
+          expiringCents: Number(cbRow?.expiring_cents || 0),
+          rateBps: cashbackSettingsRow?.rateBps ?? 500,
+          maxRedemptionPercentBps: cashbackSettingsRow?.maxRedemptionPercentBps ?? 3000,
+          minRedemptionCents: cashbackSettingsRow?.minRedemptionCents ?? 100,
+          expirationDays: cashbackSettingsRow?.expirationDays ?? 45,
+        },
         rewards: activeRewards,
         contactStatus: {
           hasVerifiedEmail: Boolean(

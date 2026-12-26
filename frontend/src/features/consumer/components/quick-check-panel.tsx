@@ -5,7 +5,8 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { toast } from "sonner"
-import { Search, Store, Star, Gift, ArrowRight, ChevronDown } from "lucide-react"
+import { Search, Store, Star, Gift, ArrowRight, ChevronDown, Wallet } from "lucide-react"
+import { formatBrlCents } from "@/features/cashback/cashback.api"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -102,24 +103,62 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
           <p className="text-muted-foreground text-sm">Aqui está o seu resumo atual.</p>
         </div>
 
-        <Card className="bg-primary/5 border-primary/20 shadow-none">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Saldo Atual</p>
-              <p className="text-3xl font-bold text-primary flex items-center gap-2">
-                {tenantResult.points} <Star className="h-5 w-5 fill-primary text-primary" />
-              </p>
-            </div>
-            {nextReward && (
-              <div className="text-right max-w-[120px]">
-                <p className="text-xs text-muted-foreground">Faltam <strong className="text-foreground">{nextReward.pointsCost - tenantResult.points} {tenantPointNameLower}</strong> para:</p>
-                <p className="text-xs font-semibold truncate" title={nextReward.name}>{nextReward.name}</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        {(() => {
+          const showLoyalty = tenantResult.tenant?.loyaltyEnabled !== false || tenantResult.points > 0
+          const cbAvail = tenantResult.cashback?.availableCents ?? 0
+          const cbPending = tenantResult.cashback?.pendingCents ?? 0
+          const showCashback = tenantResult.tenant?.cashbackEnabled === true || cbAvail > 0 || cbPending > 0
+          return (
+            <div className="space-y-3">
+              {showCashback && (
+                <Card className="bg-emerald-500/5 border-emerald-500/20 shadow-none">
+                  <CardContent className="p-4 flex items-center justify-between">
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <Wallet className="h-3.5 w-3.5 text-primary" /> Cashback Disponível
+                      </p>
+                      <p className="text-3xl font-bold text-primary">
+                        {formatBrlCents(cbAvail)}
+                      </p>
+                      {cbPending > 0 && (
+                        <p className="text-[11px] text-muted-foreground">
+                          +{formatBrlCents(cbPending)} pendente
+                        </p>
+                      )}
+                    </div>
+                    {tenantResult.cashback && (
+                      <div className="text-right text-xs text-muted-foreground">
+                        <p className="font-semibold text-foreground">{(tenantResult.cashback.rateBps / 100).toFixed(1)}% de volta</p>
+                        <p>Até {(tenantResult.cashback.maxRedemptionPercentBps / 100).toFixed(0)}% da conta</p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
 
-        {tenantResult.rewards.length > 0 && (
+              {showLoyalty && (
+                <Card className="bg-primary/5 border-primary/20 shadow-none">
+                  <CardContent className="p-4 flex items-center justify-between">
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Saldo Atual</p>
+                      <p className="text-3xl font-bold text-primary flex items-center gap-2">
+                        {tenantResult.points} <Star className="h-5 w-5 fill-primary text-primary" />
+                      </p>
+                    </div>
+                    {nextReward && (
+                      <div className="text-right max-w-[120px]">
+                        <p className="text-xs text-muted-foreground">Faltam <strong className="text-foreground">{nextReward.pointsCost - tenantResult.points} {tenantPointNameLower}</strong> para:</p>
+                        <p className="text-xs font-semibold truncate" title={nextReward.name}>{nextReward.name}</p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )
+        })()}
+
+        {tenantResult.tenant?.loyaltyEnabled !== false && tenantResult.rewards.length > 0 && (
           <div className="space-y-3">
             <h3 className="font-semibold text-sm flex items-center gap-2">
               <Gift className="h-4 w-4" /> Recompensas Disponíveis
@@ -233,10 +272,33 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
                 </div>
 
                 {/* Saldo Principal */}
-                <div className="flex items-baseline gap-1.5 mt-1">
-                  <span className="text-3xl font-black tracking-tighter text-foreground">{membership.pontos_disponiveis}</span>
-                  <span className="text-sm font-bold text-primary flex items-center gap-1">{membershipPointName} <Star className="h-3.5 w-3.5 fill-primary" /></span>
-                </div>
+                {(() => {
+                  const cbAvail = membership.cashback_disponivel_cents ?? 0
+                  const showCb = membership.cashback_enabled === true || cbAvail > 0
+                  const showPts = membership.loyalty_enabled !== false || membership.pontos_disponiveis > 0
+                  return (
+                    <div className="flex flex-col gap-2 mt-1">
+                      {showCb && (
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-3xl font-black tracking-tighter text-primary">{formatBrlCents(cbAvail)}</span>
+                          <span className="text-xs font-bold text-muted-foreground flex items-center gap-1">
+                            cashback <Wallet className="h-3.5 w-3.5 text-primary" />
+                          </span>
+                        </div>
+                      )}
+                      {showPts && (
+                        <div className="flex items-baseline gap-1.5">
+                          <span className={`${showCb ? "text-xl font-bold" : "text-3xl font-black tracking-tighter"} text-foreground`}>
+                            {membership.pontos_disponiveis}
+                          </span>
+                          <span className="text-sm font-bold text-primary flex items-center gap-1">
+                            {membershipPointName} <Star className="h-3.5 w-3.5 fill-primary" />
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
 
                 {/* Recompensa Disponível Highlight */}
                 {membership.has_redeemable_reward && (

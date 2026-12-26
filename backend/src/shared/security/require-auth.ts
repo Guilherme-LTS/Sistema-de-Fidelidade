@@ -19,6 +19,8 @@ export type AuthenticatedUser = {
   subscriptionPriceId?: string | null;
   cancelAtPeriodEnd?: boolean;
   trialOnboardingShown?: boolean;
+  loyaltyEnabled?: boolean;
+  cashbackEnabled?: boolean;
 };
 
 // Declaração para estender o FastifyRequest com a propriedade do usuário autenticado
@@ -138,5 +140,7 @@ export async function requireAuth(request: FastifyRequest, _reply: FastifyReply)
     subscriptionPriceId: tenantUserRecord.tenant?.subscriptionPriceId,
     cancelAtPeriodEnd: tenantUserRecord.tenant?.cancelAtPeriodEnd ?? false,
     trialOnboardingShown: tenantUserRecord.tenant?.trialOnboardingShown ?? false,
+    loyaltyEnabled: tenantUserRecord.tenant?.loyaltyEnabled ?? true,
+    cashbackEnabled: tenantUserRecord.tenant?.cashbackEnabled ?? false,
   };
 }

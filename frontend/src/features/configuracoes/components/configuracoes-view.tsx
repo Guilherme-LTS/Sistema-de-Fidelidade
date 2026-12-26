@@ -3,11 +3,12 @@
 import { useState, useEffect } from "react"
 import { useSearchParams } from "next/navigation"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Building2, Gift, Sparkles } from "lucide-react"
+import { Building2, Gift, Sparkles, Wallet } from "lucide-react"
 
 import { PerfilRestauranteTab } from "./tabs/perfil-restaurante-tab"
 import { ProgramaFidelidadeTab } from "./tabs/programa-fidelidade-tab"
 import { CaptacaoBonusTab } from "@/features/captacao/components/captacao-bonus-tab"
+import { CashbackConfigTab } from "@/features/cashback/components/cashback-config-tab"
 
 export function ConfiguracoesView() {
   const searchParams = useSearchParams()
@@ -15,7 +16,7 @@ export function ConfiguracoesView() {
 
   useEffect(() => {
     const tabParam = searchParams.get("tab")
-    if (tabParam === "fidelidade" || tabParam === "captacao") {
+    if (tabParam === "fidelidade" || tabParam === "captacao" || tabParam === "cashback") {
       setActiveTab(tabParam)
     } else {
       setActiveTab("restaurante")
@@ -40,6 +41,11 @@ export function ConfiguracoesView() {
             <Sparkles className="w-4 h-4 mr-2" />
             Captação &amp; Bônus
           </TabsTrigger>
+
+          <TabsTrigger value="cashback" className="data-[state=active]:bg-background">
+            <Wallet className="w-4 h-4 mr-2" />
+            Programas &amp; Cashback
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="restaurante" className="focus-visible:outline-none">
@@ -52,6 +58,10 @@ export function ConfiguracoesView() {
 
         <TabsContent value="captacao" className="focus-visible:outline-none">
           <CaptacaoBonusTab />
+        </TabsContent>
+
+        <TabsContent value="cashback" className="focus-visible:outline-none">
+          <CashbackConfigTab />
         </TabsContent>
       </Tabs>
     </div>

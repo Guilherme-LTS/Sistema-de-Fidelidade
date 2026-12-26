@@ -7,6 +7,7 @@ import { sql, lt, and, gt, eq } from "drizzle-orm";
 import { env } from "../../config/env.js";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
 import { outboxService } from "../notificacoes/outbox.service.js";
+import { cashbackService } from "../cashback/cashback.service.js";
 
 function verifyBearerSecret(authHeader: string | undefined, expectedSecret: string | undefined): boolean {
   if (!authHeader || !expectedSecret) return false;
@@ -108,7 +109,15 @@ export const cronController = {
         request.log.info(`[CRON] Expirations processed. Total transactions affected: ${expiredTransactions.length}. Total points expired: ${totalExpired}`);
       });
 
-      return successResponse({ message: "Expirações processadas com sucesso." });
+      const cashbackExpiration = await cashbackService.expireOverdueLots();
+      request.log.info(
+        `[CRON] Cashback expirations processed. Lots expired: ${cashbackExpiration.lotsExpired}. Total cents expired: ${cashbackExpiration.totalExpiredCents}`
+      );
+
+      return successResponse({
+        message: "Expirações processadas com sucesso.",
+        cashback: cashbackExpiration,
+      });
     } catch (error) {
       request.log.error(error);
       return reply.status(500).send(errorResponse("Erro interno ao processar expirações", "INTERNAL_ERROR"));
@@ -124,9 +133,18 @@ export const cronController = {
     }
 
     try {
-      const stats = await notificacoesService.processExpiringPointsReminders();
+      const [pointsStats, cashbackStats] = await Promise.all([
+        notificacoesService.processExpiringPointsReminders(),
+        notificacoesService.processExpiringCashbackReminders(),
+      ]);
+      const stats = {
+        notificationsCreated: pointsStats.notificationsCreated + cashbackStats.notificationsCreated,
+        emailsSent: pointsStats.emailsSent + cashbackStats.emailsSent,
+        points: pointsStats,
+        cashback: cashbackStats,
+      };
       request.log.info(
-        `[CRON] Expiring points reminders processed. Notifications: ${stats.notificationsCreated}, Emails: ${stats.emailsSent}`
+        `[CRON] Expiring reminders processed. Notifications: ${stats.notificationsCreated}, Emails: ${stats.emailsSent}`
       );
       return successResponse(stats, "Avisos de expiração processados com sucesso.");
     } catch (error) {

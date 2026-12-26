@@ -1,6 +1,6 @@
 "use client"
 
-import { LayoutDashboard, Users, Gift, Settings, Trophy, LogOut, ShieldCheck, UsersRound, UserCircle, CreditCard, Bell } from "lucide-react"
+import { LayoutDashboard, Users, Gift, Settings, Trophy, LogOut, ShieldCheck, UsersRound, UserCircle, CreditCard, Bell, Wallet } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useState } from "react"
 import Link from "next/link"
@@ -21,8 +21,9 @@ const sidebarGroups = [
     title: "Operação",
     items: [
       { icon: Users, label: "Clientes", href: routes.admin.clientes, roles: ["admin", "operador", "novato"] },
-      { icon: Trophy, label: "Fidelidade", href: routes.admin.fidelidade, roles: ["admin", "operador", "novato"] },
-      { icon: Gift, label: "Recompensas", href: routes.admin.recompensas, roles: ["admin", "operador", "novato"] },
+      { icon: Trophy, label: "Fidelidade", href: routes.admin.fidelidade, roles: ["admin", "operador", "novato"], requireLoyalty: true },
+      { icon: Wallet, label: "Cashback", href: routes.admin.cashback, roles: ["admin", "operador", "novato"], requireCashback: true },
+      { icon: Gift, label: "Recompensas", href: routes.admin.recompensas, roles: ["admin", "operador", "novato"], requireLoyalty: true },
       { icon: Bell, label: "Notificações", href: routes.admin.notificacoes, roles: ["admin"] },
     ]
   },
@@ -70,7 +71,16 @@ export function Sidebar() {
         <div className="space-y-4">
           {sidebarGroups.map((group) => {
             // Check if user has permission to see at least one item in the group
-            const visibleItems = group.items.filter(item => !user || item.roles.includes(user.role))
+            const visibleItems = group.items.filter((item) => {
+              if (user && !item.roles.includes(user.role)) return false
+              if ("requireLoyalty" in item && item.requireLoyalty && user && user.loyalty_enabled === false) {
+                return false
+              }
+              if ("requireCashback" in item && item.requireCashback && (!user || user.cashback_enabled !== true)) {
+                return false
+              }
+              return true
+            })
             if (visibleItems.length === 0) return null
 
             return (

@@ -26,6 +26,7 @@ import { SmartInsights } from "@/components/dashboard/smart-insights"
 import { TopCustomers } from "@/components/dashboard/top-customers"
 import { RecentActivity } from "@/components/dashboard/recent-activity"
 import { SkeletonDashboard } from "@/components/dashboard/skeleton-dashboard"
+import { CashbackRoiSection } from "@/features/cashback/components/cashback-roi-section"
 
 export default function DashboardPage() {
   const { user } = useAuth()
@@ -55,7 +56,10 @@ export default function DashboardPage() {
     fetchStats()
   }, [period])
 
-  const isEmpty = stats && stats.clientes.total === 0 && stats.pontos.emitidos === 0;
+  const isCashbackOnly = user?.cashback_enabled === true && user?.loyalty_enabled === false
+  const primaryActionHref = isCashbackOnly ? "/admin/cashback" : "/admin/fidelidade"
+  const primaryActionLabel = isCashbackOnly ? "Lançar Cashback" : `Lançar ${pointName}`
+  const isEmpty = stats && stats.clientes.total === 0 && stats.pontos.emitidos === 0 && !user?.cashback_enabled;
 
   return (
     <AuthGuard allowedRoles={["admin", "operador"]}>
@@ -75,7 +79,7 @@ export default function DashboardPage() {
               </SelectContent>
             </Select>
             <Button asChild className="w-full sm:w-auto h-9 text-sm bg-primary text-primary-foreground hover:bg-primary/90 transition-all duration-300 hover:shadow-lg hover:shadow-primary/30 hover:scale-105 cursor-pointer">
-              <Link href="/admin/fidelidade">Lançar {pointName}</Link>
+              <Link href={primaryActionHref}>{primaryActionLabel}</Link>
             </Button>
           </div>
         }
@@ -101,7 +105,12 @@ export default function DashboardPage() {
         </div>
       ) : stats ? (
         <div className="mt-4 md:mt-5 space-y-4 md:space-y-6 pb-10">
-          <DashboardStatsCards stats={stats} />
+          {user?.cashback_enabled === true && (
+            <CashbackRoiSection period={Number(period)} />
+          )}
+          {user?.loyalty_enabled !== false && (
+            <DashboardStatsCards stats={stats} />
+          )}
           <SmartInsights stats={stats} />
           <DashboardCharts data={stats.chartData} />
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

@@ -4,7 +4,8 @@ import { use, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { carregarTenantConsumer, carregarExtratoConsumer } from "@/features/consumer/consumer.api"
 import { Spinner } from "@/components/ui/spinner"
-import { LogOut, MapPin, Store, Gift, ChevronLeft, ChevronRight, Lock, Map, Clock, ArrowRight, Instagram, Facebook, Music2, MessageCircle, ArrowLeft, History, Star, Receipt, CheckCircle2, XCircle, Hourglass, Globe, Phone, Mail } from "lucide-react"
+import { LogOut, MapPin, Store, Gift, ChevronLeft, ChevronRight, Lock, Map, Clock, ArrowRight, Instagram, Facebook, Music2, MessageCircle, ArrowLeft, History, Star, Receipt, CheckCircle2, XCircle, Hourglass, Globe, Phone, Mail, Wallet } from "lucide-react"
+import { formatBrlCents } from "@/features/cashback/cashback.api"
 import Link from "next/link"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -60,6 +61,11 @@ export default function TenantDashboardPage(props: PageProps) {
   const { pontos_disponiveis } = summary
   const pointName = getPointName(tenant.pointName)
   const pointNameLower = pointName.toLowerCase()
+  const cbAvailableCents = summary.cashback_disponivel_cents ?? 0
+  const cbPendingCents = summary.cashback_pendente_cents ?? 0
+  const cbExpiringCents = summary.cashback_expirando_cents ?? 0
+  const showCashback = tenant.cashbackEnabled === true || cbAvailableCents > 0 || cbPendingCents > 0
+  const showLoyalty = tenant.loyaltyEnabled !== false || pontos_disponiveis > 0
 
   // Identifica a próxima recompensa
   const unachievableRewards = rewards
@@ -176,7 +182,56 @@ export default function TenantDashboardPage(props: PageProps) {
         {/* Coluna Esquerda (Principal) - lg:col-span-2 */}
         <div className="lg:col-span-2 space-y-6">
           
-          {/* Cards de Resumo */}
+          {/* Card de Carteira Cashback */}
+          {showCashback && (
+            <Card className="bg-primary/5 border-primary/20 shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+                  <Wallet className="h-4 w-4 text-primary" /> Carteira Cashback
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+                  <div>
+                    <p className="text-4xl font-black tracking-tighter text-primary">
+                      {formatBrlCents(cbAvailableCents)}
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Disponível para abater na próxima compra presencial.
+                    </p>
+                  </div>
+                  {tenant.cashbackSettings && (
+                    <div className="text-xs text-muted-foreground sm:text-right">
+                      <p className="font-semibold text-foreground">
+                        {(tenant.cashbackSettings.rateBps / 100).toFixed(1)}% de volta em cada compra
+                      </p>
+                      <p>
+                        Limite de uso: até {(tenant.cashbackSettings.maxRedemptionPercentBps / 100).toFixed(0)}% da conta • Validade: {tenant.cashbackSettings.expirationDays} dias
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {(cbPendingCents > 0 || cbExpiringCents > 0) && (
+                  <div className="flex flex-wrap gap-4 pt-3 border-t border-primary/15 text-xs">
+                    {cbPendingCents > 0 && (
+                      <span className="text-muted-foreground">
+                        Pendente (carência): <strong className="text-foreground">{formatBrlCents(cbPendingCents)}</strong>
+                      </span>
+                    )}
+                    {cbExpiringCents > 0 && (
+                      <span className="text-amber-600 dark:text-amber-400 font-medium">
+                        Expirando em breve: <strong>{formatBrlCents(cbExpiringCents)}</strong>
+                      </span>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Cards de Resumo (Fidelidade / Pontos) */}
+          {showLoyalty && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Saldo Atual */}
             <Card className="bg-card shadow-sm border">
@@ -226,8 +281,10 @@ export default function TenantDashboardPage(props: PageProps) {
               </CardContent>
             </Card>
           </div>
+          )}
 
           {/* Catálogo de Recompensas */}
+          {showLoyalty && (
           <Card className="shadow-sm border">
             <CardHeader>
               <CardTitle className="text-xl font-bold flex items-center gap-2">
@@ -306,6 +363,7 @@ export default function TenantDashboardPage(props: PageProps) {
               )}
             </CardContent>
           </Card>
+          )}
 
           {/* Histórico */}
           <Card className="shadow-sm border">
@@ -419,6 +477,34 @@ export default function TenantDashboardPage(props: PageProps) {
                   </div>
                 );
               })()}
+              {showCashback && historyData?.cashbackHistory && historyData.cashbackHistory.length > 0 && (
+                <div className="border-t">
+                  <div className="px-4 py-2.5 bg-muted/30 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <Wallet className="h-3.5 w-3.5 text-primary" />
+                    Movimentações de Cashback
+                  </div>
+                  <div className="divide-y">
+                    {historyData.cashbackHistory.slice(0, 10).map((cbItem) => {
+                      const isPos = cbItem.deltaCents > 0
+                      return (
+                        <div key={cbItem.id} className="p-4 flex items-center justify-between hover:bg-muted/20">
+                          <div>
+                            <p className="text-sm font-semibold text-foreground">
+                              {cbItem.reason || (isPos ? "Cashback creditado" : "Cashback utilizado")}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {new Date(cbItem.createdAt).toLocaleDateString("pt-BR")} • Saldo após: {formatBrlCents(cbItem.balanceAfterCents)}
+                            </p>
+                          </div>
+                          <span className={`font-bold whitespace-nowrap pl-2 ${isPos ? "text-emerald-600" : "text-accent"}`}>
+                            {isPos ? "+" : ""}{formatBrlCents(cbItem.deltaCents)}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -619,6 +705,27 @@ export default function TenantDashboardPage(props: PageProps) {
                           <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
                             {tenant.regulationNotes}
                           </p>
+                        </div>
+                      )}
+
+                      {showCashback && tenant.cashbackSettings && (
+                        <div className="bg-primary/5 border border-primary/15 rounded-xl p-4 space-y-2 mt-3">
+                          <h4 className="font-bold text-primary text-xs flex items-center gap-1.5">
+                            <Wallet className="w-3.5 h-3.5" /> Regras do Cashback Closed-Loop
+                          </h4>
+                          <ul className="list-disc pl-5 space-y-1 text-xs text-muted-foreground">
+                            <li>Retorno de <strong>{(tenant.cashbackSettings.rateBps / 100).toFixed(1)}%</strong> sobre o valor elegível da compra.</li>
+                            <li>Uso permitido de até <strong>{(tenant.cashbackSettings.maxRedemptionPercentBps / 100).toFixed(0)}%</strong> do valor total da conta.</li>
+                            <li>Validade de <strong>{tenant.cashbackSettings.expirationDays} dias</strong> a partir da emissão (uso exclusivo neste estabelecimento, sem conversão em dinheiro ou Pix).</li>
+                            {tenant.cashbackSettings.minRedemptionCents > 0 && (
+                              <li>Saldo mínimo para resgate: <strong>{formatBrlCents(tenant.cashbackSettings.minRedemptionCents)}</strong>.</li>
+                            )}
+                          </ul>
+                          {tenant.cashbackSettings.regulationNotes && (
+                            <p className="text-xs text-muted-foreground whitespace-pre-line pt-1">
+                              {tenant.cashbackSettings.regulationNotes}
+                            </p>
+                          )}
                         </div>
                       )}
                     </TabsContent>

@@ -26,15 +26,21 @@ export function RecentActivity({ activities }: Props) {
               let bg = "bg-slate-500/10";
               let text = getActionLabel(act.action);
 
-              if (act.action === "POINTS_EARNED" || act.action === "ADD_POINTS") {
+              if (act.action === "POINTS_EARNED" || act.action === "ADD_POINTS" || act.action === "CASHBACK_EARN") {
                 Icon = ArrowUpRight;
                 iconColor = "text-primary";
                 bg = "bg-primary/10";
-              } else if (act.action === "REWARD_REDEEMED" || act.action === "REDEEM_REWARD") {
+              } else if (
+                act.action === "REWARD_REDEEMED" ||
+                act.action === "REDEEM_REWARD" ||
+                act.action === "CASHBACK_REDEEM" ||
+                act.action === "CASHBACK_REVERSE_LOT" ||
+                act.action === "CASHBACK_REVERSE_REDEMPTION"
+              ) {
                 Icon = RefreshCcw;
                 iconColor = "text-accent";
                 bg = "bg-accent/10";
-              } else if (act.action === "POINTS_EXPIRED") {
+              } else if (act.action === "POINTS_EXPIRED" || act.action === "CASHBACK_EXPIRED") {
                 Icon = Trash;
                 iconColor = "text-rose-500";
                 bg = "bg-rose-500/10";

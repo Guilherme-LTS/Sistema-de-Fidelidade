@@ -38,6 +38,11 @@ const fidelidadeSchema = z.object({
   pointName: z.string().max(50, "O nome dos pontos deve ter no máximo 50 caracteres.").optional().or(z.literal("")).nullable(),
 });
 
+const modulosSchema = z.object({
+  loyaltyEnabled: z.boolean(),
+  cashbackEnabled: z.boolean(),
+});
+
 export class ConfiguracoesController {
   async getRestaurante(request: FastifyRequest, reply: FastifyReply) {
     const tenantId = request.user!.tenantId;
@@ -63,6 +68,19 @@ export class ConfiguracoesController {
     const body = fidelidadeSchema.parse(request.body);
     const data = await configuracoesService.updateFidelidade(tenantId, body, request.user!.authUserId, request.ip);
     return successResponse(data, "Regras do programa atualizadas com sucesso.");
+  }
+
+  async getModulos(request: FastifyRequest, _reply: FastifyReply) {
+    const tenantId = request.user!.tenantId;
+    const data = await configuracoesService.getModulos(tenantId);
+    return successResponse(data);
+  }
+
+  async updateModulos(request: FastifyRequest, _reply: FastifyReply) {
+    const tenantId = request.user!.tenantId;
+    const body = modulosSchema.parse(request.body);
+    const data = await configuracoesService.updateModulos(tenantId, body, request.user!.authUserId, request.ip);
+    return successResponse(data, "Módulos do estabelecimento atualizados com sucesso.");
   }
 }
 

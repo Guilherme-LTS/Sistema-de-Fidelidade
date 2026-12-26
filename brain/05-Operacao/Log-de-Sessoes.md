@@ -4,7 +4,7 @@ tags:
   - pontus
   - operacao
   - changelog
-updated: 2026-12-13
+updated: 2026-12-26
 summary: Registro cronológico enxuto do que foi feito em cada sessão de desenvolvimento com IA.
 ---
 
@@ -15,6 +15,18 @@ Relacionado: [[00-INDEX]]
 > **Instrução para IA:** Ao finalizar uma implementação relevante, adicione uma entrada curta no topo desta lista com data, resumo do que mudou e arquivos principais afetados.
 
 ---
+
+## 2026-12-26 — Implementação Completa do Sistema de Cashback Closed-Loop (`feat/sistema-cashback`)
+- **Banco & RLS (`backend/drizzle/0011_add_cashback_module.sql`)**:
+  - Adicionados `loyalty_enabled` (default `true`) e `cashback_enabled` (default `false`) em `tenants` e `external_order_ref` em `transactions`.
+  - Criadas 5 tabelas em centavos inteiros BRL / `bps` com CHECK constraints, partial unique indexes de idempotência, índice FIFO e **RLS hardened (`REVOKE anon` + policies `authenticated`)**: `tenant_cashback_settings`, `cashback_lots`, `cashback_redemptions`, `cashback_redemption_items` e `cashback_ledger` (append-only).
+  - Aplicada no Supabase Pontus (`hzzujdjgyqnlhtrsfagz`); validado `anon HEAD` → HTTP `401` em todas as 5 tabelas.
+- **Backend (`backend/src/modules/cashback/`)**:
+  - Motor puro (`cashback.calculator.ts`), serviço ACID (`cashback.service.ts`) com lock `FOR UPDATE`, consumo FIFO, idempotência, 4 modos de operação (incluindo híbrido `both` / `choose_at_checkout`), PIN OTP opcional, estornos cirúrgicos (lote intacto/parcial sem saldo negativo + resgate com reativação `+7d` em lote expirado), ajuste manual auditado, métricas ROI e expiração `SKIP LOCKED`.
+  - Rotas `/cashback/*` e `/configuracoes/modulos`, feature flags em `require-auth.ts` / `/auth/me`, guarda `LOYALTY_DISABLED` em `transacoes.service.ts`, CTEs isoladas em `/public/*quick-check*` e `/consumer/*`, cron (`/expire` e `/notify-expiring`) e notificações (`CASHBACK_EARNED`, `CASHBACK_REDEEMED`, `CASHBACK_EXPIRING`, `CASHBACK_REVERSED`).
+  - Testes: `cashback-calculator.test.ts` e `cashback-ledger.test.ts` (concorrência, idempotência, FIFO, estornos, expiração e isolamento multi-tenant).
+- **Frontend (`frontend/src/features/cashback/` + B2B/B2C)**:
+  - Sidebar dinâmica por feature flags, aba `Programas & Cashback` em `/admin/configuracoes` com simulador ao vivo, página `/admin/cashback` (Balcão Rápido + Extrato & Estornos + Ajuste Manual), bloco de ROI no `/admin/dashboard` e suporte completo a Cashback/Pontos/Híbrido em `QuickCheckPanel`, `/painel` e `/painel/[slug]`.
 
 ## 2026-12-24 — Higienização de Branches & Planejamento Estratégico Completo de Cashback (`brain/`)
 - **Branches**: Removidas com segurança (`git branch -d`) as 6 branches locais já mergeadas em `main` (`security/revisao-seguranca`, `feat/notificacoes-personalizadas`, `feat/captura-leads-bonus`, `feat/notificacoes-outbox-multicanal`, `fix/hardening-notificacoes-captacao`, `fix/hardening-pass-2`) e atualizadas `feat/sistema-cashback` e `feat/ponto-de-venda` para o topo da `Ambiente-DEV`.

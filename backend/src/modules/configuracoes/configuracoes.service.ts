@@ -185,6 +185,68 @@ export class ConfiguracoesService {
       pointName: tenant.pointName || null,
     };
   }
+
+  async getModulos(tenantId: string) {
+    const tenant = await db.query.tenants.findFirst({
+      where: eq(tenants.id, tenantId),
+      columns: {
+        loyaltyEnabled: true,
+        cashbackEnabled: true,
+      },
+    });
+
+    if (!tenant) throw new NotFoundError("Estabelecimento não encontrado.");
+
+    return {
+      loyaltyEnabled: tenant.loyaltyEnabled,
+      cashbackEnabled: tenant.cashbackEnabled,
+    };
+  }
+
+  async updateModulos(
+    tenantId: string,
+    input: { loyaltyEnabled: boolean; cashbackEnabled: boolean },
+    operatorId?: string,
+    ipAddress?: string
+  ) {
+    const previous = await db.query.tenants.findFirst({
+      where: eq(tenants.id, tenantId),
+      columns: {
+        loyaltyEnabled: true,
+        cashbackEnabled: true,
+      },
+    });
+
+    if (!previous) throw new NotFoundError("Estabelecimento não encontrado.");
+
+    const [updated] = await db
+      .update(tenants)
+      .set({
+        loyaltyEnabled: input.loyaltyEnabled,
+        cashbackEnabled: input.cashbackEnabled,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(tenants.id, tenantId))
+      .returning({
+        loyaltyEnabled: tenants.loyaltyEnabled,
+        cashbackEnabled: tenants.cashbackEnabled,
+      });
+
+    await logAuditEvent({
+      tenantId,
+      operatorId,
+      action: "UPDATE_MODULES_CONFIG",
+      entityType: "TENANT_CONFIG",
+      entityId: tenantId,
+      metadata: {
+        previous,
+        next: updated,
+      },
+      ipAddress,
+    });
+
+    return updated;
+  }
 }
 
 export const configuracoesService = new ConfiguracoesService();

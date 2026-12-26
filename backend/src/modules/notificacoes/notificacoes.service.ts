@@ -9,6 +9,7 @@ import {
   consumerNotificationPreferences,
   notificationCampaigns,
   notifications,
+  tenantCashbackSettings,
 } from "../../infra/database/schema.js";
 import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
@@ -20,6 +21,7 @@ import {
 } from "./template-engine.js";
 import { outboxService, type OutboxEnqueueItem } from "./outbox.service.js";
 import { createUnsubscribeToken, verifyUnsubscribeToken } from "./unsubscribe-token.js";
+import { formatCentsBrl } from "../cashback/cashback.calculator.js";
 
 export type NotificationSegment = "all" | "with_points" | "active_30d" | "inactive_30d";
 
@@ -837,7 +839,15 @@ export class NotificacoesService {
     consumerProfileId: string;
     authUserId: string | null;
     contactEmail?: string | null;
-    type: "POINTS_EARNED" | "REWARD_UNLOCKED" | "REWARD_REDEEMED" | "POINTS_EXPIRING";
+    type:
+      | "POINTS_EARNED"
+      | "REWARD_UNLOCKED"
+      | "REWARD_REDEEMED"
+      | "POINTS_EXPIRING"
+      | "CASHBACK_EARNED"
+      | "CASHBACK_REDEEMED"
+      | "CASHBACK_EXPIRING"
+      | "CASHBACK_REVERSED";
     title: string;
     body: string;
     badgeText: string;
@@ -846,7 +856,7 @@ export class NotificacoesService {
     shouldSendEmail: boolean;
     flushInline?: boolean;
     dedupeKey?: string;
-    metadataExtra?: { points?: number; rewardName?: string };
+    metadataExtra?: { points?: number; rewardName?: string; amountCents?: number; balanceCents?: number };
   }) {
     let createdId: string | null = null;
 
@@ -1272,6 +1282,317 @@ export class NotificacoesService {
     }
 
     // Drena os e-mails de expiração enfileirados em lotes únicos (sem N chamadas ao worker)
+    if (queuedOutboxIds.length > 0 && env.NODE_ENV !== "test") {
+      for (let i = 0; i < queuedOutboxIds.length; i += 100) {
+        const chunk = queuedOutboxIds.slice(i, i + 100);
+        const batchRes = await outboxService.processPendingBatch({
+          limit: chunk.length,
+          ids: chunk,
+        });
+        emailsSent += batchRes.sent;
+      }
+    }
+
+    return { notificationsCreated, emailsSent };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gatilhos Automáticos de Cashback Closed-Loop
+  // ---------------------------------------------------------------------------
+
+  async notifyCashbackEarned(input: {
+    tenantId: string;
+    customerId: number;
+    amountCents: number;
+    balanceCents: number;
+  }) {
+    if (input.amountCents <= 0) return;
+
+    const [tenant, customerRow] = await Promise.all([
+      db.query.tenants.findFirst({
+        where: eq(tenants.id, input.tenantId),
+        columns: { id: true, name: true, slug: true, logoUrl: true },
+      }),
+      db
+        .select({
+          profileId: consumerProfiles.id,
+          authUserId: consumerProfiles.authUserId,
+          contactEmail: consumerProfiles.contactEmail,
+          name: consumerProfiles.name,
+        })
+        .from(customers)
+        .innerJoin(consumerProfiles, eq(customers.consumerProfileId, consumerProfiles.id))
+        .where(and(eq(customers.id, input.customerId), eq(customers.tenantId, input.tenantId)))
+        .limit(1),
+    ]);
+
+    const customer = customerRow[0];
+    if (!tenant || !customer) return;
+
+    const pref = await db.query.consumerNotificationPreferences.findFirst({
+      where: eq(consumerNotificationPreferences.consumerProfileId, customer.profileId),
+    });
+
+    const allowInApp = pref ? pref.inAppEnabled : true;
+    const allowEmail = pref ? pref.emailPointsEarned : true;
+    const valorCashback = formatCentsBrl(input.amountCents);
+    const saldoCashback = formatCentsBrl(input.balanceCents);
+    const firstName = customer.name?.trim() ? customer.name.trim().split(/\s+/)[0] : "Cliente";
+
+    await this.dispatchSingleNotification({
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      tenantSlug: tenant.slug,
+      tenantLogo: tenant.logoUrl,
+      consumerProfileId: customer.profileId,
+      authUserId: customer.authUserId,
+      contactEmail: customer.contactEmail,
+      type: "CASHBACK_EARNED",
+      title: `Você ganhou ${valorCashback} de cashback!`,
+      body: `Olá ${firstName}! Sua compra em ${tenant.name} gerou ${valorCashback} de cashback. Saldo disponível: ${saldoCashback}.`,
+      badgeText: "Cashback creditado",
+      accentColor: "primary",
+      shouldSendInApp: allowInApp,
+      shouldSendEmail: allowEmail,
+      metadataExtra: { amountCents: input.amountCents, balanceCents: input.balanceCents },
+    });
+  }
+
+  async notifyCashbackRedeemed(input: {
+    tenantId: string;
+    customerId: number;
+    redeemedCents: number;
+    netPaidCents: number;
+    balanceCents: number;
+  }) {
+    if (input.redeemedCents <= 0) return;
+
+    const [tenant, customerRow] = await Promise.all([
+      db.query.tenants.findFirst({
+        where: eq(tenants.id, input.tenantId),
+        columns: { id: true, name: true, slug: true, logoUrl: true },
+      }),
+      db
+        .select({
+          profileId: consumerProfiles.id,
+          authUserId: consumerProfiles.authUserId,
+          contactEmail: consumerProfiles.contactEmail,
+          name: consumerProfiles.name,
+        })
+        .from(customers)
+        .innerJoin(consumerProfiles, eq(customers.consumerProfileId, consumerProfiles.id))
+        .where(and(eq(customers.id, input.customerId), eq(customers.tenantId, input.tenantId)))
+        .limit(1),
+    ]);
+
+    const customer = customerRow[0];
+    if (!tenant || !customer) return;
+
+    const pref = await db.query.consumerNotificationPreferences.findFirst({
+      where: eq(consumerNotificationPreferences.consumerProfileId, customer.profileId),
+    });
+
+    const allowInApp = pref ? pref.inAppEnabled : true;
+    const allowEmail = pref ? pref.emailRewardRedeemed : true;
+    const valorUsado = formatCentsBrl(input.redeemedCents);
+    const saldoRestante = formatCentsBrl(input.balanceCents);
+    const firstName = customer.name?.trim() ? customer.name.trim().split(/\s+/)[0] : "Cliente";
+
+    await this.dispatchSingleNotification({
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      tenantSlug: tenant.slug,
+      tenantLogo: tenant.logoUrl,
+      consumerProfileId: customer.profileId,
+      authUserId: customer.authUserId,
+      contactEmail: customer.contactEmail,
+      type: "CASHBACK_REDEEMED",
+      title: `Cashback utilizado: ${valorUsado}`,
+      body: `Olá ${firstName}, você utilizou ${valorUsado} do seu cashback em ${tenant.name}. Saldo restante: ${saldoRestante}.`,
+      badgeText: "Cashback utilizado",
+      accentColor: "accent",
+      shouldSendInApp: allowInApp,
+      shouldSendEmail: allowEmail,
+      metadataExtra: { amountCents: input.redeemedCents, balanceCents: input.balanceCents },
+    });
+  }
+
+  async notifyCashbackReversed(input: {
+    tenantId: string;
+    customerId: number;
+    amountCents: number;
+    balanceCents: number;
+    kind: "credit_reversal" | "redemption_restore";
+    reason: string;
+  }) {
+    if (input.amountCents <= 0) return;
+
+    const [tenant, customerRow] = await Promise.all([
+      db.query.tenants.findFirst({
+        where: eq(tenants.id, input.tenantId),
+        columns: { id: true, name: true, slug: true, logoUrl: true },
+      }),
+      db
+        .select({
+          profileId: consumerProfiles.id,
+          authUserId: consumerProfiles.authUserId,
+          contactEmail: consumerProfiles.contactEmail,
+          name: consumerProfiles.name,
+        })
+        .from(customers)
+        .innerJoin(consumerProfiles, eq(customers.consumerProfileId, consumerProfiles.id))
+        .where(and(eq(customers.id, input.customerId), eq(customers.tenantId, input.tenantId)))
+        .limit(1),
+    ]);
+
+    const customer = customerRow[0];
+    if (!tenant || !customer) return;
+
+    const pref = await db.query.consumerNotificationPreferences.findFirst({
+      where: eq(consumerNotificationPreferences.consumerProfileId, customer.profileId),
+    });
+
+    const allowInApp = pref ? pref.inAppEnabled : true;
+    const allowEmail = pref ? pref.emailRewardRedeemed : true;
+    const valor = formatCentsBrl(input.amountCents);
+    const saldo = formatCentsBrl(input.balanceCents);
+    const firstName = customer.name?.trim() ? customer.name.trim().split(/\s+/)[0] : "Cliente";
+
+    const title =
+      input.kind === "redemption_restore"
+        ? `Cashback restaurado: ${valor}`
+        : `Estorno de cashback: ${valor}`;
+    const body =
+      input.kind === "redemption_restore"
+        ? `Olá ${firstName}, um resgate em ${tenant.name} foi estornado e ${valor} voltou para sua carteira. Saldo atual: ${saldo}.`
+        : `Olá ${firstName}, um crédito de ${valor} em ${tenant.name} foi estornado (${input.reason}). Saldo atual: ${saldo}.`;
+
+    await this.dispatchSingleNotification({
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      tenantSlug: tenant.slug,
+      tenantLogo: tenant.logoUrl,
+      consumerProfileId: customer.profileId,
+      authUserId: customer.authUserId,
+      contactEmail: customer.contactEmail,
+      type: "CASHBACK_REVERSED",
+      title,
+      body,
+      badgeText: "Estorno de cashback",
+      accentColor: input.kind === "redemption_restore" ? "primary" : "accent",
+      shouldSendInApp: allowInApp,
+      shouldSendEmail: allowEmail,
+      metadataExtra: { amountCents: input.amountCents, balanceCents: input.balanceCents },
+    });
+  }
+
+  async processExpiringCashbackReminders(onlyTenantId?: string) {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const yearWeek = getIsoYearWeek(now);
+
+    const activeTenants = await db
+      .select({
+        id: tenants.id,
+        name: tenants.name,
+        slug: tenants.slug,
+        logoUrl: tenants.logoUrl,
+      })
+      .from(tenants)
+      .where(
+        onlyTenantId
+          ? and(eq(tenants.isActive, true), eq(tenants.id, onlyTenantId))
+          : eq(tenants.isActive, true)
+      );
+
+    const allCbSettings = await db.select().from(tenantCashbackSettings);
+    const cbSettingsMap = new Map(allCbSettings.map((s) => [s.tenantId, s]));
+
+    let notificationsCreated = 0;
+    let emailsSent = 0;
+    const queuedOutboxIds: string[] = [];
+
+    for (const tenant of activeTenants) {
+      const cbSettings = cbSettingsMap.get(tenant.id);
+      const daysBefore = Math.max(1, Math.min(30, cbSettings?.expiringReminderDays ?? 7));
+      const limitDateIso = new Date(now.getTime() + daysBefore * 24 * 60 * 60 * 1000).toISOString();
+
+      const { rows } = await db.execute<{
+        profile_id: string;
+        auth_user_id: string | null;
+        contact_email: string | null;
+        name: string | null;
+        expiring_cents: number;
+      }>(sql`
+        SELECT
+          cp.id AS profile_id,
+          cp.auth_user_id,
+          cp.contact_email,
+          cp.name,
+          SUM(cl.remaining_cents)::int AS expiring_cents
+        FROM cashback_lots cl
+        INNER JOIN customers c ON cl.customer_id = c.id
+        INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
+        WHERE cl.tenant_id = ${tenant.id}
+          AND c.deleted_at IS NULL
+          AND cp.deleted_at IS NULL
+          AND cl.status = 'active'
+          AND cl.remaining_cents > 0
+          AND cl.available_at <= ${nowIso}::timestamptz
+          AND cl.expires_at > ${nowIso}::timestamptz
+          AND cl.expires_at <= ${limitDateIso}::timestamptz
+        GROUP BY cp.id, cp.auth_user_id, cp.contact_email, cp.name
+        HAVING SUM(cl.remaining_cents) > 0
+      `);
+
+      if (rows.length === 0) continue;
+
+      const rowProfileIds = rows.map((r) => r.profile_id);
+      const prefsRows = await db
+        .select()
+        .from(consumerNotificationPreferences)
+        .where(
+          sql`${consumerNotificationPreferences.consumerProfileId} IN (${sql.join(
+            rowProfileIds.map((pid) => sql`${pid}::uuid`),
+            sql`, `
+          )})`
+        );
+      const prefsMap = new Map(prefsRows.map((p) => [p.consumerProfileId, p]));
+
+      for (const row of rows) {
+        const pref = prefsMap.get(row.profile_id);
+        const allowInApp = pref ? pref.inAppEnabled : true;
+        const allowEmail = pref ? pref.emailPointsExpiring : true;
+        if (!allowInApp && !allowEmail) continue;
+
+        const firstName = row.name?.trim() ? row.name.trim().split(/\s+/)[0] : "Cliente";
+        const expiringFormatted = formatCentsBrl(row.expiring_cents);
+
+        const result = await this.dispatchSingleNotification({
+          tenantId: tenant.id,
+          tenantName: tenant.name,
+          tenantSlug: tenant.slug,
+          tenantLogo: tenant.logoUrl,
+          consumerProfileId: row.profile_id,
+          authUserId: row.auth_user_id,
+          contactEmail: row.contact_email,
+          type: "CASHBACK_EXPIRING",
+          title: `Seu cashback de ${expiringFormatted} está vencendo!`,
+          body: `Atenção ${firstName}! Você tem ${expiringFormatted} em cashback em ${tenant.name} que expira nos próximos ${daysBefore} dias.`,
+          badgeText: "Cashback a expirar",
+          accentColor: "accent",
+          shouldSendInApp: allowInApp,
+          shouldSendEmail: allowEmail,
+          flushInline: false,
+          dedupeKey: `cashback-expiring:${tenant.id}:${yearWeek}`,
+          metadataExtra: { amountCents: row.expiring_cents },
+        });
+
+        if (result.inserted) notificationsCreated += 1;
+        if (result.outboxId) queuedOutboxIds.push(result.outboxId);
+      }
+    }
+
     if (queuedOutboxIds.length > 0 && env.NODE_ENV !== "test") {
       for (let i = 0; i < queuedOutboxIds.length; i += 100) {
         const chunk = queuedOutboxIds.slice(i, i + 100);

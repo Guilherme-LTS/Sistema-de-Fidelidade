@@ -20,6 +20,8 @@ export interface UsuarioPerfil {
   plan_name?: "Trial" | "Pro" | "Bloqueado"
   allow_custom_regulation?: boolean
   trial_onboarding_shown?: boolean
+  loyalty_enabled?: boolean
+  cashback_enabled?: boolean
   usage?: {
     operators: number
     max_operators: number

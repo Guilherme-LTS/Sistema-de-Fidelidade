@@ -38,8 +38,17 @@ export class TransacoesService {
         loyaltyGracePeriodDays: true,
         loyaltyExpirationDays: true,
         pointsConversionReal: true,
+        loyaltyEnabled: true,
       }
     });
+
+    if (tenant && tenant.loyaltyEnabled === false) {
+      throw new AppError(
+        "O programa de pontos está desativado neste estabelecimento. Novos pontos não podem ser creditados (saldos existentes continuam válidos para resgate).",
+        403,
+        "LOYALTY_DISABLED"
+      );
+    }
 
     const conversionReal = tenant?.pointsConversionReal ? Number(tenant.pointsConversionReal) : 1.00;
     const divisor = conversionReal > 0 ? conversionReal : 1.00;

@@ -4,7 +4,7 @@ tags:
   - pontus
   - arquitetura
   - modulos
-updated: 2026-12-13
+updated: 2026-12-26
 summary: Localização exata de cada módulo e responsabilidade no backend Fastify e no frontend Next.js.
 ---
 
@@ -18,7 +18,7 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 - `auth/supabase-auth.gateway.ts`: Validação de JWT (`getUser`), login para verificação de senha (`verifyPassword`), criação/atualização/deleção de usuários via `SUPABASE_SECRET_KEY`.
 - `database/db.ts`: Instâncias Drizzle `db` (`DATABASE_URL`) e `appDb` (`APP_DATABASE_URL`).
 - `database/rls.ts`: Helper `withTenantTransaction` que injeta `request.jwt.claims` e `app.current_tenant`.
-- `database/schema.ts`: Definição de todas as 23 tabelas e relações do Drizzle ORM.
+- `database/schema.ts`: Definição de todas as 28 tabelas e relações do Drizzle ORM.
 - `email/email.service.ts` + `templates/`: Singleton do Resend para envio de convites (`invitation.ts`), notificações/batch (`notification.ts`) e código OTP sem senha (`otp.ts`).
 - `notifications/channels/`: Adaptadores multi-canal desacoplados (`channel.interface.ts`, `email.channel.ts`, `whatsapp-cloud.channel.ts` oficial Meta Cloud API, `sms.channel.ts` Zenvia GSM-7).
 - `storage/storage.gateway.ts`: Upload de imagens (`upsert: true`) para buckets do Supabase Storage.
@@ -40,7 +40,8 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 | `transacoes` | `/transacoes` | Lançamento de pontos por CPF + valor gasto em R$, cálculo de conversão, carência e expiração. |
 | `recompensas` | `/recompensas` | CRUD de prêmios do restaurante + upload de imagem no bucket `tenant-rewards`. |
 | `resgates` | `/resgates` | Resgate de prêmio por CPF com lock `FOR UPDATE` no cliente e dedução **FIFO** nas transações. |
-| `configuracoes` | `/configuracoes` | Dados do restaurante, logo (`tenant-logos`), regras de pontos (`pointsConversionReal`, carência, validade, `pointName`), horário de funcionamento e links sociais. |
+| `configuracoes` | `/configuracoes` | Dados do restaurante, logo (`tenant-logos`), regras de pontos (`pointsConversionReal`, carência, validade, `pointName`), **feature flags de módulos (`/modulos`)**, horário de funcionamento e links sociais. |
+| `cashback` | `/cashback` | Subledger closed-loop em centavos BRL/bps (`cashback.calculator.ts`): config, consulta de carteira, PIN OTP opcional, pedido híbrido ACID (`/orders` com FIFO + `FOR UPDATE` + idempotência), extrato, métricas ROI (`/metrics`), estorno de lote/resgate e ajuste manual. |
 | `usuarios` | `/usuarios` | Gestão de equipe (`tenant_users`) e envio/revogação de convites (`invitations`), respeitando limite de operadores do plano (`PlanLimitService`). |
 | `dashboard` | `/dashboard` | KPIs do restaurante, gráficos de pontuação/resgates, top clientes e atividades recentes. |
 | `auditoria` | `/auditoria` | Listagem paginada e filtrada de `audit_logs` do tenant. |
@@ -57,8 +58,8 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 ### Grupos de Rotas (`frontend/src/app/`)
 - `(public)/`: Landing page (`www.usepontus.com.br`), página pública do estabelecimento (`/fidelidade/[slug]`) e avaliação QR/NFC na mesa (`/fidelidade/[slug]/avaliar`).
 - `(auth)/`: Telas de autenticação B2B (`/login`, `/cadastro`, `/alterar-senha`, `/confirmacao-pendente`, `/convites`).
-- `(admin)/admin/`: Painel B2B do restaurante (`dashboard`, `clientes`, `fidelidade`, `recompensas`, `notificacoes`, `configuracoes`, `assinatura`, `auditoria`, `equipe`, `perfil`).
+- `(admin)/admin/`: Painel B2B do restaurante (`dashboard`, `clientes`, `fidelidade`, `cashback`, `recompensas`, `notificacoes`, `configuracoes`, `assinatura`, `auditoria`, `equipe`, `perfil`).
 - `(consumer)/`: Portal B2C do consumidor final (`/acesso`, `/painel`, `/perfil`).
 
 ### Features (`frontend/src/features/`)
-Organizadas de forma espelhada aos módulos do backend (`assinatura`, `auditoria`, `auth`, `captacao`, `clientes`, `configuracoes`, `consumer`, `dashboard`, `fidelidade`, `notificacoes`, `perfil`, `public`, `recompensas`, `resgates`, `usuarios`), contendo componentes de UI, hooks de query/mutation e serviços de chamada à API (`*.api.ts`).
+Organizadas de forma espelhada aos módulos do backend (`assinatura`, `auditoria`, `auth`, `captacao`, `cashback`, `clientes`, `configuracoes`, `consumer`, `dashboard`, `fidelidade`, `notificacoes`, `perfil`, `public`, `recompensas`, `resgates`, `usuarios`), contendo componentes de UI, hooks de query/mutation e serviços de chamada à API (`*.api.ts`).

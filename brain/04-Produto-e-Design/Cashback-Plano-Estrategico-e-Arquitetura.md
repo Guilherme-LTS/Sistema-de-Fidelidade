@@ -6,7 +6,7 @@ tags:
   - arquitetura
   - plano-estrategico
   - roadmap
-updated: 2026-12-24
+updated: 2026-12-26
 summary: Documento mestre consolidando pesquisa de mercado, integração com fidelidade, arquitetura técnica multi-tenant (subledger em centavos BRL), estratégia comercial, riscos, roadmap em etapas, plano de testes e decisões abertas para aprovação antes do código.
 ---
 
@@ -15,8 +15,8 @@ summary: Documento mestre consolidando pesquisa de mercado, integração com fid
 Relacionado: [[00-INDEX]] | [[04-Produto-e-Design/Cashback-Pesquisa-de-Mercado]] | [[03-Regras-de-Negocio/Cashback-e-Integracao-Fidelidade]] | [[04-Produto-e-Design/Cashback-Estrategia-Comercial-e-Marketing]] | [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage]] | [[03-Regras-de-Negocio/Pontos-Resgates-e-Expiracao]]
 
 > [!IMPORTANT] Status do Projeto
-> **Fase atual: Planejamento & Arquitetura Aprovados para Revisão.**  
-> **Nenhum código** de cashback foi implementado ainda. A implementação na branch `feat/sistema-cashback` só iniciará após validação das decisões da **Seção 13**.
+> **Fase atual: Implementado na branch `feat/sistema-cashback` (pronto para QA & merge).**  
+> Migration `0011_add_cashback_module.sql` aplicada no Supabase Pontus com RLS hardened (`anon HEAD` → `401` nas 5 tabelas). Backend (`cashback`, `/configuracoes/modulos`, cron, notificações, testes unitários/integração) e Frontend (`/admin/cashback`, aba `Programas & Cashback`, Dashboard ROI, B2C `/acesso`, `/painel` e `/painel/[slug]`) concluídos.
 
 ---
 

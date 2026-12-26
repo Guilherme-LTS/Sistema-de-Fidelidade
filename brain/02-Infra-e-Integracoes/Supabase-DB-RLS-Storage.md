@@ -6,8 +6,8 @@ tags:
   - supabase
   - database
   - rls
-updated: 2026-12-13
-summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 23 tabelas, status real do RLS e buckets de storage.
+updated: 2026-12-26
+summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 28 tabelas (incluindo Cashback Closed-Loop `0011`), status real do RLS e buckets de storage.
 ---
 
 # 🗄️ Supabase — Banco de Dados, RLS, Auth e Storage
@@ -26,12 +26,12 @@ O backend instancia dois pools do `node-postgres` (`pg`) com Drizzle ORM:
 
 ## 2. Schema Completo (`backend/src/infra/database/schema.ts`)
 
-Total de **23 tabelas** (incluindo notificações `0007`, captação/bônus `0008` e fila `notification_outbox` da migration `0009_add_notification_outbox.sql`):
+Total de **28 tabelas** (incluindo notificações `0007`, captação/bônus `0008`, fila `notification_outbox` da migration `0009` e subledger de cashback `0011_add_cashback_module.sql`):
 
 ### Núcleo B2B (Restaurantes & Equipe)
 | Tabela | PK | Campos-Chave e Regras |
 | :--- | :--- | :--- |
-| `tenants` | `id` (`uuid`) | `name`, `slug` (único), `trading_name`, `document`, `phone`, `email`, endereço + `latitude`/`longitude`, `logo_url`, `regulation_notes`, `point_name` (nome customizado da moeda, ex: "Pontus"), `points_conversion_real` (default `1.00`), `loyalty_grace_period_days` (default `0`), `loyalty_expiration_days` (default `90`), `business_hours` (jsonb), `social_links` (jsonb), campos de billing Stripe (`stripe_customer_id`, `stripe_subscription_id`, `subscription_status` default `'trialing'`, `subscription_current_period_end` default `now() + 14 days`). |
+| `tenants` | `id` (`uuid`) | `name`, `slug` (único), `trading_name`, `document`, `phone`, `email`, endereço + `latitude`/`longitude`, `logo_url`, `regulation_notes`, `point_name` (nome customizado da moeda, ex: "Pontus"), `points_conversion_real` (default `1.00`), `loyalty_grace_period_days` (default `0`), `loyalty_expiration_days` (default `90`), **`loyalty_enabled`** (default `true`), **`cashback_enabled`** (default `false`), `business_hours` (jsonb), `social_links` (jsonb), campos de billing Stripe (`stripe_customer_id`, `stripe_subscription_id`, `subscription_status` default `'trialing'`, `subscription_current_period_end` default `now() + 14 days`). |
 | `tenant_users` | `id` (`uuid`) | Vínculo funcionário ↔ restaurante: `tenant_id` (FK cascade), `user_id` (FK `auth.users.id`), `name`, `phone`, `role` (`admin` \| `operador` \| `novato`), `is_active`, `status` (`active` \| `pending` \| `declined`), `deleted_at` (soft delete). |
 | `invitations` | `id` (`uuid`) | Convites de equipe: `tenant_id`, `email`, `role`, `token` (`uuid` único), `status` (`pending` \| `accepted` \| `expired` \| `revoked`), `expires_at`. |
 
@@ -40,7 +40,7 @@ Total de **23 tabelas** (incluindo notificações `0007`, captação/bônus `000
 | :--- | :--- | :--- |
 | `consumer_profiles` | `id` (`uuid`) | **Perfil global do consumidor na plataforma**: `document` (CPF único de 11 dígitos), `auth_user_id` (FK `auth.users.id`), `name`, `phone`, `contact_email` (verificado por OTP sem senha), `email_verified_at`, `phone_verified_at`, `email_opt_in`, `whatsapp_opt_in`, `whatsapp_opt_in_at`, `sms_opt_in`, `lgpd_consent`, `consent_date`, `consent_ip`, `consent_user_agent`, `consent_operator_id`. |
 | `customers` | `id` (`serial`) | **Vínculo local do consumidor com um restaurante específico**: `tenant_id`, `consumer_profile_id` (FK `consumer_profiles.id`), `deleted_at`. Índice único parcial `idx_customers_tenant_consumer_unique` onde `deleted_at IS NULL`. |
-| `transactions` | `id` (`serial`) | Lançamento de pontos: `customer_id`, `tenant_id`, `operator_id`, `amount_spent` (numeric), `points_earned`, `remaining_points` (saldo restante deste lote para FIFO), `source` (`purchase` \| `bonus_email` \| `bonus_phone` \| `bonus_review` \| `manual`), `available_at`, `expires_at`. |
+| `transactions` | `id` (`serial`) | Lançamento de pontos: `customer_id`, `tenant_id`, `operator_id`, `amount_spent` (numeric), `points_earned`, `remaining_points` (saldo restante deste lote para FIFO), `source` (`purchase` \| `bonus_email` \| `bonus_phone` \| `bonus_review` \| `manual`), `available_at`, `expires_at`, **`external_order_ref`** (`varchar(120)` para futura integração com PDV). |
 | `rewards` | `id` (`serial`) | Catálogo de prêmios do tenant: `tenant_id`, `name`, `description`, `image_url`, `points_cost`, `is_active`, `deleted_at`. |
 | `redemptions` | `id` (`serial`) | Cabeçalho de resgate: `customer_id`, `reward_id`, `points_spent`, `operator_id`, `tenant_id`. |
 | `redemption_items` | `id` (`serial`) | **Ledger FIFO de resgate**: `redemption_id`, `transaction_id`, `points_deducted` (rastreia de qual transação vieram os pontos gastos). |
@@ -74,6 +74,17 @@ Total de **23 tabelas** (incluindo notificações `0007`, captação/bônus `000
 | Tabela | PK | Campos-Chave e Regras |
 | :--- | :--- | :--- |
 | `notification_outbox` | `id` (`uuid`) | Fila transacional persistente (`channel`: `email` \| `whatsapp` \| `sms`, `status`: `pending` \| `processing` \| `sent` \| `dead_letter`, `attempts`, `max_attempts`, `next_attempt_at`, `locked_at`, `provider_message_id`, `dedupe_key` único parcial) consumida com `FOR UPDATE SKIP LOCKED`. |
+
+### Cashback Closed-Loop Multi-Tenant (`0011_add_cashback_module.sql`)
+| Tabela | PK | Campos-Chave e Regras |
+| :--- | :--- | :--- |
+| `tenant_cashback_settings` | `id` (`uuid`) | 1:1 com `tenants`: `rate_bps` (default `500` = 5%), `min_purchase_cents`, `grace_period_days`, `expiration_days` (default `45`), `min_redemption_cents` (`100`), `min_order_for_redemption_cents`, `max_redemption_percent_bps` (`3000` = 30%), `earn_on_redemption_order` (`net_paid_only` \| `none`), `hybrid_earn_mode` (`both` \| `choose_at_checkout`), `allow_combined_redemption`, `require_pin_above_cents`, `expiring_reminder_days`, `regulation_notes`. |
+| `cashback_lots` | `id` (`uuid`) | Lotes de crédito em centavos inteiros BRL para consumo FIFO e expiração: `amount_cents`, `remaining_cents`, `gross_order_cents`, `net_order_cents`, `rate_bps_applied`, `status` (`active` \| `consumed` \| `expired` \| `reversed`), `available_at`, `expires_at`, `external_order_ref`, `idempotency_key` único parcial por tenant. |
+| `cashback_redemptions` | `id` (`uuid`) | Cabeçalho de abatimentos: `gross_order_cents`, `redeemed_cents`, `net_paid_cents`, `status` (`completed` \| `reversed`), `pin_verified`, `reversed_at`, `reversal_reason`, `external_order_ref`, `idempotency_key` único parcial por tenant. |
+| `cashback_redemption_items` | `id` (`uuid`) | Vínculo FIFO (`redemption_id` → `lot_id`, `deducted_cents`) que viabiliza estorno cirúrgico devolvendo centavos aos lotes originais. |
+| `cashback_ledger` | `id` (`uuid`) | Razão contábil append-only imutável (`entry_type`, `delta_cents`, `balance_after_cents >= 0`, `lot_id`, `redemption_id`, `reason`, `metadata`, `idempotency_key` único parcial). |
+
+> Todas as 5 tabelas de cashback nasceram com **RLS habilitado**, `REVOKE ALL FROM anon`, policy `tenant_isolation_*` restrita a `authenticated` (validado via PostgREST `HEAD` retornando HTTP `401`).
 
 ---
 

@@ -25,6 +25,8 @@ export const tenants = pgTable("tenants", {
   pointsConversionReal: decimal("points_conversion_real", { precision: 10, scale: 2 }).default("1.00").notNull(),
   loyaltyGracePeriodDays: integer("loyalty_grace_period_days").default(0),
   loyaltyExpirationDays: integer("loyalty_expiration_days").default(90),
+  loyaltyEnabled: boolean("loyalty_enabled").default(true).notNull(),
+  cashbackEnabled: boolean("cashback_enabled").default(false).notNull(),
   businessHours: jsonb("business_hours").$type<Record<string, { active: boolean; open: string; close: string }>>(),
   socialLinks: jsonb("social_links").$type<{ instagram?: string; facebook?: string; tiktok?: string; website?: string }>(),
   isActive: boolean("is_active").default(true),
@@ -148,6 +150,7 @@ export const transactions = pgTable("transactions", {
   source: varchar("source", { length: 40 }).default("purchase").notNull(), // 'purchase' | 'bonus_email' | 'bonus_phone' | 'bonus_review' | 'manual'
   availableAt: timestamp("available_at", { withTimezone: true, mode: "string" }),
   expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }),
+  externalOrderRef: varchar("external_order_ref", { length: 120 }),
   operatorId: uuid("operator_id"),
   tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
@@ -388,7 +391,17 @@ export const notifications = pgTable("notifications", {
   tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   consumerProfileId: uuid("consumer_profile_id").notNull().references(() => consumerProfiles.id, { onDelete: "cascade" }),
   campaignId: uuid("campaign_id").references(() => notificationCampaigns.id, { onDelete: "set null" }),
-  type: varchar("type", { length: 40 }).notNull().$type<"POINTS_EARNED" | "REWARD_UNLOCKED" | "REWARD_REDEEMED" | "POINTS_EXPIRING" | "CUSTOM_CAMPAIGN">(),
+  type: varchar("type", { length: 40 }).notNull().$type<
+    | "POINTS_EARNED"
+    | "REWARD_UNLOCKED"
+    | "REWARD_REDEEMED"
+    | "POINTS_EXPIRING"
+    | "CUSTOM_CAMPAIGN"
+    | "CASHBACK_EARNED"
+    | "CASHBACK_REDEEMED"
+    | "CASHBACK_EXPIRING"
+    | "CASHBACK_REVERSED"
+  >(),
   title: varchar("title", { length: 200 }).notNull(),
   body: text("body").notNull(),
   metadata: jsonb("metadata").$type<{
@@ -398,6 +411,8 @@ export const notifications = pgTable("notifications", {
     points?: number;
     rewardName?: string;
     ctaLabel?: string | null;
+    amountCents?: number;
+    balanceCents?: number;
   }>(),
   dedupeKey: varchar("dedupe_key", { length: 160 }),
   isRead: boolean("is_read").default(false).notNull(),
@@ -598,6 +613,202 @@ export const notificationOutboxRelations = relations(notificationOutbox, ({ one 
   notification: one(notifications, {
     fields: [notificationOutbox.notificationId],
     references: [notifications.id],
+  }),
+}));
+
+// -----------------------------------------------------------------------------
+// Closed-Loop Cashback Module (Migration 0011)
+// -----------------------------------------------------------------------------
+
+export const tenantCashbackSettings = pgTable("tenant_cashback_settings", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().unique().references(() => tenants.id, { onDelete: "cascade" }),
+  rateBps: integer("rate_bps").default(500).notNull(),
+  minPurchaseCents: integer("min_purchase_cents").default(0).notNull(),
+  gracePeriodDays: integer("grace_period_days").default(0).notNull(),
+  expirationDays: integer("expiration_days").default(45).notNull(),
+  minRedemptionCents: integer("min_redemption_cents").default(100).notNull(),
+  minOrderForRedemptionCents: integer("min_order_for_redemption_cents").default(0).notNull(),
+  maxRedemptionPercentBps: integer("max_redemption_percent_bps").default(3000).notNull(),
+  earnOnRedemptionOrder: varchar("earn_on_redemption_order", { length: 20 })
+    .default("net_paid_only")
+    .$type<"net_paid_only" | "none">()
+    .notNull(),
+  hybridEarnMode: varchar("hybrid_earn_mode", { length: 30 })
+    .default("both")
+    .$type<"both" | "choose_at_checkout">()
+    .notNull(),
+  allowCombinedRedemption: boolean("allow_combined_redemption").default(false).notNull(),
+  requirePinAboveCents: integer("require_pin_above_cents"),
+  expiringReminderDays: integer("expiring_reminder_days").default(7).notNull(),
+  regulationNotes: text("regulation_notes"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+});
+
+export const cashbackLots = pgTable("cashback_lots", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  customerId: integer("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  source: varchar("source", { length: 30 }).default("purchase").notNull(),
+  grossOrderCents: integer("gross_order_cents").default(0).notNull(),
+  netOrderCents: integer("net_order_cents").default(0).notNull(),
+  rateBpsApplied: integer("rate_bps_applied").default(0).notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  remainingCents: integer("remaining_cents").notNull(),
+  status: varchar("status", { length: 20 })
+    .default("active")
+    .$type<"active" | "consumed" | "expired" | "reversed">()
+    .notNull(),
+  availableAt: timestamp("available_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  externalOrderRef: varchar("external_order_ref", { length: 120 }),
+  idempotencyKey: varchar("idempotency_key", { length: 120 }),
+  operatorId: uuid("operator_id"),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxCashbackLotsFifo: index("idx_cashback_lots_fifo").on(t.tenantId, t.customerId, t.status, t.expiresAt),
+  idxCashbackLotsTenantCreated: index("idx_cashback_lots_tenant_created").on(t.tenantId, t.createdAt),
+  unqCashbackLotsIdempotency: uniqueIndex("idx_cashback_lots_tenant_idempotency_unique")
+    .on(t.tenantId, t.idempotencyKey)
+    .where(sql`idempotency_key IS NOT NULL`),
+}));
+
+export const cashbackRedemptions = pgTable("cashback_redemptions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  customerId: integer("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  grossOrderCents: integer("gross_order_cents").notNull(),
+  redeemedCents: integer("redeemed_cents").notNull(),
+  netPaidCents: integer("net_paid_cents").notNull(),
+  status: varchar("status", { length: 20 })
+    .default("completed")
+    .$type<"completed" | "reversed">()
+    .notNull(),
+  externalOrderRef: varchar("external_order_ref", { length: 120 }),
+  idempotencyKey: varchar("idempotency_key", { length: 120 }),
+  operatorId: uuid("operator_id"),
+  pinVerified: boolean("pin_verified").default(false).notNull(),
+  reversedAt: timestamp("reversed_at", { withTimezone: true, mode: "string" }),
+  reversalReason: text("reversal_reason"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxCashbackRedemptionsTenantCreated: index("idx_cashback_redemptions_tenant_created").on(t.tenantId, t.createdAt),
+  idxCashbackRedemptionsCustomer: index("idx_cashback_redemptions_customer").on(t.tenantId, t.customerId, t.createdAt),
+  unqCashbackRedemptionsIdempotency: uniqueIndex("idx_cashback_redemptions_tenant_idempotency_unique")
+    .on(t.tenantId, t.idempotencyKey)
+    .where(sql`idempotency_key IS NOT NULL`),
+}));
+
+export const cashbackRedemptionItems = pgTable("cashback_redemption_items", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  redemptionId: uuid("redemption_id").notNull().references(() => cashbackRedemptions.id, { onDelete: "cascade" }),
+  lotId: uuid("lot_id").notNull().references(() => cashbackLots.id, { onDelete: "restrict" }),
+  deductedCents: integer("deducted_cents").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxCashbackRedemptionItemsRedemption: index("idx_cashback_redemption_items_redemption").on(t.redemptionId),
+  idxCashbackRedemptionItemsLot: index("idx_cashback_redemption_items_lot").on(t.lotId),
+}));
+
+export const cashbackLedger = pgTable("cashback_ledger", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  customerId: integer("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  entryType: varchar("entry_type", { length: 40 })
+    .$type<
+      | "CREDIT_EARN"
+      | "DEBIT_REDEMPTION"
+      | "DEBIT_EXPIRATION"
+      | "DEBIT_REVERSAL_CLAWBACK"
+      | "CREDIT_REVERSAL_RESTORE"
+      | "CREDIT_MANUAL_ADJUST"
+      | "DEBIT_MANUAL_ADJUST"
+    >()
+    .notNull(),
+  deltaCents: integer("delta_cents").notNull(),
+  balanceAfterCents: integer("balance_after_cents").notNull(),
+  lotId: uuid("lot_id").references(() => cashbackLots.id, { onDelete: "set null" }),
+  redemptionId: uuid("redemption_id").references(() => cashbackRedemptions.id, { onDelete: "set null" }),
+  reason: text("reason"),
+  operatorId: uuid("operator_id"),
+  idempotencyKey: varchar("idempotency_key", { length: 120 }),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxCashbackLedgerTenantCustomerCreated: index("idx_cashback_ledger_tenant_customer_created").on(t.tenantId, t.customerId, t.createdAt),
+  idxCashbackLedgerTenantCreated: index("idx_cashback_ledger_tenant_created").on(t.tenantId, t.createdAt),
+  unqCashbackLedgerIdempotency: uniqueIndex("idx_cashback_ledger_tenant_idempotency_unique")
+    .on(t.tenantId, t.idempotencyKey)
+    .where(sql`idempotency_key IS NOT NULL`),
+}));
+
+export const tenantCashbackSettingsRelations = relations(tenantCashbackSettings, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [tenantCashbackSettings.tenantId],
+    references: [tenants.id],
+  }),
+}));
+
+export const cashbackLotsRelations = relations(cashbackLots, ({ one, many }) => ({
+  tenant: one(tenants, {
+    fields: [cashbackLots.tenantId],
+    references: [tenants.id],
+  }),
+  customer: one(customers, {
+    fields: [cashbackLots.customerId],
+    references: [customers.id],
+  }),
+  redemptionItems: many(cashbackRedemptionItems),
+}));
+
+export const cashbackRedemptionsRelations = relations(cashbackRedemptions, ({ one, many }) => ({
+  tenant: one(tenants, {
+    fields: [cashbackRedemptions.tenantId],
+    references: [tenants.id],
+  }),
+  customer: one(customers, {
+    fields: [cashbackRedemptions.customerId],
+    references: [customers.id],
+  }),
+  items: many(cashbackRedemptionItems),
+}));
+
+export const cashbackRedemptionItemsRelations = relations(cashbackRedemptionItems, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [cashbackRedemptionItems.tenantId],
+    references: [tenants.id],
+  }),
+  redemption: one(cashbackRedemptions, {
+    fields: [cashbackRedemptionItems.redemptionId],
+    references: [cashbackRedemptions.id],
+  }),
+  lot: one(cashbackLots, {
+    fields: [cashbackRedemptionItems.lotId],
+    references: [cashbackLots.id],
+  }),
+}));
+
+export const cashbackLedgerRelations = relations(cashbackLedger, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [cashbackLedger.tenantId],
+    references: [tenants.id],
+  }),
+  customer: one(customers, {
+    fields: [cashbackLedger.customerId],
+    references: [customers.id],
+  }),
+  lot: one(cashbackLots, {
+    fields: [cashbackLedger.lotId],
+    references: [cashbackLots.id],
+  }),
+  redemption: one(cashbackRedemptions, {
+    fields: [cashbackLedger.redemptionId],
+    references: [cashbackRedemptions.id],
   }),
 }));
 

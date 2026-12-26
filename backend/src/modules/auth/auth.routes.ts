@@ -62,6 +62,8 @@ export async function authRoutes(app: FastifyInstance) {
         plan_name: planLimits?.name || "Trial",
         allow_custom_regulation: planLimits?.allowCustomRegulation ?? false,
         trial_onboarding_shown: user.trialOnboardingShown ?? false,
+        loyalty_enabled: user.loyaltyEnabled ?? true,
+        cashback_enabled: user.cashbackEnabled ?? false,
         usage: {
           operators: usage.operators,
           max_operators: planLimits?.maxOperators ?? 2,

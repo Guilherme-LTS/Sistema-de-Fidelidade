@@ -22,6 +22,14 @@ export const actionTranslations: Record<string, string> = {
   DELETE_USER: "Operador Removido",
   UPDATE_PASSWORD: "Senha Alterada",
   POINTS_EXPIRED: "Pontos Expirados",
+  UPDATE_MODULES_CONFIG: "Módulos do Programa Alterados",
+  UPDATE_CASHBACK_CONFIG: "Regras de Cashback Alteradas",
+  CASHBACK_EARN: "Cashback Creditado",
+  CASHBACK_REDEEM: "Resgate de Cashback",
+  CASHBACK_REVERSE_LOT: "Estorno de Crédito de Cashback",
+  CASHBACK_REVERSE_REDEMPTION: "Estorno de Resgate de Cashback",
+  CASHBACK_MANUAL_ADJUST: "Ajuste Manual de Cashback",
+  CASHBACK_EXPIRED: "Cashback Expirado",
 }
 
 export const entityTranslations: Record<string, string> = {
@@ -29,6 +37,9 @@ export const entityTranslations: Record<string, string> = {
   REDEMPTION: "Resgate de Recompensa",
   TENANT_CONFIG: "Perfil do Estabelecimento",
   LOYALTY_CONFIG: "Regras de Fidelidade",
+  CASHBACK_CONFIG: "Regras de Cashback",
+  CASHBACK_LOT: "Crédito de Cashback",
+  CASHBACK_REDEMPTION: "Resgate de Cashback",
   USER: "Operador/Usuário",
   CUSTOMER: "Cadastro de Cliente",
   REWARD: "Recompensa",

@@ -23,10 +23,15 @@ export interface ConsumerMembership {
   tenant_slug: string
   tenant_logo: string | null
   tenant_point_name?: string | null
+  loyalty_enabled?: boolean
+  cashback_enabled?: boolean
   customer_id: string
   pontos_disponiveis: number
   pontos_pendentes: number
   pontos_expirando: number
+  cashback_disponivel_cents?: number
+  cashback_pendente_cents?: number
+  cashback_expirando_cents?: number
   has_redeemable_reward?: boolean
   bonusOffers?: QuickCheckBonusOffers | null
   rewards?: {
@@ -70,6 +75,8 @@ export interface TenantDashboardDetails {
     slug: string
     logoUrl: string | null
     pointName?: string | null
+    loyaltyEnabled?: boolean
+    cashbackEnabled?: boolean
     email: string | null
     phone: string | null
     addressLine1: string | null
@@ -84,6 +91,16 @@ export interface TenantDashboardDetails {
     loyaltyGracePeriodDays: number
     loyaltyExpirationDays: number
     regulationNotes: string | null
+    cashbackSettings?: {
+      rateBps: number
+      gracePeriodDays: number
+      expirationDays: number
+      minRedemptionCents: number
+      minOrderForRedemptionCents: number
+      maxRedemptionPercentBps: number
+      earnOnRedemptionOrder: "net_paid_only" | "none"
+      regulationNotes: string | null
+    }
   }
   rewards: {
     id: number
@@ -98,6 +115,10 @@ export interface TenantDashboardDetails {
     pontos_disponiveis: number
     total_transactions: number
     last_transaction_date: string | null
+    cashback_disponivel_cents?: number
+    cashback_pendente_cents?: number
+    cashback_expirando_cents?: number
+    cashback_next_expiration_at?: string | null
   }
 }
 
@@ -114,8 +135,22 @@ export interface TransactionHistoryItem {
   createdAt: string
 }
 
-export async function carregarExtratoConsumer(slug: string): Promise<{ history: TransactionHistoryItem[] }> {
-  const response = await api.get<{ success: boolean; data: { history: TransactionHistoryItem[] } }>(`/consumer/tenant/${slug}/transactions`)
+export interface CashbackHistoryItem {
+  id: string
+  entryType: string
+  deltaCents: number
+  balanceAfterCents: number
+  reason: string | null
+  createdAt: string
+}
+
+export async function carregarExtratoConsumer(
+  slug: string
+): Promise<{ history: TransactionHistoryItem[]; cashbackHistory?: CashbackHistoryItem[] }> {
+  const response = await api.get<{
+    success: boolean
+    data: { history: TransactionHistoryItem[]; cashbackHistory?: CashbackHistoryItem[] }
+  }>(`/consumer/tenant/${slug}/transactions`)
   return response.data
 }
 
@@ -135,9 +170,20 @@ export interface QuickCheckTenantResult {
     name: string
     logoUrl: string | null
     pointName?: string | null
+    loyaltyEnabled?: boolean
+    cashbackEnabled?: boolean
   }
   firstName: string
   points: number
+  cashback?: {
+    availableCents: number
+    pendingCents: number
+    expiringCents: number
+    rateBps: number
+    maxRedemptionPercentBps: number
+    minRedemptionCents: number
+    expirationDays: number
+  }
   contactStatus?: QuickCheckContactStatus
   bonusOffers?: QuickCheckBonusOffers | null
   rewards: {

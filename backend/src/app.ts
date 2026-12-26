@@ -84,6 +84,7 @@ import {
   captacaoAdminRoutes,
   captacaoPublicRoutes,
 } from "./modules/captacao/captacao.routes.js";
+import { cashbackRoutes } from "./modules/cashback/cashback.routes.js";
 
 // Rota de Health Check (/health)
 app.get("/health", async (_request, _reply) => {
@@ -114,3 +115,4 @@ app.register(notificacoesPublicRoutes, { prefix: "/public/notificacoes" });
 app.register(captacaoAdminRoutes, { prefix: "/captacao" });
 app.register(captacaoPublicRoutes, { prefix: "/public/captacao" });
 app.register(notificacoesConsumerRoutes, { prefix: "/consumer/notificacoes" });
+app.register(cashbackRoutes, { prefix: "/cashback" });

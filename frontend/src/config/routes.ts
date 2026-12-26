@@ -12,6 +12,7 @@ export const routes = {
     dashboard: "/admin/dashboard",
     clientes: "/admin/clientes",
     fidelidade: "/admin/fidelidade",
+    cashback: "/admin/cashback",
     recompensas: "/admin/recompensas",
     notificacoes: "/admin/notificacoes",
     configuracoes: "/admin/configuracoes",

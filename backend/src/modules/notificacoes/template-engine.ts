@@ -6,6 +6,8 @@ export type NotificationTemplateVars = {
   restaurante?: string | null;
   premio?: string | null;
   dias?: number | string | null;
+  valor_cashback?: string | null;
+  saldo_cashback?: string | null;
 };
 
 /**
@@ -27,12 +29,17 @@ export function renderNotificationTemplate(
     restaurante: vars.restaurante?.trim() || "nosso estabelecimento",
     premio: vars.premio?.trim() || "seu prêmio",
     dias: vars.dias !== undefined && vars.dias !== null ? String(vars.dias) : "7",
+    valor_cashback: vars.valor_cashback?.trim() || "R$ 0,00",
+    saldo_cashback: vars.saldo_cashback?.trim() || "R$ 0,00",
   };
 
-  return template.replace(/\{\{\s*(nome|pontos|moeda|saldo|restaurante|premio|dias)\s*\}\}/gi, (_match, key: string) => {
-    const normalizedKey = key.toLowerCase();
-    return replacements[normalizedKey] ?? "";
-  });
+  return template.replace(
+    /\{\{\s*(nome|pontos|moeda|saldo|restaurante|premio|dias|valor_cashback|saldo_cashback)\s*\}\}/gi,
+    (_match, key: string) => {
+      const normalizedKey = key.toLowerCase();
+      return replacements[normalizedKey] ?? "";
+    }
+  );
 }
 
 export const DEFAULT_NOTIFICATION_SETTINGS = {

@@ -5,9 +5,10 @@ import { useConsumerAuth } from "@/features/consumer/contexts/consumer-auth-cont
 import { api } from "@/lib/api/client"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
-import { Store, Star, ArrowRight } from "lucide-react"
+import { Store, Star, ArrowRight, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
+import { formatBrlCents } from "@/features/cashback/cashback.api"
 
 import { getPointName } from "@/lib/utils"
 
@@ -92,8 +93,22 @@ export default function ConsumerPanel() {
                   
                   {/* Badge */}
                   <div className="absolute top-4 right-4 md:top-5 md:right-5 bg-background/95 backdrop-blur-sm px-3 md:px-3.5 py-1 md:py-1.5 rounded-full flex items-center gap-1.5 shadow-sm border border-border/50">
-                    <Star className="w-3.5 h-3.5 md:w-4 md:h-4 text-primary fill-primary" />
-                    <span className="text-[10px] md:text-[11px] font-bold uppercase tracking-widest text-foreground">Fidelidade</span>
+                    {membership.cashback_enabled && membership.loyalty_enabled === false ? (
+                      <>
+                        <Wallet className="w-3.5 h-3.5 md:w-4 md:h-4 text-primary" />
+                        <span className="text-[10px] md:text-[11px] font-bold uppercase tracking-widest text-foreground">Cashback</span>
+                      </>
+                    ) : membership.cashback_enabled ? (
+                      <>
+                        <Wallet className="w-3.5 h-3.5 md:w-4 md:h-4 text-primary" />
+                        <span className="text-[10px] md:text-[11px] font-bold uppercase tracking-widest text-foreground">Pontos + Cashback</span>
+                      </>
+                    ) : (
+                      <>
+                        <Star className="w-3.5 h-3.5 md:w-4 md:h-4 text-primary fill-primary" />
+                        <span className="text-[10px] md:text-[11px] font-bold uppercase tracking-widest text-foreground">Fidelidade</span>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -129,17 +144,38 @@ export default function ConsumerPanel() {
                   </div>
 
                   {/* Primary Balance */}
-                  <div className="flex flex-col gap-1 md:gap-0.5">
-                    <p className="text-[10px] md:text-xs font-semibold text-muted-foreground uppercase tracking-widest">Saldo Disponível</p>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-4xl md:text-4xl font-black tracking-tighter text-foreground">
-                        {membership.pontos_disponiveis}
-                      </span>
-                      <span className="text-sm md:text-sm font-bold text-muted-foreground">
-                        {getPointName(membership.tenant_point_name)}
-                      </span>
-                    </div>
-                  </div>
+                  {(() => {
+                    const cbAvail = membership.cashback_disponivel_cents ?? 0
+                    const showCb = membership.cashback_enabled === true || cbAvail > 0
+                    const showPts = membership.loyalty_enabled !== false || membership.pontos_disponiveis > 0
+                    return (
+                      <div className="flex flex-col gap-2">
+                        {showCb && (
+                          <div className="flex flex-col gap-0.5">
+                            <p className="text-[10px] md:text-xs font-semibold text-muted-foreground uppercase tracking-widest">Cashback Disponível</p>
+                            <div className="flex items-baseline gap-2">
+                              <span className="text-4xl font-black tracking-tighter text-primary">
+                                {formatBrlCents(cbAvail)}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                        {showPts && (
+                          <div className="flex flex-col gap-0.5">
+                            <p className="text-[10px] md:text-xs font-semibold text-muted-foreground uppercase tracking-widest">Saldo Disponível</p>
+                            <div className="flex items-baseline gap-2">
+                              <span className={`${showCb ? "text-2xl" : "text-4xl"} font-black tracking-tighter text-foreground`}>
+                                {membership.pontos_disponiveis}
+                              </span>
+                              <span className="text-sm font-bold text-muted-foreground">
+                                {getPointName(membership.tenant_point_name)}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })()}
 
                   {/* Spacer to push widgets to the bottom if the card grows */}
                   <div className="flex-1 min-h-[1.5rem] md:min-h-[1.5rem]" />

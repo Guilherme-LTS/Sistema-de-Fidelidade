@@ -46,4 +46,11 @@ export async function configuracoesRoutes(app: FastifyInstance) {
     { preHandler: [requireRole(["admin"])] },
     (req, rep) => configuracoesController.updateFidelidade(req, rep)
   );
+
+  app.get("/modulos", (req, rep) => configuracoesController.getModulos(req, rep));
+  app.put(
+    "/modulos",
+    { preHandler: [requireRole(["admin"])] },
+    (req, rep) => configuracoesController.updateModulos(req, rep)
+  );
 }
