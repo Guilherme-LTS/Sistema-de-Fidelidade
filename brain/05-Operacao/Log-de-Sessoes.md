@@ -16,6 +16,13 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-26 — Planejamento Estratégico & Arquitetural Completo do PDV (Multiagente — Zero Código)
+- **Escopo**: Execução de pesquisa, benchmarking, auditoria de código e blueprint arquitetural/comercial/fiscal do **Pontus PDV** com **6 agentes especialistas em paralelo**, consolidados e reconciliados em **10 ADRs (`ADR-01` a `ADR-10`)** — **nenhum arquivo de código-fonte foi alterado**.
+- **Documentação criada (`brain/06-PDV-Ponto-de-Venda/` — 23 notas interconectadas)**:
+  - `00-Visao-Geral-e-Objetivos.md` (MOC mestre), `01-Pesquisa-de-Mercado/` (10 players BR + 5 globais, whitespace, reclamações/cases), `02-Funcionamento-PDV/` (operação, Fechamento Cego, antifraude, catálogo/KDS, PAT/gorjeta/estorno 4 vias), `03-Arquitetura-Tecnica/` (12 gaps P0/P1/P2 auditados, 21 tabelas + Migration `0012`, `*InTx`, Realtime Broadcast, RLS real/JWKS/WORM), `04-UI-e-UX/` (full-screen `(pdv)/pdv/layout.tsx`, Dark Mode, 7 wireframes, atalhos, SLAs), `05-Dispositivos-e-Infra/` (Web/PWA + Print Bridge → Tauri v2, ESC/POS, offline, compliance fiscal 2026), `06-Modelo-Comercial/` (bug `R$ 139,90` na Landing, escada R\$ 99 / R\$ 189 / R\$ 299, unit economics, Stripe multi-item + Grace Period), `07-Roadmap/`, `08-Riscos-e-Decisoes/` e `09-Referencias-e-Fontes.md`.
+- **Achados críticos registrados**: SAT-SP e MFE-CE extintos em 01/01/2026; **Nuvem Fiscal encerrada em 31/07/2026** (eliminada); SC exige PAF-NFC-e; RS/MT exigem TEF↔NFC-e; API fiscal por documento destrói margem em restaurantes (exigir provedor flat/CNPJ via `FiscalProviderPort`); divergência `R$ 139,90` em `frontend/src/app/(public)/page.tsx` vs `R$ 99,00` na Stripe.
+- **Referências atualizadas**: `brain/00-INDEX.md`, `brain/04-Produto-e-Design/Roadmap-e-Ideias-Futuras.md` e `brain/02-Infra-e-Integracoes/Stripe-Billing-e-Planos.md`.
+
 ## 2026-12-26 — Implementação Completa do Sistema de Cashback Closed-Loop (`feat/sistema-cashback`)
 - **Banco & RLS (`backend/drizzle/0011_add_cashback_module.sql`)**:
   - Adicionados `loyalty_enabled` (default `true`) e `cashback_enabled` (default `false`) em `tenants` e `external_order_ref` em `transactions`.

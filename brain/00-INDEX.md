@@ -4,7 +4,7 @@ tags:
   - pontus
   - moc
   - index
-updated: 2026-12-24
+updated: 2026-12-26
 summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de planejar ou implementar mudanças no repositório Sistema-de-Fidelidade (Pontus).
 ---
 
@@ -35,7 +35,7 @@ summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de pla
 
 ### 03. Regras de Negócio (`03-Regras-de-Negocio/`)
 - [[03-Regras-de-Negocio/Pontos-Resgates-e-Expiracao|Pontos-Resgates-e-Expiracao]]: Cálculo de pontos (`points_conversion_real`), carência (`available_at`), validade (`expires_at`), dedução **FIFO** com lock `FOR UPDATE` e cron de expiração (`SKIP LOCKED`).
-- [[03-Regras-de-Negocio/Cashback-e-Integracao-Fidelidade|Cashback-e-Integracao-Fidelidade]]: *(Planejado)* Matriz dos 4 modos (Pontos, Cashback, Híbrido, CRM), subledger em centavos BRL/bps, travas anti-corrente, estornos e UX B2B/B2C.
+- [[03-Regras-de-Negocio/Cashback-e-Integracao-Fidelidade|Cashback-e-Integracao-Fidelidade]]: *(Implementado em `69e8005`)* Matriz dos 4 modos (Pontos, Cashback, Híbrido, CRM), subledger em centavos BRL/bps, travas anti-corrente, estornos e UX B2B/B2C.
 - [[03-Regras-de-Negocio/Auth-B2B-vs-B2C-e-Roles|Auth-B2B-vs-B2C-e-Roles]]: Isolamento de sessão Lojista vs Consumidor, perfis globais (`consumer_profiles` + LGPD), roles (`admin`, `operador`, `novato`) e bloqueio HTTP `402` (`requireSubscription`).
 
 ### 04. Produto e Design (`04-Produto-e-Design/`)
@@ -48,3 +48,15 @@ summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de pla
 ### 05. Operação e Qualidade (`05-Operacao/`)
 - [[05-Operacao/Dividas-Tecnicas-e-Auditorias|Dividas-Tecnicas-e-Auditorias]]: Resumo acionável das Due Diligences (P0/P1/P2: RLS `appDb`, CI `npm run check`, Node 22 no CI, clock skew no Stripe).
 - [[05-Operacao/Log-de-Sessoes|Log-de-Sessoes]]: Histórico enxuto de decisões e implementações para continuidade entre sessões.
+
+### 06. PDV — Ponto de Venda (`06-PDV-Ponto-de-Venda/`) *(Planejamento Concluído — Zero Código)*
+- [[06-PDV-Ponto-de-Venda/00-Visao-Geral-e-Objetivos|00-Visao-Geral-e-Objetivos]]: *(MOC Mestre — 23 notas)* Tese *"O primeiro PDV de Recorrência do Brasil"*, reconciliação dos 6 agentes especialistas e índice completo (`01` a `09`).
+- [[06-PDV-Ponto-de-Venda/01-Pesquisa-de-Mercado/Benchmarking-e-Oportunidades|01-Pesquisa-de-Mercado]]: Benchmarking de 10 players BR + 5 globais, *whitespace* defensável, reclamações reais e anti-escopo do Dia 1.
+- [[06-PDV-Ponto-de-Venda/02-Funcionamento-PDV/Operacao-Comercial-e-Fluxos-de-Venda|02-Funcionamento-PDV]]: Balcão/QSR, mesas, comandas, Fechamento Cego, antifraude, catálogo/KDS, PAT, Lei da Gorjeta e estorno 4 vias.
+- [[06-PDV-Ponto-de-Venda/03-Arquitetura-Tecnica/Arquitetura-Geral-e-Auditoria-Pontus|03-Arquitetura-Tecnica]]: Auditoria real do codebase (12 gaps P0/P1/P2), 21 tabelas PDV, `*InTx`, Realtime Broadcast, RLS real e 4 estágios de escala.
+- [[06-PDV-Ponto-de-Venda/04-UI-e-UX/Fluxos-Wireframes-e-Telas|04-UI-e-UX]]: Full-screen `(pdv)/pdv/layout.tsx`, Dark Mode, wireframes das 7 telas, atalhos `F2–F10`, SLAs e Poka-Yoke.
+- [[06-PDV-Ponto-de-Venda/05-Dispositivos-e-Infra/Compliance-Fiscal-Brasil|05-Dispositivos-e-Infra]]: Web/PWA + Print Bridge → Tauri v2, ESC/POS/TCP 9100, Offline-First e compliance fiscal Brasil 2026.
+- [[06-PDV-Ponto-de-Venda/06-Modelo-Comercial/Planos-Stripe-e-Go-To-Market|06-Modelo-Comercial]]: Escada R\$ 99 / R\$ 189 / R\$ 299, unit economics, Stripe multi-item + Grace Period, grandfathering e GTM.
+- [[06-PDV-Ponto-de-Venda/07-Roadmap/Roadmap-MVP-V1-e-Evolucoes|07-Roadmap]]: Etapas 0, 1 (MVP), 2 (V1.0) e 3 (ERP/Futuro) com critérios de saída e plano de QA.
+- [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Decisoes-Arquiteturais-ADRs|08-Riscos-e-Decisoes]]: Matriz de riscos + 10 ADRs reconciliadas (`ADR-01` a `ADR-10`) e decisões abertas p/ aprovação.
+- [[06-PDV-Ponto-de-Venda/09-Referencias-e-Fontes|09-Referencias-e-Fontes]]: Todas as URLs oficiais, legislação e arquivos do código inspecionados.

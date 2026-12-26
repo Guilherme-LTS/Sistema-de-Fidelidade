@@ -5,13 +5,13 @@ tags:
   - infra
   - stripe
   - billing
-updated: 2026-11-23
+updated: 2026-12-26
 summary: Funcionamento completo da integração com a Stripe — Trial de 14 dias, Plano Pro, Webhooks, Idempotência, Locks e Test Clocks.
 ---
 
 # 💳 Stripe — Billing, Assinaturas e Limites de Plano
 
-Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]] | [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage]] | [[04-Produto-e-Design/Cashback-Estrategia-Comercial-e-Marketing]]
+Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]] | [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage]] | [[04-Produto-e-Design/Cashback-Estrategia-Comercial-e-Marketing]] | [[06-PDV-Ponto-de-Venda/06-Modelo-Comercial/Planos-Stripe-e-Go-To-Market]]
 
 ## 1. Modelo de Planos e Trial (`plan-limit.service.ts`)
 
@@ -65,3 +65,8 @@ Todo restaurante (`tenant`) nasce automaticamente em **Trial de 14 dias**:
   - `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`
   - `invoice.paid`, `invoice.payment_failed`, `invoice.finalized` (populam a tabela `stripe_invoices`)
 - **Fallback Síncrono (`POST /billing/sync-checkout`)**: Chamado pelo frontend no retorno do Checkout (`?session_id=...`) para atualizar o status do tenant sem depender da latência do webhook.
+
+---
+
+> [!NOTE] Evolução Planejada para o PDV (`ADR-07` — ainda não implementada)
+> O blueprint de evolução do billing Stripe para suportar **multi-item na mesma subscription** (`tenant_subscription_items`), **entitlements separados de feature flags** (`tenant_entitlements` + `requireEntitlement` HTTP `403`), **trials in-app** (`tenant_feature_trials`) e **proteção dupla para `past_due`** (*Grace Period* 5–7 dias + *Closing-Only Mode*) está documentado em [[06-PDV-Ponto-de-Venda/06-Modelo-Comercial/Planos-Stripe-e-Go-To-Market]] e [[06-PDV-Ponto-de-Venda/06-Modelo-Comercial/Precificacao-e-Unit-Economics]].

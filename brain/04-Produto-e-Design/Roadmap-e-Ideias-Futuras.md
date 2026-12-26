@@ -5,7 +5,7 @@ tags:
   - produto
   - roadmap
   - ideias
-updated: 2026-11-23
+updated: 2026-12-26
 summary: Consolidação das ideias de evolução de produto (Ideias_Futuras.txt e README.md) para próximas sprints da Pontus.
 ---
 
@@ -19,10 +19,10 @@ Ideias estratégicas anotadas para expansão do produto e aumento de valor perce
 
 1. **✅ Totem / Display NFC na Mesa ou Caixa + Avaliação do Restaurante (Entregue em `40d1774`)**:
    - Página pública `/fidelidade/[slug]/avaliar` com QR Code/NFC, nota 1–5 estrelas, bônus configuráveis e trava anti-spam 24h.
-2. **📋 Sistema de Cashback Fechado (`feat/sistema-cashback` — Em Planejamento)**:
-   - Pesquisa de mercado, arquitetura de subledger em centavos BRL/bps, integração com Fidelidade (4 modos) e estratégia comercial consolidados em [[04-Produto-e-Design/Cashback-Plano-Estrategico-e-Arquitetura]].
-3. **Módulo de Ponto de Venda (PDV — `feat/ponto-de-venda`)**:
-   - Criar uma interface de PDV integrada ao lançamento de pontos **e** cashback (via `external_order_ref`) para facilitar ainda mais a operação de balcão.
+2. **✅ Sistema de Cashback Fechado (`feat/sistema-cashback` — Entregue em `69e8005`)**:
+   - Subledger closed-loop em centavos BRL/bps, 4 modos integrados à Fidelidade, QA ao vivo aprovado e deploy em `main`. Ver [[04-Produto-e-Design/Cashback-Plano-Estrategico-e-Arquitetura]].
+3. **📋 Módulo de Ponto de Venda (PDV — `feat/ponto-de-venda` — Planejamento Estratégico e Arquitetural Concluído)**:
+   - Pesquisa multiagente completa (23 notas, zero código escrito), benchmarking, arquitetura, UI/UX, dispositivos, compliance fiscal 2026, precificação e roadmap em [[06-PDV-Ponto-de-Venda/00-Visao-Geral-e-Objetivos]] e [[06-PDV-Ponto-de-Venda/07-Roadmap/Roadmap-MVP-V1-e-Evolucoes]].
 4. **Evolução para ERP de Restaurantes**:
    - Expandir a partir do PDV + Fidelidade + Cashback para um **ERP enxuto para restaurantes**, podendo vender o ERP como produto principal ou upsell de ticket maior.
 
