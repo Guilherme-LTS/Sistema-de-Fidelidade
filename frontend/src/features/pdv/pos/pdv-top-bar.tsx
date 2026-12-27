@@ -109,7 +109,7 @@ export function PdvTopBar() {
   const isWaiterRole = role === "garcom"
   const hideAdminLink = isKitchenRole || isWaiterRole
   const hideCashButton = isKitchenRole || isWaiterRole
-  const operatorFirstName = activeOperator?.name?.split(" ")[0] || "Operador"
+  const operatorDisplayName = activeOperator?.name?.trim() || "Operador"
   const isDark = mounted && theme === "dark"
 
   const handleToggleFullscreen = () => {
@@ -274,7 +274,7 @@ export function PdvTopBar() {
             <div className="flex h-8 items-center gap-1.5 rounded-full border bg-muted/50 px-3 text-xs font-medium text-foreground">
               <span className="font-bold tabular-nums">{activeTerminal?.code || "PDV"}</span>
               <span className="text-muted-foreground">•</span>
-              <span className="max-w-[90px] truncate">{operatorFirstName}</span>
+              <span className="max-w-[130px] truncate">{operatorDisplayName}</span>
             </div>
           ) : (
             <button
@@ -288,7 +288,7 @@ export function PdvTopBar() {
                 {activeShift ? "Aberto" : "Fechado"}
               </span>
               <span className="text-muted-foreground">•</span>
-              <span className="max-w-[90px] truncate">{operatorFirstName}</span>
+              <span className="max-w-[130px] truncate">{operatorDisplayName}</span>
             </button>
           )}
         </div>
@@ -362,6 +362,19 @@ export function PdvTopBar() {
             <KeyRound className="h-4 w-4" />
             <span className="hidden lg:inline">PIN</span>
           </button>
+
+          {!hideAdminLink && (
+            <button
+              type="button"
+              onClick={() => void logout()}
+              aria-label="Sair da conta"
+              title="Sair da conta"
+              className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-destructive/30 px-2 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10"
+            >
+              <LogOut className="h-4 w-4" />
+              <span className="hidden xl:inline">Sair</span>
+            </button>
+          )}
         </div>
 
         {/* Thin 3px Barberpole syncing indicator */}

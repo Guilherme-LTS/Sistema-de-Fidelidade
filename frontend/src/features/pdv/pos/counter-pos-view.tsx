@@ -63,6 +63,7 @@ import {
   getCategoryAccentColor,
   removeOrderItemExact,
   safeUuid,
+  verifySupervisorPinOnly,
 } from "./pdv-order-actions"
 
 const KDS_ITEM_STATUS_LABEL: Record<string, string> = {
@@ -132,6 +133,8 @@ export function CounterPosView() {
   const [discountInput, setDiscountInput] = useState("")
   const [discountReasonInput, setDiscountReasonInput] = useState("")
   const [discountPinInput, setDiscountPinInput] = useState("")
+  const [discountError, setDiscountError] = useState<string | null>(null)
+  const [verifyingDiscountPin, setVerifyingDiscountPin] = useState(false)
 
   // Cancel sent kitchen item mini-modal (P1-22-FE)
   const [cancelItemTarget, setCancelItemTarget] = useState<{
@@ -635,14 +638,19 @@ export function CounterPosView() {
         return
       }
       if (discountReasonInput.trim().length < 5) {
-        toast.error("Informe o motivo do desconto (mínimo 5 caracteres).")
+        const msg = "Informe o motivo do desconto (mínimo 5 caracteres)."
+        setDiscountError(msg)
+        toast.error(msg)
         return
       }
       if (!/^\d{4,6}$/.test(discountPinInput)) {
-        toast.error("Informe o PIN de supervisor (4 a 6 dígitos).")
+        const msg = "Informe o PIN de supervisor (4 a 6 dígitos)."
+        setDiscountError(msg)
+        toast.error(msg)
         return
       }
     }
+    setDiscountError(null)
 
     if (activeOrder) {
       try {
@@ -660,10 +668,25 @@ export function CounterPosView() {
         setActiveOrder(ord)
         toast.success("Desconto aplicado!")
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Erro ao aplicar desconto.")
+        const msg = err instanceof Error ? err.message : "Erro ao aplicar desconto."
+        setDiscountError(msg)
+        toast.error(msg)
         return
       }
     } else {
+      if (discountExceedsLimit) {
+        setVerifyingDiscountPin(true)
+        try {
+          await verifySupervisorPinOnly(discountPinInput)
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "PIN de supervisor inválido."
+          setDiscountError(msg)
+          toast.error(msg)
+          return
+        } finally {
+          setVerifyingDiscountPin(false)
+        }
+      }
       setDiscountCents(cents)
       setDiscountMeta({
         reason: discountReasonInput.trim() || null,
@@ -673,6 +696,7 @@ export function CounterPosView() {
     }
     setDiscountReasonInput("")
     setDiscountPinInput("")
+    setDiscountError(null)
     setDiscountModalOpen(false)
   }
 
@@ -1558,7 +1582,13 @@ export function CounterPosView() {
       />
 
       {/* Quick Manual Discount [F9] */}
-      <Dialog open={discountModalOpen} onOpenChange={setDiscountModalOpen}>
+      <Dialog
+        open={discountModalOpen}
+        onOpenChange={(open) => {
+          setDiscountModalOpen(open)
+          if (!open) setDiscountError(null)
+        }}
+      >
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="font-heading">Desconto Rápido [F9]</DialogTitle>
@@ -1613,9 +1643,10 @@ export function CounterPosView() {
                         inputMode="numeric"
                         maxLength={6}
                         value={discountPinInput}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setDiscountPinInput(e.target.value.replace(/\D/g, ""))
-                        }
+                          if (discountError) setDiscountError(null)
+                        }}
                         placeholder="••••"
                         className="h-10 bg-background tracking-widest tabular-nums"
                       />
@@ -1623,6 +1654,15 @@ export function CounterPosView() {
                   </>
                 )}
               </div>
+            )}
+
+            {discountError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive"
+              >
+                {discountError}
+              </p>
             )}
           </div>
           <div className="flex gap-2">
@@ -1636,11 +1676,18 @@ export function CounterPosView() {
             </Button>
             <Button
               type="button"
-              disabled={discountExceedsLimit && !isOnline}
+              disabled={(discountExceedsLimit && !isOnline) || verifyingDiscountPin}
               onClick={() => void handleApplyQuickDiscount()}
               className="h-12 flex-1 font-bold"
             >
-              Aplicar
+              {verifyingDiscountPin ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Validando...
+                </>
+              ) : (
+                "Aplicar"
+              )}
             </Button>
           </div>
         </DialogContent>

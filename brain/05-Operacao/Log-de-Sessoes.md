@@ -16,6 +16,16 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-27 — Live Browser QA Completo do PDV MVP + Correção P0 CORS & `pg.Pool` (`feat/ponto-de-venda`)
+- **Escopo**: QA completo ao vivo em navegador real (`localhost:3000` → `localhost:4001` → Supabase `hzzujdjgyqnlhtrsfagz`) nos **5 papéis** (`admin`, `operador`, `garcom`, `cozinha`, `gerente`) + Landing Page (desktop e mobile `375x812`), com tenant temporário dedicado e **teardown 100% limpo** (`0` linhas residuais, `5/5` usuários removidos do Auth).
+- **Bugs reais capturados em navegador real e corrigidos**:
+  1. **`[P0 Blocker]` CORS Preflight (`backend/src/config/cors.ts`)**: `X-Terminal-Id` e `Idempotency-Key` faltavam em `allowedHeaders`, bloqueando `POST /pdv/orders` em origem cruzada. Corrigido + teste de regressão `OPTIONS /pdv/orders` em `pdv-p1-p2-regression.test.ts` (`26/26` suítes, `126/126` testes).
+  2. **`[P0 Estabilidade]` `pg.Pool` sem `.on("error")` (`backend/src/infra/database/db.ts`)**: Queda transitória de conexão ociosa com o Supabase Pooler derrubava o processo Node.js. Adicionados handlers em `pool` e `appPool`.
+  3. **`[HIGH]` Validação de PIN no desconto `[F9]` (`pdv-order-actions.ts`, `counter-pos-view.tsx`)**: Carrinho local agora valida PIN de supervisor via `POST /auth/verify-pin` (sem sobrescrever `X-Operator-Token`) e exibe erro inline (`role="alert"`).
+  4. **`[MEDIUM]` Overpaid não-dinheiro no Checkout (`checkout-modal.tsx`)**: `handleCompleteSale` agora bloqueia PIX/Cartão acima do saldo restante antes de enviar ao backend.
+  5. **`[LOW/UX]`**: `login()` limpa `activeTenantId` residual (`auth-context.tsx`), botão direto **Sair** + nome completo no badge (`pdv-top-bar.tsx`), ajuste de `<kbd>ENTER</kbd>` (`checkout-modal.tsx`) e seletor de `status` em `mesas-admin-view.tsx`.
+- **Evidência**: Todos os fluxos ponta a ponta aprovados (venda real `#1` `R$ 33,92` com troco `R$ 21,08`, Blind Close real `R$ 128,92`, `M1→M2`, `X-Supervisor-Pin` no header, KDS `Recall`, relatórios BRT `YYYY-MM-DD`, estorno 4-way de `#1` e `Ambiente-DEV`/`main` mantidos em `69e8005`).
+
 ## 2026-12-27 — Correção Integral dos 32 P1s e 16 Grupos P2 do PDV MVP (Branch `feat/ponto-de-venda`)
 - **Multiagente (5 especialistas em paralelo — `B1`, `B2`, `B3`, `F1`, `F2`, `Ambiente-DEV`/`main` intocados em `69e8005`)**:
   - **Segurança, Billing, RLS `0016` & Operator Token (`B1`)**: `CASHIER_ROLES` liberando `gerente` nos 5 módulos legados + `GET /cashback/wallet/:cpf`; `operator-token.ts` (`X-Operator-Token` HMAC 8h em `verify-pin`/`require-auth`); `assertStrongPin` + `assertPinUniqueInTenant` + `ORDER BY` determinístico; `requireSubscriptionOrClosingOnly` fechado (apenas `GET`, `/close`, `/checkout` integral); `trialing` fail-closed; `logAuditEvent` com `SAVEPOINT` (`25P02`); join `auditoria.service.ts` aceitando `user_id` ou `tenant_users.id`; cache/ocultação de erro em `/health/ready`; `pastDueSince` sincronizado na Stripe (race mesmo segundo + `deleted` + `incomplete_expired`/`paused` bloqueados); `stripe*` ocultado em `getRestaurante`; proteção do último `admin` + delta líquido de operadores; migration `0016_p1_rls_and_ledger_hardening.sql` aplicada no Supabase (`REVOKE UPDATE, DELETE` em ledgers append-only + `NULLIF` em cashback RLS).

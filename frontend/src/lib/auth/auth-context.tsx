@@ -231,6 +231,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const token = data.session.access_token
       setStoredAccessToken(token)
       setHasToken(true)
+      // Evita enviar x-tenant-id residual de outro usuário antes de resolver /auth/tenants
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("activeTenantId")
+      }
+      setActiveTenantId(null)
 
       // Busca e cacheia o perfil imediatamente
       const perfil = await queryClient.fetchQuery({

@@ -346,4 +346,24 @@ describe("PDV P1 & P2 Regression Suite", () => {
     const [tblAfter] = await db.select().from(diningTables).where(eq(diningTables.id, tableA1));
     expect(tblAfter.areaId).toBeNull();
   }, 30000);
+
+  it("CORS Preflight: permite todos os headers customizados do PDV (X-Terminal-Id e Idempotency-Key)", async () => {
+    const preflight = await app.inject({
+      method: "OPTIONS",
+      url: "/pdv/orders",
+      headers: {
+        origin: "http://localhost:3000",
+        "access-control-request-method": "POST",
+        "access-control-request-headers":
+          "content-type,authorization,x-tenant-id,x-supervisor-pin,x-operator-token,x-terminal-id,idempotency-key",
+      },
+    });
+    expect(preflight.statusCode).toBe(204);
+    const allowed = String(preflight.headers["access-control-allow-headers"] ?? "").toLowerCase();
+    expect(allowed).toContain("x-terminal-id");
+    expect(allowed).toContain("idempotency-key");
+    expect(allowed).toContain("x-supervisor-pin");
+    expect(allowed).toContain("x-operator-token");
+    expect(allowed).toContain("x-tenant-id");
+  });
 });

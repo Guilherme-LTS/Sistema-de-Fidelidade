@@ -99,6 +99,7 @@ export function MesasAdminView() {
   const [tblLabel, setTblLabel] = useState("")
   const [tblAreaId, setTblAreaId] = useState("none")
   const [tblCapacity, setTblCapacity] = useState("4")
+  const [tblStatus, setTblStatus] = useState<"free" | "reserved" | "blocked">("free")
 
   // KDS Station modal
   const [stationDialogOpen, setStationDialogOpen] = useState(false)
@@ -154,7 +155,13 @@ export function MesasAdminView() {
   const saveTableMutation = useMutation({
     mutationFn: (payload: {
       id?: string
-      data: { code: string; label?: string | null; areaId?: string | null; capacity: number }
+      data: {
+        code: string
+        label?: string | null
+        areaId?: string | null
+        capacity: number
+        status?: "free" | "reserved" | "blocked"
+      }
     }) => (payload.id ? pdvApi.updateTable(payload.id, payload.data) : pdvApi.createTable(payload.data)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TABLES_KEY })
@@ -339,6 +346,7 @@ export function MesasAdminView() {
                   setTblLabel("")
                   setTblAreaId(areas[0]?.id ?? "none")
                   setTblCapacity("4")
+                  setTblStatus("free")
                   setTableDialogOpen(true)
                 }}
               >
@@ -393,6 +401,9 @@ export function MesasAdminView() {
                                     setTblLabel(t.label ?? "")
                                     setTblAreaId(t.areaId ?? "none")
                                     setTblCapacity(String(t.capacity))
+                                    setTblStatus(
+                                      t.status === "reserved" || t.status === "blocked" ? t.status : "free"
+                                    )
                                     setTableDialogOpen(true)
                                   }}
                                 >
@@ -629,6 +640,8 @@ export function MesasAdminView() {
                 toast.error("Informe o código da mesa.")
                 return
               }
+              const isTableInUse =
+                editingTable?.status === "occupied" || editingTable?.status === "bill_requested"
               saveTableMutation.mutate({
                 id: editingTable?.id,
                 data: {
@@ -636,6 +649,7 @@ export function MesasAdminView() {
                   label: tblLabel.trim() || null,
                   areaId: tblAreaId === "none" ? null : tblAreaId,
                   capacity: Math.max(1, Number(tblCapacity) || 4),
+                  ...(isTableInUse ? {} : { status: tblStatus }),
                 },
               })
             }}
@@ -668,6 +682,30 @@ export function MesasAdminView() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Status da mesa</Label>
+              <Select
+                value={tblStatus}
+                onValueChange={(v) => setTblStatus(v as "free" | "reserved" | "blocked")}
+                disabled={
+                  editingTable?.status === "occupied" || editingTable?.status === "bill_requested"
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecione o status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="free">Livre</SelectItem>
+                  <SelectItem value="reserved">Reservada</SelectItem>
+                  <SelectItem value="blocked">Bloqueada / Manutenção</SelectItem>
+                </SelectContent>
+              </Select>
+              {(editingTable?.status === "occupied" || editingTable?.status === "bill_requested") && (
+                <p className="text-xs text-muted-foreground">
+                  Não é possível alterar o status enquanto houver pedido aberto nesta mesa.
+                </p>
+              )}
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setTableDialogOpen(false)}>Cancelar</Button>

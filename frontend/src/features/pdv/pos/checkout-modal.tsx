@@ -474,10 +474,11 @@ export function CheckoutModal({
         submitPartial = true
       } else {
         const tendered = currentInputCents > 0 ? currentInputCents : remainingCents
-        const applied =
-          selectedMethod === "cash"
-            ? Math.min(tendered, remainingCents)
-            : Math.min(tendered, remainingCents)
+        if (selectedMethod !== "cash" && tendered > remainingCents) {
+          toast.warning("Cartão/Pix não aceita valor maior que o restante.")
+          return
+        }
+        const applied = Math.min(tendered, remainingCents)
         if (applied < remainingCents) {
           handleAddPayment()
           toast.info(`Adicionado ${PAYMENT_METHOD_LABEL[selectedMethod]} (${formatCentsBRL(applied)}). Informe o restante.`)
@@ -1396,25 +1397,25 @@ export function CheckoutModal({
               type="button"
               disabled={submitting || !activeShift || overpaidCents > 0}
               onClick={() => void handleCompleteSale()}
-              className="mt-auto h-16 w-full bg-accent text-lg font-bold text-white hover:bg-accent/90"
+              className="mt-auto h-16 w-full gap-1.5 overflow-hidden bg-accent px-4 text-sm font-bold text-white hover:bg-accent/90 sm:text-base"
             >
               {submitting ? (
                 <>
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  <Loader2 className="h-5 w-5 shrink-0 animate-spin" />
                   Finalizando...
                 </>
               ) : canSubmitPartial ? (
                 <>
-                  <Check className="mr-2 h-6 w-6" />
-                  <span className="tabular-nums">
-                    PAGAMENTO PARCIAL {formatCentsBRL(paidByEntriesCents)}
+                  <Check className="h-5 w-5 shrink-0" />
+                  <span className="truncate tabular-nums">
+                    PARCIAL {formatCentsBRL(paidByEntriesCents)}
                   </span>
                 </>
               ) : (
                 <>
-                  <Check className="mr-2 h-6 w-6" />
-                  CONCLUIR VENDA
-                  <kbd className="ml-2 hidden rounded bg-white/20 px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+                  <Check className="h-5 w-5 shrink-0" />
+                  <span className="whitespace-nowrap">CONCLUIR VENDA</span>
+                  <kbd className="ml-1 hidden shrink-0 rounded bg-white/20 px-1.5 py-0.5 font-mono text-[10px] xl:inline-flex">
                     ENTER
                   </kbd>
                 </>

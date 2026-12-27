@@ -198,6 +198,19 @@ export async function verifyOperatorPin(pin: string): Promise<VerifyPinOperator>
   return data.operator
 }
 
+export async function verifySupervisorPinOnly(pin: string): Promise<VerifyPinOperator> {
+  const res = await api.post<PdvEnvelope<{ operator: VerifyPinOperator }>>(
+    "/auth/verify-pin",
+    { pin },
+    { skipAuthRedirect: true }
+  )
+  const operator = res.data.operator
+  if (operator.role !== "admin" && operator.role !== "gerente") {
+    throw new Error("O PIN informado não pertence a um supervisor (Admin ou Gerente).")
+  }
+  return operator
+}
+
 export async function listOrdersExact(params?: {
   status?: string
   channel?: string
