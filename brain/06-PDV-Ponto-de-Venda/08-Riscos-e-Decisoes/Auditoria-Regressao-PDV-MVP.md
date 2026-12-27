@@ -356,6 +356,8 @@ flowchart LR
 
 ## 8. 🧪 Validação Live Browser QA (Pós-Correções P0/P1/P2 — 2026-12-27)
 
+> Registro detalhado caso a caso, metodologia Zero Poluição e Rodada 2 adversarial (caminhos não-felizes & UX) em [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/QA-Ao-Vivo-PDV-MVP-Casos-e-Execucoes]].
+
 - **Ambiente**: `http://localhost:3000` (Next.js 16 Turbopack) → `http://localhost:4001` (Fastify + `tsx watch`) → Supabase Pontus (`hzzujdjgyqnlhtrsfagz`).
 - **Estratégia Zero Poluição**: Tenant temporário dedicado (`Bistrô QA Live PDV`), 5 usuários Auth efêmeros (`admin`, `gerente`, `operador`, `garcom`, `cozinha`) com PINs fortes e cliente sintético `11144477735` (R\$ 20,00 cashback). **100% removido no teardown** (`tenants: 0, tenantUsers: 0, orders: 0, createdConsumerProfile: 0`, `5/5` usuários deletados do Supabase Auth).
 - **Veredito Pós-QA**: `🟢 APROVADO PARA MERGE` (após correção imediata dos bugs abaixo capturados em navegador real — branch `feat/ponto-de-venda`, `Ambiente-DEV` e `main` ainda intocados em `69e8005` até autorização do usuário).

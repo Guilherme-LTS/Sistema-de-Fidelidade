@@ -186,7 +186,7 @@ export function PdvTopBar() {
 
           <PontusDotMark />
 
-          <nav className="flex items-center gap-1 overflow-x-auto" aria-label="Navegação PDV">
+          <nav className="flex shrink-0 items-center gap-1" aria-label="Navegação PDV">
             {navTabs.map((tab) => {
               const active = isTabActive(tab.href, tab.exact)
               const Icon = tab.icon
@@ -206,7 +206,7 @@ export function PdvTopBar() {
                       e.preventDefault()
                     }
                   }}
-                  className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors sm:px-3 sm:text-sm ${
+                  className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors lg:px-3 lg:text-sm ${
                     active
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -232,7 +232,7 @@ export function PdvTopBar() {
         </div>
 
         {/* Center: Network Status Pill + Shift Pill */}
-        <div className="hidden items-center gap-2 md:flex">
+        <div className="hidden items-center gap-2 lg:flex">
           <button
             type="button"
             onClick={() => {
@@ -271,24 +271,24 @@ export function PdvTopBar() {
           </button>
 
           {hideCashButton ? (
-            <div className="flex h-8 items-center gap-1.5 rounded-full border bg-muted/50 px-3 text-xs font-medium text-foreground">
-              <span className="font-bold tabular-nums">{activeTerminal?.code || "PDV"}</span>
+            <div className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border bg-muted/50 px-2.5 text-xs font-medium text-foreground">
+              <span className="shrink-0 font-bold tabular-nums">{activeTerminal?.code || "PDV"}</span>
               <span className="text-muted-foreground">•</span>
-              <span className="max-w-[130px] truncate">{operatorDisplayName}</span>
+              <span className="max-w-[110px] truncate">{operatorDisplayName}</span>
             </div>
           ) : (
             <button
               type="button"
               onClick={openCashModal}
-              className="flex h-8 items-center gap-1.5 rounded-full border bg-muted/50 px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+              className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border bg-muted/50 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             >
-              <span className="font-bold tabular-nums">{activeTerminal?.code || "PDV"}</span>
+              <span className="shrink-0 font-bold tabular-nums">{activeTerminal?.code || "PDV"}</span>
               <span className="text-muted-foreground">•</span>
               <span className={activeShift ? "font-semibold text-success" : "font-semibold text-destructive"}>
                 {activeShift ? "Aberto" : "Fechado"}
               </span>
-              <span className="text-muted-foreground">•</span>
-              <span className="max-w-[130px] truncate">{operatorDisplayName}</span>
+              <span className="text-muted-foreground hidden xl:inline">•</span>
+              <span className="hidden max-w-[130px] truncate xl:inline">{operatorDisplayName}</span>
             </button>
           )}
         </div>

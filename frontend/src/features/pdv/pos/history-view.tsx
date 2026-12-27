@@ -157,6 +157,9 @@ export function HistoryView() {
         )
       }
 
+      if (result?.order) {
+        queryClient.setQueryData(["pdv", "order", selectedOrder.id], result.order)
+      }
       setCancelOpen(false)
       setCancelReason("")
       setSupervisorPin("")

@@ -16,6 +16,13 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-27 — Documentação Playbook QA + Rodada 2 Adversarial (Caminhos Não-Felizes & UX) (`feat/ponto-de-venda`)
+- **Obsidian**: Criada [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/QA-Ao-Vivo-PDV-MVP-Casos-e-Execucoes]] consolidando metodologia Zero Poluição, execução detalhada da Rodada 1 (`c4a618d`), Rodada 2 adversarial e backlog de UX/gaps. Atualizados `00-INDEX.md`, `00-Visao-Geral-e-Objetivos.md` e `Auditoria-Regressao-PDV-MVP.md`.
+- **Rodada 2 Adversarial (`localhost:3000 → 4001 → Supabase`, teardown `0` linhas / `5/5` Auth deletados)**:
+  - **Validados ao vivo**: validações negativas de produto/mesa/KDS, `M3 Reservada`, sangria `R$ 20,00` e bloqueio `R$ 500,00`, busca inexistente + `Enter`, `maxSelect=2`, `cartHasItems`, desconto `>100%`/`5%`/PIN não-supervisor `4712` (`role="alert"`), badge `ENTER` no `CONCLUIR VENDA`, pagamento misto 3-vias anônimo, cadastro rápido LGPD `true`, Blind Close com quebra **`-R$ 5,00`**, Dark Mode, cancelamento parcial na mesma praça `Cozinha` (**`CANCELADO` riscado em vermelho no KDS!**), `Merge M2→M1` (fora de cancelados nos relatórios), `Dividir` 3x, Pagamento Parcial `50% PIX + 50% Dinheiro`, `from > to`, `Exceções Antifraude` (`-R$ 5,00` / `R$ 20,00` / `1`), e exclusão de praça ativa `409`.
+  - **Bugs reais capturados e corrigidos**: `<AuthGuard>` adicionado nas 4 páginas `(pdv)/` (bloqueando URL guessing de `garcom`/`cozinha`, revalidado ao vivo!), validação real `maxSelect >= minSelect` + `min-w-0` em `cardapio-admin-view.tsx`, ordenação de obrigatórios + `+` disabled + `<kbd>ENTER</kbd>` em `customization-modal.tsx`, `setQueryData` instantâneo pós-estorno em `history-view.tsx` e responsividade/pill `CX-01` (`lg:flex`) em `pdv-top-bar.tsx`.
+  - **Gaps registrados no backlog**: UI de estoque (`trackInventory`) + aviso no carrinho, modal de peso decimal (`KG`), refresh do card `M2` pós-`fireOrder` e smoke manual de offline/impressão.
+
 ## 2026-12-27 — Live Browser QA Completo do PDV MVP + Correção P0 CORS & `pg.Pool` (`feat/ponto-de-venda`)
 - **Escopo**: QA completo ao vivo em navegador real (`localhost:3000` → `localhost:4001` → Supabase `hzzujdjgyqnlhtrsfagz`) nos **5 papéis** (`admin`, `operador`, `garcom`, `cozinha`, `gerente`) + Landing Page (desktop e mobile `375x812`), com tenant temporário dedicado e **teardown 100% limpo** (`0` linhas residuais, `5/5` usuários removidos do Auth).
 - **Bugs reais capturados em navegador real e corrigidos**:

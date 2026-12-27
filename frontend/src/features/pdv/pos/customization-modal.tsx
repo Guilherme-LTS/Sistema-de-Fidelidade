@@ -51,14 +51,19 @@ export function CustomizationModal({
 }: CustomizationModalProps) {
   const groups = useMemo<PdvModifierGroup[]>(() => {
     if (!product) return []
-    if (product.modifierGroups && product.modifierGroups.length > 0) {
-      return product.modifierGroups.filter((g) => g.isActive)
-    }
-    if (product.modifierGroupIds && product.modifierGroupIds.length > 0) {
-      const idSet = new Set(product.modifierGroupIds)
-      return allModifierGroups.filter((g) => g.isActive && idSet.has(g.id))
-    }
-    return []
+    const base =
+      product.modifierGroups && product.modifierGroups.length > 0
+        ? product.modifierGroups.filter((g) => g.isActive)
+        : product.modifierGroupIds && product.modifierGroupIds.length > 0
+          ? allModifierGroups.filter(
+              (g) => g.isActive && new Set(product.modifierGroupIds).has(g.id)
+            )
+          : []
+    return [...base].sort((a, b) => {
+      const aReq = a.minSelect > 0 ? 0 : 1
+      const bReq = b.minSelect > 0 ? 0 : 1
+      return aReq - bReq
+    })
   }, [product, allModifierGroups])
 
   // Step index: 0..groups.length-1 are modifier groups, groups.length is Observations
@@ -399,7 +404,11 @@ export function CustomizationModal({
                           </span>
                           <button
                             type="button"
-                            disabled={unavailable}
+                            disabled={
+                              unavailable ||
+                              getGroupCount(activeGroup.id) >= activeGroup.maxSelect ||
+                              (!activeGroup.allowRepeat && selectedQty >= 1)
+                            }
                             onClick={() =>
                               handleDeltaMulti(activeGroup, opt.id, 1)
                             }
@@ -499,7 +508,7 @@ export function CustomizationModal({
               {initialSelection ? "SALVAR ALTERAÇÕES" : "ADICIONAR"} •{" "}
               {formatCentsBRL(lineTotalCents)}
             </span>
-            <kbd className="ml-2 hidden rounded bg-white/20 px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+            <kbd className="ml-2 hidden shrink-0 rounded bg-white/20 px-1.5 py-0.5 font-mono text-[10px] xl:inline-flex">
               ENTER
             </kbd>
           </Button>

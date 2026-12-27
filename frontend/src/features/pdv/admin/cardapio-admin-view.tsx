@@ -367,7 +367,15 @@ export function CardapioAdminView() {
       return
     }
     const minSelect = Math.max(0, Number(grpMin) || 0)
-    const maxSelect = Math.max(minSelect || 1, Number(grpMax) || 1)
+    const maxSelect = Number(grpMax)
+    if (!Number.isFinite(maxSelect) || maxSelect < 1) {
+      toast.error("A seleção máxima deve ser pelo menos 1.")
+      return
+    }
+    if (maxSelect < minSelect) {
+      toast.error("A seleção máxima não pode ser menor que a seleção mínima.")
+      return
+    }
     saveGroupMutation.mutate({
       id: editingGroup?.id,
       data: {
@@ -540,7 +548,7 @@ export function CardapioAdminView() {
             </Card>
 
             {/* Tabela de Produtos */}
-            <Card>
+            <Card className="min-w-0">
               <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4">
                 <div className="relative w-full sm:w-80">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
