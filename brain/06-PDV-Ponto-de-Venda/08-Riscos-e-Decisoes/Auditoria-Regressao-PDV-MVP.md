@@ -8,16 +8,16 @@ tags:
   - seguranca
   - licoes-aprendidas
 updated: 2026-12-27
-summary: Auditoria linha a linha conduzida por 5 agentes especialistas sobre o MVP do Pontus PDV (branch feat/ponto-de-venda). Os 19 P0s foram 100% corrigidos e validados em 2026-12-27 (migration 0015 + 120/120 testes backend + 34/34 rotas frontend); 32 P1s e 16 grupos P2 aguardam confirmação do usuário.
+summary: Auditoria linha a linha conduzida por 5 agentes especialistas sobre o MVP do Pontus PDV (branch feat/ponto-de-venda). Todos os 19 P0s, 32 P1s e 16 grupos P2 foram corrigidos e validados em 2026-12-27 (migrations 0015 & 0016 + 125/125 testes backend + 34/34 rotas frontend).
 ---
 
 # 🔍 Auditoria de Regressão PDV MVP — P0, P1, P2 & Lições Aprendidas
 
 Relacionado: [[00-INDEX]] | [[06-PDV-Ponto-de-Venda/00-Visao-Geral-e-Objetivos]] | [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Riscos-Tecnicos-e-Comerciais]] | [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Decisoes-Arquiteturais-ADRs]] | [[05-Operacao/Dividas-Tecnicas-e-Auditorias]] | [[05-Operacao/Log-de-Sessoes]]
 
-> [!WARNING] Status Atual — `🟡 19/19 P0s RESOLVIDOS (P1s e P2s Pendentes)`
-> Todos os **19 bloqueadores P0** foram corrigidos em `2026-12-27` na branch isolada `feat/ponto-de-venda` (migration `0015_p0_hardening_constraints.sql` aplicada no Supabase Pontus, `backend`: **25/25 suítes, 120/120 testes verdes**, `frontend pnpm check`: **0 erros, 34/34 rotas**).
-> O merge em `Ambiente-DEV`/`main` (intocadas em `69e8005`) permanece aguardando a execução/decisão sobre os **32 P1s** e **16 grupos P2** + QA ao vivo nos 5 papéis.
+> [!TIP] Status Atual — `🟢 19/19 P0 + 32/32 P1 + 16/16 P2 RESOLVIDOS (2026-12-27)`
+> Todos os achados **P0, P1 e P2** da auditoria foram corrigidos na branch isolada `feat/ponto-de-venda` (migrations `0015` e `0016` aplicadas no Supabase Pontus, `backend`: **26/26 suítes, 125/125 testes verdes**, incl. **RLS real nas 21 tabelas PDV + `WITH CHECK` + append-only `0016`**, `frontend pnpm check`: **0 erros, 34/34 rotas**).
+> Recomendação final antes do merge em `Ambiente-DEV`/`main` (intocadas em `69e8005`): realizar uma **rodada final de QA ao vivo no navegador** cobrindo os 5 papéis (`admin`, `gerente`, `operador`, `garcom`, `cozinha`), impressão via `<iframe>` e fluxo offline.
 
 ---
 
@@ -36,9 +36,9 @@ Relacionado: [[00-INDEX]] | [[06-PDV-Ponto-de-Venda/00-Visao-Geral-e-Objetivos]]
 
 | Severidade | Quantidade | Significado Operacional |
 | :--- | :---: | :--- |
-| 🚨 **P0 (Bloqueador)** | **19** | **✅ 19/19 RESOLVIDOS (2026-12-27)** — `0` P0s abertos. Migration `0015` aplicada, `120/120` testes backend + `34/34` rotas frontend verdes. |
-| ⚠️ **P1 (Alta)** | **32** | ⏳ Pendente — aguardando confirmação do usuário para iniciar correção. |
-| 🔧 **P2 (Média)** | **16 grupos** | ⏳ Pendente — aguardando confirmação do usuário para iniciar correção. |
+| 🚨 **P0 (Bloqueador)** | **19** | **✅ 19/19 RESOLVIDOS (2026-12-27)** — `0` abertos. Migration `0015` aplicada. |
+| ⚠️ **P1 (Alta)** | **32** | **✅ 32/32 RESOLVIDOS (2026-12-27)** — `0` abertos. Migration `0016` aplicada. |
+| 🔧 **P2 (Média)** | **16 grupos** | **✅ 16/16 RESOLVIDOS (2026-12-27)** — `0` abertos. **26/26 suítes (125/125 testes)** + **34/34 rotas**. |
 | ✅ **Aprovados** | **12 pilares** | Invariantes arquiteturais e controles de segurança auditados e validados como sólidos. |
 
 ---
@@ -216,7 +216,7 @@ Relacionado: [[00-INDEX]] | [[06-PDV-Ponto-de-Venda/00-Visao-Geral-e-Objetivos]]
 
 ---
 
-## 3. ⚠️ P1 — Alta Severidade (32 Achados Confirmados)
+## 3. ✅ P1 — Alta Severidade (32/32 RESOLVIDOS em 2026-12-27)
 
 ### Segurança, Billing & RLS (`P1-01` a `P1-08`)
 
@@ -272,7 +272,7 @@ Relacionado: [[00-INDEX]] | [[06-PDV-Ponto-de-Venda/00-Visao-Geral-e-Objetivos]]
 
 ---
 
-## 4. 🔧 P2 — Média Severidade, Polimento & Lacunas de Testes (`P2-01` a `P2-16`)
+## 4. ✅ P2 — Média Severidade, Polimento & Lacunas de Testes (16/16 RESOLVIDOS em 2026-12-27)
 
 - **`P2-01`** · PINs fracos (`0000`, `1234`) aceitos e `PUT /auth/pin` sem reautenticação (`pin.ts:8-19`, `auth.routes.ts:391-430`).
 - **`P2-02`** · `/health/ready` isento de rate limit e vaza `err.message` em 503 (`app.ts:56-60,122-148`).

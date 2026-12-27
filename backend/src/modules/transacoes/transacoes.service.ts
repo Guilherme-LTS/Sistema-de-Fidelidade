@@ -5,6 +5,7 @@ import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
+import { calculatePointsFromNetCents } from "../cashback/cashback.calculator.js";
 
 export type LancarPontosInput = {
   tenantId: string;
@@ -40,6 +41,61 @@ export class TransacoesService {
     }
 
     const cleanedDoc = cpfValidation.cleaned;
+    const cleanIdempKey = input.idempotencyKey?.trim() || null;
+
+    if (cleanIdempKey) {
+      const [existingTx] = await tx
+        .select({
+          id: transactions.id,
+          customerId: transactions.customerId,
+          pointsEarned: transactions.pointsEarned,
+          amountSpent: transactions.amountSpent,
+          amountSpentCents: transactions.amountSpentCents,
+        })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.tenantId, input.tenantId),
+            eq(transactions.idempotencyKey, cleanIdempKey)
+          )
+        )
+        .limit(1);
+
+      if (existingTx) {
+        const [customerRow] = await tx
+          .select({
+            id: customers.id,
+            nome: consumerProfiles.name,
+            document: consumerProfiles.document,
+          })
+          .from(customers)
+          .innerJoin(
+            consumerProfiles,
+            eq(customers.consumerProfileId, consumerProfiles.id)
+          )
+          .where(
+            and(
+              eq(customers.id, existingTx.customerId),
+              eq(customers.tenantId, input.tenantId)
+            )
+          )
+          .limit(1);
+
+        return {
+          transactionId: existingTx.id,
+          pontosGanhos: existingTx.pointsEarned,
+          amountSpentCents:
+            existingTx.amountSpentCents ??
+            Math.round(Number(existingTx.amountSpent) * 100),
+          replayed: true,
+          cliente: {
+            id: existingTx.customerId,
+            nome: customerRow?.nome ?? null,
+            document: customerRow?.document ?? cleanedDoc,
+          },
+        };
+      }
+    }
 
     // Buscar configurações do Tenant
     const tenant = await tx.query.tenants.findFirst({
@@ -63,7 +119,8 @@ export class TransacoesService {
     const conversionReal = tenant?.pointsConversionReal ? Number(tenant.pointsConversionReal) : 1.00;
     const divisor = conversionReal > 0 ? conversionReal : 1.00;
 
-    const pontosGanhos = Math.floor(input.valor / divisor);
+    const amountSpentCents = Math.round(input.valor * 100);
+    const pontosGanhos = calculatePointsFromNetCents(amountSpentCents, divisor);
     if (pontosGanhos === 0) {
       throw new AppError(
         `O valor da compra não é suficiente para gerar pontos. Valor mínimo para este estabelecimento: R$ ${divisor.toFixed(2).replace(".", ",")}.`
@@ -157,8 +214,6 @@ export class TransacoesService {
       }
     }
 
-    const amountSpentCents = Math.round(input.valor * 100);
-
     // Inserir a transação
     const [novaTransacao] = await tx
       .insert(transactions)
@@ -175,7 +230,7 @@ export class TransacoesService {
         availableAt: availableAt.toISOString(),
         expiresAt: expiresAt.toISOString(),
         externalOrderRef: input.externalOrderRef?.trim() || null,
-        idempotencyKey: input.idempotencyKey?.trim() || null,
+        idempotencyKey: cleanIdempKey,
       })
       .returning();
 
@@ -183,6 +238,7 @@ export class TransacoesService {
       transactionId: novaTransacao.id,
       pontosGanhos,
       amountSpentCents,
+      replayed: false,
       cliente: {
         id: customer.id,
         nome: profile.name,
@@ -235,12 +291,14 @@ export class TransacoesService {
         customerId: txRow.customerId,
         pointsEarned: txRow.pointsEarned,
         clawbackPoints: 0,
+        unrecoveredPoints: 0,
         alreadyReversed: true,
       };
     }
 
     const nowIso = new Date().toISOString();
     const clawbackPoints = txRow.remainingPoints;
+    const unrecoveredPoints = txRow.pointsEarned - clawbackPoints;
 
     await tx
       .update(transactions)
@@ -258,6 +316,7 @@ export class TransacoesService {
       customerId: txRow.customerId,
       pointsEarned: txRow.pointsEarned,
       clawbackPoints,
+      unrecoveredPoints,
       alreadyReversed: false,
     };
   }
@@ -266,6 +325,13 @@ export class TransacoesService {
     const result = await db.transaction(async (tx) => {
       return this.lancarPontosInTx(tx, input);
     });
+
+    if (result.replayed) {
+      return {
+        pontosGanhos: result.pontosGanhos,
+        cliente: result.cliente,
+      };
+    }
 
     // Registrar o evento na Auditoria
     await logAuditEvent({

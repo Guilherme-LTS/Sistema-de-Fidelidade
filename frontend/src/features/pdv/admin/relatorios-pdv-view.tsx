@@ -72,42 +72,61 @@ export function RelatoriosPdvView() {
   const [from, setFrom] = useState(() => toIsoDate(subDays(today, 29)))
   const [to, setTo] = useState(() => toIsoDate(today))
 
+  const isDateRangeInvalid = Boolean(from && to && from > to)
+
   const range = useMemo(
     () => ({
-      from: from ? `${from}T00:00:00.000Z` : undefined,
-      to: to ? `${to}T23:59:59.999Z` : undefined,
+      from: from || undefined,
+      to: to || undefined,
     }),
     [from, to]
   )
 
+  const queriesEnabled = pdvEnabled && !isDateRangeInvalid
+
   const summaryQuery = useQuery({
     queryKey: ["pdv", "reports", "summary", range],
     queryFn: () => pdvApi.getReportsSummary(range),
-    enabled: pdvEnabled,
+    enabled: queriesEnabled,
   })
   const byHourQuery = useQuery({
     queryKey: ["pdv", "reports", "by-hour", range],
     queryFn: () => pdvApi.getReportsSalesByHour(range),
-    enabled: pdvEnabled,
+    enabled: queriesEnabled,
   })
   const loyaltyQuery = useQuery({
     queryKey: ["pdv", "reports", "loyalty", range],
     queryFn: () => pdvApi.getReportsLoyaltyComparison(range),
-    enabled: pdvEnabled,
+    enabled: queriesEnabled,
   })
   const abcQuery = useQuery({
     queryKey: ["pdv", "reports", "abc", range],
     queryFn: () => pdvApi.getReportsAbcProducts(range),
-    enabled: pdvEnabled,
+    enabled: queriesEnabled,
   })
   const exceptionsQuery = useQuery({
     queryKey: ["pdv", "reports", "exceptions", range],
     queryFn: () => pdvApi.getReportsExceptions(range),
-    enabled: pdvEnabled,
+    enabled: queriesEnabled,
   })
 
   if (user && !pdvEnabled) {
     return <PdvDisabledCard tenantName={user.tenant_name} />
+  }
+
+  const hasError =
+    summaryQuery.isError ||
+    byHourQuery.isError ||
+    loyaltyQuery.isError ||
+    abcQuery.isError ||
+    exceptionsQuery.isError
+
+  const refetchAll = () => {
+    void summaryQuery.refetch()
+    void byHourQuery.refetch()
+    void loyaltyQuery.refetch()
+    void abcQuery.refetch()
+    void exceptionsQuery.refetch()
   }
 
   const isLoading =
@@ -207,7 +226,34 @@ export function RelatoriosPdvView() {
         </CardContent>
       </Card>
 
-      {isLoading ? (
+      {isDateRangeInvalid ? (
+        <Card className="border-amber-300 bg-amber-50/60 dark:bg-amber-950/20 p-6 text-center space-y-2">
+          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+            <AlertTriangle className="h-5 w-5" />
+          </div>
+          <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+            Período inválido
+          </p>
+          <p className="text-xs text-amber-800/90 dark:text-amber-300">
+            A data inicial (&quot;De&quot;) não pode ser posterior à data final (&quot;Até&quot;). Ajuste o filtro acima para visualizar os relatórios.
+          </p>
+        </Card>
+      ) : hasError ? (
+        <Card className="border-destructive/30 p-8 text-center space-y-3">
+          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+            <AlertTriangle className="h-5 w-5" />
+          </div>
+          <p className="text-sm font-semibold text-destructive">
+            Não foi possível carregar os relatórios do período.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Verifique sua conexão e tente novamente.
+          </p>
+          <Button variant="outline" size="sm" onClick={refetchAll}>
+            Tentar novamente
+          </Button>
+        </Card>
+      ) : isLoading ? (
         <div className="flex h-64 items-center justify-center">
           <Spinner className="h-8 w-8 text-primary" />
         </div>
@@ -574,6 +620,42 @@ export function RelatoriosPdvView() {
                   </p>
                 </div>
               </div>
+
+              {(exceptions?.cashVariances || exceptions?.cashOutflows) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {exceptions?.cashVariances && (
+                    <div className="rounded-lg border p-4 space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground">Quebras / Sobras de Caixa</p>
+                      <p
+                        className={`font-heading text-xl font-bold tabular-nums ${
+                          exceptions.cashVariances.netVarianceCents < 0
+                            ? "text-destructive"
+                            : exceptions.cashVariances.netVarianceCents > 0
+                              ? "text-primary"
+                              : ""
+                        }`}
+                      >
+                        {formatCentsBRL(exceptions.cashVariances.netVarianceCents)}
+                      </p>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        Quebras: {exceptions.cashVariances.shortageCount}x ({formatCentsBRL(exceptions.cashVariances.shortageCents)}) · Sobras: {exceptions.cashVariances.overageCount}x ({formatCentsBRL(exceptions.cashVariances.overageCents)})
+                      </p>
+                    </div>
+                  )}
+
+                  {exceptions?.cashOutflows && (
+                    <div className="rounded-lg border p-4 space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground">Sangrias e Despesas</p>
+                      <p className="font-heading text-xl font-bold tabular-nums text-accent">
+                        {formatCentsBRL(exceptions.cashOutflows.totalOutflowCents)}
+                      </p>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        Sangrias: {exceptions.cashOutflows.bleedCount}x ({formatCentsBRL(exceptions.cashOutflows.bleedCents)}) · Despesas: {exceptions.cashOutflows.expenseCount}x ({formatCentsBRL(exceptions.cashOutflows.expenseCents)})
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {(exceptions?.byOperator.length ?? 0) > 0 && (
                 <div className="rounded-lg border overflow-x-auto">

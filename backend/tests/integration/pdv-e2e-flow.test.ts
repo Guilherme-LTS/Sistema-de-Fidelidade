@@ -545,6 +545,7 @@ describe("PDV End-to-End Integration Flow", () => {
           productId,
           quantityMillis: 1000,
           notes: "Sem cebola",
+          modifiers: [{ modifierOptionId: reqOptionId, quantity: 1 }],
         },
       }),
     ]);
@@ -626,7 +627,11 @@ describe("PDV End-to-End Integration Flow", () => {
       method: "POST",
       url: `/pdv/orders/${counterOrderId}/items`,
       headers: authHeader(OPERATOR_TOKEN, TENANT_MAIN),
-      payload: { productId, quantityMillis: 1000 },
+      payload: {
+        productId,
+        quantityMillis: 1000,
+        modifiers: [{ modifierOptionId: reqOptionId, quantity: 1 }],
+      },
     });
     expect(addItemRes.statusCode).toBe(201);
     const orderData = addItemRes.json().data;
@@ -829,7 +834,7 @@ describe("PDV End-to-End Integration Flow", () => {
     expect(refundsDb.find((r) => r.refundMethod === "cash")?.amountCents).toBe(5000);
     expect(refundsDb.find((r) => r.refundMethod === "cashback")?.amountCents).toBe(1000);
 
-    // 2. refund_cash_out negativo registrado no turno ativo
+    // 2. refund_cash_out registrado no turno ativo (sinal positivo padronizado via appendCashMovementInTx)
     const refundMovs = await db
       .select()
       .from(cashMovements)
@@ -841,7 +846,7 @@ describe("PDV End-to-End Integration Flow", () => {
         )
       );
     expect(refundMovs.length).toBe(1);
-    expect(refundMovs[0].amountCents).toBe(-5000);
+    expect(refundMovs[0].amountCents).toBe(5000);
 
     // 3. cashback_redemption revertido (saldo restaurado para 2000¢) e lote ganho estornado
     const [redAfter] = await db
@@ -912,7 +917,11 @@ describe("PDV End-to-End Integration Flow", () => {
       method: "POST",
       url: `/pdv/orders/${paidReportOrderId}/items`,
       headers: authHeader(OPERATOR_TOKEN, TENANT_MAIN),
-      payload: { productId, quantityMillis: 1000 },
+      payload: {
+        productId,
+        quantityMillis: 1000,
+        modifiers: [{ modifierOptionId: reqOptionId, quantity: 1 }],
+      },
     });
     expect(addRes.statusCode).toBe(201);
 

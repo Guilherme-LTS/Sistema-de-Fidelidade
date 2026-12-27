@@ -22,7 +22,7 @@ export function PdvDisabledCard({ tenantName }: { tenantName?: string | null }) 
         </CardHeader>
         <CardContent className="flex flex-col sm:flex-row gap-2.5 justify-center">
           <Button asChild className="bg-primary text-primary-foreground">
-            <Link href={routes.admin.configuracoes}>
+            <Link href={`${routes.admin.configuracoes}?tab=cashback`}>
               <Settings className="mr-2 h-4 w-4" />
               Ir para Configurações
             </Link>

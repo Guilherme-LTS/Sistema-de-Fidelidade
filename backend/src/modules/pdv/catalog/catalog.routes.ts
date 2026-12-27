@@ -17,11 +17,13 @@ const lookupQuerySchema = z.object({
   mode: z.enum(["weight", "price"]).optional(),
 });
 
+const MAX_PG_INT = 2_147_483_647;
+
 const createCategorySchema = z.object({
   name: z.string().trim().min(1).max(80),
   color: z.string().trim().max(20).nullable().optional(),
   kdsStationId: z.string().uuid().nullable().optional(),
-  sortOrder: z.number().int().min(0).optional(),
+  sortOrder: z.number().int().min(0).max(MAX_PG_INT).optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -36,8 +38,8 @@ const createProductSchema = z.object({
   description: z.string().max(1000).nullable().optional(),
   imageUrl: z.string().url().max(2000).nullable().optional(),
   unit: z.enum(["UN", "KG", "G", "L", "ML"]).optional(),
-  priceCents: z.number().int().min(0),
-  costCents: z.number().int().min(0).nullable().optional(),
+  priceCents: z.number().int().min(0).max(MAX_PG_INT),
+  costCents: z.number().int().min(0).max(MAX_PG_INT).nullable().optional(),
   ncm: z.string().trim().max(10).nullable().optional(),
   cest: z.string().trim().max(10).nullable().optional(),
   cfopDefault: z.string().trim().max(6).optional(),
@@ -45,24 +47,29 @@ const createProductSchema = z.object({
   originCode: z.number().int().min(0).max(8).optional(),
   taxRules: z.record(z.unknown()).nullable().optional(),
   trackInventory: z.boolean().optional(),
-  stockQuantityMillis: z.number().int().optional(),
-  minStockMillis: z.number().int().min(0).optional(),
+  stockQuantityMillis: z.number().int().min(0).max(MAX_PG_INT).optional(),
+  minStockMillis: z.number().int().min(0).max(MAX_PG_INT).optional(),
   loyaltyEligible: z.boolean().optional(),
   isAlcoholic: z.boolean().optional(),
   isActive: z.boolean().optional(),
   isAvailable: z.boolean().optional(),
-  sortOrder: z.number().int().min(0).optional(),
+  sortOrder: z.number().int().min(0).max(MAX_PG_INT).optional(),
   modifierGroupIds: z.array(z.string().uuid()).optional(),
 });
 
-const updateProductSchema = createProductSchema.partial();
+const updateProductSchema = createProductSchema.omit({ stockQuantityMillis: true }).partial();
 
 const availabilitySchema = z.object({
   isAvailable: z.boolean(),
 });
 
 const stockAdjustSchema = z.object({
-  deltaMillis: z.number().int().refine((v) => v !== 0, "deltaMillis não pode ser zero."),
+  deltaMillis: z
+    .number()
+    .int()
+    .min(-MAX_PG_INT)
+    .max(MAX_PG_INT)
+    .refine((v) => v !== 0, "deltaMillis não pode ser zero."),
   reason: z.enum(["restock", "waste", "audit_adjust"]),
   notes: z.string().max(500).nullable().optional(),
 });
@@ -70,17 +77,17 @@ const stockAdjustSchema = z.object({
 const modifierOptionSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(1).max(80),
-  priceDeltaCents: z.number().int().min(0),
+  priceDeltaCents: z.number().int().min(0).max(MAX_PG_INT),
   linkedProductId: z.string().uuid().nullable().optional(),
   isAvailable: z.boolean().optional(),
   isActive: z.boolean().optional(),
-  sortOrder: z.number().int().min(0).optional(),
+  sortOrder: z.number().int().min(0).max(MAX_PG_INT).optional(),
 });
 
 const createModifierGroupSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  minSelect: z.number().int().min(0).optional(),
-  maxSelect: z.number().int().min(1).optional(),
+  minSelect: z.number().int().min(0).max(MAX_PG_INT).optional(),
+  maxSelect: z.number().int().min(1).max(MAX_PG_INT).optional(),
   allowRepeat: z.boolean().optional(),
   isActive: z.boolean().optional(),
   options: z.array(modifierOptionSchema).optional(),

@@ -401,12 +401,40 @@ export async function authRoutes(app: FastifyInstance) {
 
       const bodySchema = z.object({
         pin: z.string().regex(/^\d{4,6}$/, "O PIN deve conter entre 4 e 6 dígitos numéricos."),
+        currentPin: z
+          .string()
+          .regex(/^\d{4,6}$/, "O PIN atual deve conter entre 4 e 6 dígitos numéricos.")
+          .optional(),
       });
 
-      const { pin } = bodySchema.parse(request.body);
-      const { hashPinAsync } = await import("../../shared/security/pin.js");
+      const { pin, currentPin } = bodySchema.parse(request.body);
+      const {
+        assertStrongPin,
+        assertPinUniqueInTenant,
+        hashPinAsync,
+        verifyPinAsync,
+      } = await import("../../shared/security/pin.js");
       const { eq, and } = await import("drizzle-orm");
       const { tenantUsers } = await import("../../infra/database/schema.js");
+
+      assertStrongPin(pin);
+
+      if (currentPin !== undefined) {
+        const [existingUser] = await db
+          .select({ pinHash: tenantUsers.pinHash })
+          .from(tenantUsers)
+          .where(and(eq(tenantUsers.id, user.tenantUserId), eq(tenantUsers.tenantId, user.tenantId)))
+          .limit(1);
+
+        if (existingUser?.pinHash) {
+          const validCurrent = await verifyPinAsync(currentPin, existingUser.pinHash);
+          if (!validCurrent) {
+            throw new AppError("PIN atual incorreto.", 403, "INVALID_CURRENT_PIN");
+          }
+        }
+      }
+
+      await assertPinUniqueInTenant(user.tenantId, pin, user.tenantUserId);
 
       const pinHash = await hashPinAsync(pin);
 
@@ -449,11 +477,20 @@ export async function authRoutes(app: FastifyInstance) {
 
       const bodySchema = z.object({
         pin: z.string().regex(/^\d{4,6}$/, "O PIN deve conter entre 4 e 6 dígitos numéricos."),
+        staffUserId: z.string().uuid("ID do colaborador inválido.").optional(),
       });
 
-      const { pin } = bodySchema.parse(request.body);
+      const { pin, staffUserId } = bodySchema.parse(request.body);
       const { verifyOperatorPin } = await import("../../shared/security/pin.js");
-      const operator = await verifyOperatorPin(user.tenantId, pin);
+      const { signOperatorToken } = await import("../../shared/security/operator-token.js");
+      const operator = await verifyOperatorPin(user.tenantId, pin, undefined, staffUserId);
+      const operatorToken = signOperatorToken({
+        tenantId: user.tenantId,
+        tenantUserId: operator.id,
+        role: operator.role,
+        maxDiscountBps: operator.maxDiscountBps,
+        name: operator.name,
+      });
 
       return successResponse({
         operator: {
@@ -462,6 +499,7 @@ export async function authRoutes(app: FastifyInstance) {
           role: operator.role,
           maxDiscountBps: operator.maxDiscountBps,
         },
+        operatorToken,
       });
     }
   );

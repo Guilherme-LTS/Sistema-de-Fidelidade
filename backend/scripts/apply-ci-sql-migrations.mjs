@@ -14,6 +14,7 @@ const MIGRATION_FILES = [
   "0013_add_pdv_core_tables.sql",
   "0014_fix_pin_hash_and_rls_policies.sql",
   "0015_p0_hardening_constraints.sql",
+  "0016_p1_rls_and_ledger_hardening.sql",
 ];
 
 async function main() {

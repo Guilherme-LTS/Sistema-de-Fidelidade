@@ -56,5 +56,5 @@ export const corsConfig = {
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Tenant-ID", "X-Supervisor-Pin"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Tenant-ID", "X-Supervisor-Pin", "X-Operator-Token"],
 };

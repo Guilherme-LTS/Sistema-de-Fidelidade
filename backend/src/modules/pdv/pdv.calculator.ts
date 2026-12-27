@@ -31,6 +31,7 @@ export interface OrderTotalsResult {
 export interface ScaleBarcodeConfig {
   pluLength?: 4 | 5;
   mode?: "weight" | "price";
+  productUnit?: string;
 }
 
 export interface ScaleBarcodeResult {
@@ -202,11 +203,14 @@ export function parseScaleEan13Barcode(
     };
   }
 
+  const quantityMillis =
+    config.productUnit?.toUpperCase() === "G" ? parsedValue * 1000 : parsedValue;
+
   return {
     isScaleBarcode: true,
     plu,
     weightGrams: parsedValue,
-    quantityMillis: parsedValue,
+    quantityMillis,
   };
 }
 

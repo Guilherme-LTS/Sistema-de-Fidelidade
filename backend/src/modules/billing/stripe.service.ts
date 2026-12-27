@@ -301,6 +301,11 @@ class StripeService {
               stripeSubscriptionLastEventAt: stripeEventTs,
               stripeBillingCachedDetails: null,
               stripeBillingLastSyncedAt: null,
+              ...(subscription.status === "past_due"
+                ? { pastDueSince: existing.pastDueSince || new Date().toISOString() }
+                : ["active", "trialing", "canceled"].includes(subscription.status)
+                  ? { pastDueSince: null }
+                  : {}),
             })
             .where(eq(tenants.id, tenantId));
         });
@@ -594,6 +599,10 @@ class StripeService {
           : null;
 
         const isExpired = sub.status === "canceled";
+        const needsPastDueSync =
+          sub.status === "past_due"
+            ? !tenant.pastDueSince
+            : ["active", "trialing", "canceled"].includes(sub.status) && Boolean(tenant.pastDueSince);
 
         if (
           tenant.subscriptionStatus !== sub.status ||
@@ -602,7 +611,8 @@ class StripeService {
           dbPeriodEnd !== (isExpired ? null : stripePeriodEnd) ||
           (isExpired && tenant.stripeSubscriptionId !== null) ||
           tenant.stripeSubscriptionId !== (isExpired ? null : sub.id) ||
-          !tenant.stripeSubscriptionLastEventAt
+          !tenant.stripeSubscriptionLastEventAt ||
+          needsPastDueSync
         ) {
           updatePayload.subscriptionStatus = sub.status;
           updatePayload.subscriptionCurrentPeriodEnd = isExpired ? null : stripePeriodEnd;
@@ -610,6 +620,11 @@ class StripeService {
           updatePayload.cancelAtPeriodEnd = isExpired ? false : (sub.cancel_at_period_end ?? false);
           updatePayload.stripeSubscriptionId = isExpired ? null : sub.id;
           updatePayload.stripeSubscriptionLastEventAt = nowUnix;
+          if (sub.status === "past_due") {
+            updatePayload.pastDueSince = tenant.pastDueSince || new Date().toISOString();
+          } else if (["active", "trialing", "canceled"].includes(sub.status)) {
+            updatePayload.pastDueSince = null;
+          }
           console.log(`[JIT Sync] Divergência identificada no tenant ${tenantId}. Atualizando campos locais da assinatura...`);
         }
       }
@@ -741,6 +756,11 @@ class StripeService {
           stripeSubscriptionLastEventAt: stripeEventTs,
           stripeBillingCachedDetails: null,
           stripeBillingLastSyncedAt: null,
+          ...(updatedSub.status === "past_due"
+            ? { pastDueSince: tenant.pastDueSince || new Date().toISOString() }
+            : ["active", "trialing", "canceled"].includes(updatedSub.status)
+              ? { pastDueSince: null }
+              : {}),
         })
         .where(eq(tenants.id, tenantId));
     });
@@ -779,6 +799,11 @@ class StripeService {
           stripeSubscriptionLastEventAt: stripeEventTs,
           stripeBillingCachedDetails: null,
           stripeBillingLastSyncedAt: null,
+          ...(updatedSub.status === "past_due"
+            ? { pastDueSince: tenant.pastDueSince || new Date().toISOString() }
+            : ["active", "trialing", "canceled"].includes(updatedSub.status)
+              ? { pastDueSince: null }
+              : {}),
         })
         .where(eq(tenants.id, tenantId));
     });
@@ -833,6 +858,11 @@ class StripeService {
           stripeSubscriptionLastEventAt: stripeEventTs,
           stripeBillingCachedDetails: null,
           stripeBillingLastSyncedAt: null,
+          ...(updatedSub.status === "past_due"
+            ? { pastDueSince: tenant.pastDueSince || new Date().toISOString() }
+            : ["active", "trialing", "canceled"].includes(updatedSub.status)
+              ? { pastDueSince: null }
+              : {}),
         })
         .where(eq(tenants.id, tenantId));
     });

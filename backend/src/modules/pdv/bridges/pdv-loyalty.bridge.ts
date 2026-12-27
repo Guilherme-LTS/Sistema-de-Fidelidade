@@ -293,6 +293,15 @@ export class PdvLoyaltyBridge {
     const validAuthUserId = sanitizeUuid(input.authUserId);
     const deferredNotifications: PdvDeferredNotification[] = [];
 
+    // 0. Bloquear resgate de cashback quando nenhum item do pedido for elegível
+    if (cashbackRedeemCents > 0 && eligibleLoyaltyCents <= 0) {
+      throw new AppError(
+        "Nenhum item deste pedido é elegível para resgate de cashback.",
+        400,
+        "NO_ELIGIBLE_LOYALTY_ITEMS"
+      );
+    }
+
     // 1. Cashback ativo OU pedido possui resgate de cashback (CDC compliance mesmo se cashback desligado)
     if (tenant.cashbackEnabled || cashbackRedeemCents > 0) {
       const grossOrderCents =

@@ -77,6 +77,8 @@ interface CheckoutModalProps {
   localItems?: LocalCartItemForCheckout[]
   channel?: PdvOrderChannel
   discountCents?: number
+  discountReason?: string | null
+  discountSupervisorPin?: string | null
   initialCpf?: string
   initialWallet?: CashbackWallet | null
   onSuccess: (info: {
@@ -110,6 +112,8 @@ export function CheckoutModal({
   localItems = [],
   channel = "counter",
   discountCents = 0,
+  discountReason = null,
+  discountSupervisorPin = null,
   initialCpf = "",
   initialWallet = null,
   onSuccess,
@@ -134,7 +138,7 @@ export function CheckoutModal({
   const [loadingWallet, setLoadingWallet] = useState(false)
   const [walletError, setWalletError] = useState<string | null>(null)
   const [customerName, setCustomerName] = useState("")
-  const [lgpdConsent, setLgpdConsent] = useState(true)
+  const [lgpdConsent, setLgpdConsent] = useState(false)
 
   const [redeemEnabled, setRedeemEnabled] = useState(false)
   const [redeemInput, setRedeemInput] = useState("")
@@ -180,8 +184,39 @@ export function CheckoutModal({
       alreadyPaidCents
   )
 
+  const eligibleLoyaltyCents = useMemo(() => {
+    if (existingOrder) {
+      return Math.max(0, existingOrder.eligibleLoyaltyCents ?? 0)
+    }
+    const rawEligible = localItems.reduce((sum, it) => {
+      if (!it.loyaltyEligible) return sum
+      const mods = it.modifiers.reduce(
+        (mSum, m) => mSum + m.priceDeltaCents * m.quantity,
+        0
+      )
+      return sum + Math.round(((it.unitPriceCents + mods) * it.quantityMillis) / 1000)
+    }, 0)
+    if (grossSubtotalCents <= 0 || rawEligible <= 0) return 0
+    const propDiscount = Math.round(
+      (effectiveDiscountCents * rawEligible) / grossSubtotalCents
+    )
+    return Math.max(0, rawEligible - propDiscount)
+  }, [existingOrder, localItems, grossSubtotalCents, effectiveDiscountCents])
+
+  const paidByEntriesCents = useMemo(
+    () => payments.reduce((sum, p) => sum + p.amountCents, 0),
+    [payments]
+  )
+
+  const isPartialPayment = Boolean(
+    existingOrder &&
+      paidByEntriesCents > 0 &&
+      paidByEntriesCents < baseOrderTotalCents
+  )
+
   const cashbackAllowedOnline = Boolean(
     isOnline &&
+      !isPartialPayment &&
       wallet?.modules.cashbackEnabled &&
       wallet.availableCents > 0 &&
       wallet.status !== "not_found"
@@ -190,13 +225,19 @@ export function CheckoutModal({
   const maxRedeemCents = useMemo(() => {
     if (!cashbackAllowedOnline || !wallet) return 0
     const minOrder = wallet.settings.minOrderForRedemptionCents ?? 0
-    if (baseOrderTotalCents < minOrder) return 0
+    if (eligibleLoyaltyCents < minOrder) return 0
     const maxPercentCap = Math.floor(
-      (baseOrderTotalCents * (wallet.settings.maxRedemptionPercentBps ?? 10000)) /
+      (eligibleLoyaltyCents * (wallet.settings.maxRedemptionPercentBps ?? 10000)) /
         10000
     )
-    return Math.max(0, Math.min(wallet.availableCents, maxPercentCap, baseOrderTotalCents))
-  }, [cashbackAllowedOnline, wallet, baseOrderTotalCents])
+    const rawMax = Math.max(
+      0,
+      Math.min(wallet.availableCents, maxPercentCap, baseOrderTotalCents)
+    )
+    const minRedemption = wallet.settings.minRedemptionCents ?? 0
+    if (rawMax < minRedemption) return 0
+    return rawMax
+  }, [cashbackAllowedOnline, wallet, eligibleLoyaltyCents, baseOrderTotalCents])
 
   const appliedRedeemCents = useMemo(() => {
     if (!redeemEnabled || !cashbackAllowedOnline || maxRedeemCents <= 0) return 0
@@ -214,12 +255,20 @@ export function CheckoutModal({
       appliedRedeemCents >= wallet.settings.requirePinAboveCents
   )
 
-  const paidByEntriesCents = useMemo(
-    () => payments.reduce((sum, p) => sum + p.amountCents, 0),
-    [payments]
+  const remainingCents = Math.max(0, netDueCents - paidByEntriesCents)
+  const overpaidCents = Math.max(0, paidByEntriesCents - netDueCents)
+  const canSubmitPartial = Boolean(
+    existingOrder &&
+      paidByEntriesCents > 0 &&
+      paidByEntriesCents < netDueCents &&
+      overpaidCents === 0
   )
 
-  const remainingCents = Math.max(0, netDueCents - paidByEntriesCents)
+  const cleanCpfDigits = cpf.replace(/\D/g, "")
+  const hasValidCpfEntered = cleanCpfDigits.length === 11 && isValidCPF(cleanCpfDigits)
+  const showInlineLgpd = Boolean(
+    hasValidCpfEntered && (!isOnline || wallet?.status === "not_found")
+  )
 
   const changeFromEntriesCents = useMemo(
     () =>
@@ -266,7 +315,7 @@ export function CheckoutModal({
     setWallet(initialWallet)
     setWalletError(null)
     setCustomerName("")
-    setLgpdConsent(true)
+    setLgpdConsent(false)
     setRedeemEnabled(false)
     setRedeemInput("")
     setOtpPin("")
@@ -285,13 +334,13 @@ export function CheckoutModal({
     }
   }, [open, remainingCents, payments.length, amountInput])
 
-  // Ensure redemption turns off immediately if going offline
+  // Ensure redemption turns off immediately if going offline or switching to partial payment
   useEffect(() => {
-    if (!isOnline && redeemEnabled) {
+    if ((!isOnline || isPartialPayment) && redeemEnabled) {
       setRedeemEnabled(false)
       setRedeemInput("")
     }
-  }, [isOnline, redeemEnabled])
+  }, [isOnline, isPartialPayment, redeemEnabled])
 
   const handleLookupCpf = useCallback(async (rawCpf: string) => {
     const clean = rawCpf.replace(/\D/g, "")
@@ -393,6 +442,12 @@ export function CheckoutModal({
       toast.error("Adicione ao menos um item ao pedido.")
       return
     }
+    if (overpaidCents > 0) {
+      toast.error(
+        `Pagamento excede o total líquido em ${formatCentsBRL(overpaidCents)}. Ajuste os lançamentos.`
+      )
+      return
+    }
     if (requiresOtp && otpPin.trim().length < 4) {
       toast.error("Informe o código PIN OTP do cliente para abater o cashback.")
       return
@@ -400,34 +455,44 @@ export function CheckoutModal({
 
     const cleanCpf = cpf.replace(/\D/g, "")
     const validCpf = cleanCpf.length === 11 && isValidCPF(cleanCpf) ? cleanCpf : null
+    const needsLgpdForCpf = Boolean(
+      validCpf && (!isOnline || wallet?.status === "not_found")
+    )
+    const effectiveCpf = needsLgpdForCpf && !lgpdConsent ? null : validCpf
+    const effectiveCustomerName = effectiveCpf ? customerName.trim() || null : null
+    const effectiveLgpdConsent = effectiveCpf ? lgpdConsent : false
 
-    if (wallet?.status === "not_found" && validCpf && !lgpdConsent) {
-      toast.error("Confirme o consentimento LGPD para cadastrar o novo cliente.")
-      return
+    if (needsLgpdForCpf && !lgpdConsent) {
+      toast.info("Sem consentimento LGPD: venda registrada sem vínculo de CPF.")
     }
 
     // Build final payments list (auto-applies current selected method if operator hit Enter directly)
     let finalPayments: PaymentEntry[] = [...payments]
+    let submitPartial = false
     if (remainingCents > 0) {
-      const tendered = currentInputCents > 0 ? currentInputCents : remainingCents
-      const applied =
-        selectedMethod === "cash"
-          ? Math.min(tendered, remainingCents)
-          : Math.min(tendered, remainingCents)
-      if (applied < remainingCents) {
-        handleAddPayment()
-        toast.info(`Adicionado ${PAYMENT_METHOD_LABEL[selectedMethod]} (${formatCentsBRL(applied)}). Informe o restante.`)
-        return
+      if (canSubmitPartial) {
+        submitPartial = true
+      } else {
+        const tendered = currentInputCents > 0 ? currentInputCents : remainingCents
+        const applied =
+          selectedMethod === "cash"
+            ? Math.min(tendered, remainingCents)
+            : Math.min(tendered, remainingCents)
+        if (applied < remainingCents) {
+          handleAddPayment()
+          toast.info(`Adicionado ${PAYMENT_METHOD_LABEL[selectedMethod]} (${formatCentsBRL(applied)}). Informe o restante.`)
+          return
+        }
+        finalPayments = [
+          ...finalPayments,
+          {
+            id: safeUuid(),
+            method: selectedMethod,
+            amountCents: applied,
+            tenderedCents: selectedMethod === "cash" ? tendered : applied,
+          },
+        ]
       }
-      finalPayments = [
-        ...finalPayments,
-        {
-          id: safeUuid(),
-          method: selectedMethod,
-          amountCents: applied,
-          tenderedCents: selectedMethod === "cash" ? tendered : applied,
-        },
-      ]
     }
 
     submittingRef.current = true
@@ -460,9 +525,9 @@ export function CheckoutModal({
             channel,
             terminalId: activeTerminal?.id ?? null,
             cashShiftId: activeShift.id,
-            customerDocument: validCpf,
-            customerName: customerName.trim() || null,
-            lgpdConsent: wallet?.status === "not_found" ? lgpdConsent : true,
+            customerDocument: effectiveCpf,
+            customerName: effectiveCustomerName,
+            lgpdConsent: effectiveLgpdConsent,
             discountCents,
             items: localItems.map((it) => ({
               productId: it.productId,
@@ -497,8 +562,8 @@ export function CheckoutModal({
             terminalId: activeTerminal?.id ?? null,
             cashShiftId: activeShift.id,
             customerId: null,
-            customerDocumentSnapshot: validCpf,
-            customerNameSnapshot: customerName.trim() || null,
+            customerDocumentSnapshot: effectiveCpf,
+            customerNameSnapshot: effectiveCustomerName,
             status: "paid",
             deliveryStatus: null,
             subtotalCents: grossSubtotalCents,
@@ -650,7 +715,10 @@ export function CheckoutModal({
             orderId,
             {
               discountCents,
-              reason: "Desconto aplicado no caixa",
+              reason: discountReason?.trim() || "Desconto aplicado no caixa",
+              ...(discountSupervisorPin
+                ? { supervisorPin: discountSupervisorPin }
+                : {}),
             },
             { skipAuthRedirect: true }
           )
@@ -661,18 +729,20 @@ export function CheckoutModal({
         orderId,
         {
           cashShiftId: activeShift.id,
-          customerDocument: validCpf,
-          customerName: customerName.trim() || null,
-          lgpdConsent: wallet?.status === "not_found" ? lgpdConsent : true,
-          cashbackRedeemCents: isOnline ? appliedRedeemCents : 0,
+          customerDocument: effectiveCpf,
+          customerName: effectiveCustomerName,
+          lgpdConsent: effectiveLgpdConsent,
+          cashbackRedeemCents: isOnline && !submitPartial ? appliedRedeemCents : 0,
           hybridEarnChoice:
+            !submitPartial &&
             wallet?.modules.cashbackEnabled &&
             wallet.modules.loyaltyEnabled &&
             wallet.settings.hybridEarnMode === "choose_at_checkout"
               ? hybridChoice
               : undefined,
-          customerPinCode: requiresOtp ? otpPin.trim() : null,
+          customerPinCode: requiresOtp && !submitPartial ? otpPin.trim() : null,
           firePendingToKds: true,
+          ...(submitPartial ? { allowPartial: true } : {}),
           payments: finalPayments.map((p) => ({
             method: p.method,
             amountCents: p.amountCents,
@@ -719,6 +789,7 @@ export function CheckoutModal({
     activeShift,
     existingOrder,
     localItems,
+    overpaidCents,
     requiresOtp,
     otpPin,
     cpf,
@@ -726,6 +797,7 @@ export function CheckoutModal({
     lgpdConsent,
     payments,
     remainingCents,
+    canSubmitPartial,
     currentInputCents,
     selectedMethod,
     handleAddPayment,
@@ -735,6 +807,8 @@ export function CheckoutModal({
     activeTerminal,
     customerName,
     discountCents,
+    discountReason,
+    discountSupervisorPin,
     baseOrderTotalCents,
     refreshPendingOps,
     receiptMode,
@@ -777,6 +851,7 @@ export function CheckoutModal({
   }, [open, handleCompleteSale])
 
   const estCashbackEarnCents = useMemo(() => {
+    if (isPartialPayment) return 0
     if (!wallet?.modules.cashbackEnabled || !wallet.settings.rateBps) return 0
     if (
       appliedRedeemCents > 0 &&
@@ -784,13 +859,16 @@ export function CheckoutModal({
     ) {
       return 0
     }
-    return Math.floor((netDueCents * wallet.settings.rateBps) / 10000)
-  }, [wallet, appliedRedeemCents, netDueCents])
+    const base = Math.max(0, eligibleLoyaltyCents - appliedRedeemCents)
+    return Math.floor((base * wallet.settings.rateBps) / 10000)
+  }, [isPartialPayment, wallet, appliedRedeemCents, eligibleLoyaltyCents])
 
   const estPointsEarn = useMemo(() => {
+    if (isPartialPayment) return 0
     if (!wallet?.modules.loyaltyEnabled || !wallet.modules.pointsConversionReal) return 0
-    return Math.floor(netDueCents / 100 / wallet.modules.pointsConversionReal)
-  }, [wallet, netDueCents])
+    const base = Math.max(0, eligibleLoyaltyCents - appliedRedeemCents)
+    return Math.floor(base / 100 / wallet.modules.pointsConversionReal)
+  }, [isPartialPayment, wallet, eligibleLoyaltyCents, appliedRedeemCents])
 
   const showHybridChooser =
     wallet?.modules.cashbackEnabled &&
@@ -1029,11 +1107,13 @@ export function CheckoutModal({
               </div>
             )}
 
-            {/* New CPF Inline LGPD */}
-            {wallet?.status === "not_found" && (
+            {/* New CPF or Offline CPF Inline LGPD */}
+            {showInlineLgpd && (
               <div className="space-y-3 rounded-xl border border-accent/30 bg-accent/5 p-4">
                 <p className="text-xs font-bold uppercase tracking-wide text-[#C25614] dark:text-accent">
-                  Novo cliente Pontus — cadastro rápido
+                  {wallet?.status === "not_found"
+                    ? "Novo cliente Pontus — cadastro rápido"
+                    : "Consentimento LGPD (modo offline)"}
                 </p>
                 <Input
                   value={customerName}
@@ -1041,13 +1121,19 @@ export function CheckoutModal({
                   placeholder="Nome do cliente (opcional)"
                   className="h-11 bg-background"
                 />
-                <label className="flex cursor-pointer items-center gap-2.5 text-xs text-foreground">
+                <label className="flex cursor-pointer items-start gap-2.5 text-xs text-foreground">
                   <Checkbox
                     checked={lgpdConsent}
                     onCheckedChange={(v) => setLgpdConsent(Boolean(v))}
+                    className="mt-0.5"
                   />
                   <span>
-                    Cliente autoriza cadastro no programa de fidelidade (LGPD).
+                    Cliente autoriza cadastro no programa de fidelidade (LGPD Art. 8º).{" "}
+                    {!lgpdConsent && (
+                      <span className="text-muted-foreground">
+                        (Se desmarcado, a venda será concluída sem vincular o CPF.)
+                      </span>
+                    )}
                   </span>
                 </label>
               </div>
@@ -1281,10 +1367,34 @@ export function CheckoutModal({
               </button>
             </div>
 
+            {overpaidCents > 0 && (
+              <div className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs font-semibold text-destructive">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>
+                  Pagamento excede o total líquido em{" "}
+                  <strong className="tabular-nums">{formatCentsBRL(overpaidCents)}</strong>. Remova
+                  ou ajuste os lançamentos antes de concluir.
+                </span>
+              </div>
+            )}
+
+            {canSubmitPartial && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>
+                  <strong>Pagamento parcial:</strong> será registrado{" "}
+                  <span className="tabular-nums">{formatCentsBRL(paidByEntriesCents)}</span> e
+                  restará{" "}
+                  <span className="tabular-nums">{formatCentsBRL(remainingCents)}</span> em aberto.
+                  Resgate e acúmulo de cashback ficam desabilitados neste lançamento.
+                </span>
+              </div>
+            )}
+
             {/* Giant CTA */}
             <Button
               type="button"
-              disabled={submitting || !activeShift}
+              disabled={submitting || !activeShift || overpaidCents > 0}
               onClick={() => void handleCompleteSale()}
               className="mt-auto h-16 w-full bg-accent text-lg font-bold text-white hover:bg-accent/90"
             >
@@ -1292,6 +1402,13 @@ export function CheckoutModal({
                 <>
                   <Loader2 className="mr-2 h-5 w-5 animate-spin" />
                   Finalizando...
+                </>
+              ) : canSubmitPartial ? (
+                <>
+                  <Check className="mr-2 h-6 w-6" />
+                  <span className="tabular-nums">
+                    PAGAMENTO PARCIAL {formatCentsBRL(paidByEntriesCents)}
+                  </span>
                 </>
               ) : (
                 <>

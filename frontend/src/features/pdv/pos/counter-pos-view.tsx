@@ -24,6 +24,9 @@ import { toast } from "sonner"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -62,6 +65,16 @@ import {
   safeUuid,
 } from "./pdv-order-actions"
 
+const KDS_ITEM_STATUS_LABEL: Record<string, string> = {
+  pending: "Pendente",
+  sent: "Enviado",
+  in_progress: "Preparando",
+  preparing: "Preparando",
+  ready: "Pronto",
+  served: "Entregue",
+  canceled: "Cancelado",
+}
+
 export function CounterPosView() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -70,11 +83,14 @@ export function CounterPosView() {
 
   const {
     activeShift,
+    activeOperator,
     isShiftLoading,
     catalog,
     isCatalogLoading,
     isOnline,
     soundMuted,
+    cashModalOpen,
+    pinModalOpen,
     setActiveOrderId,
     setCartHasItems,
   } = usePdv()
@@ -92,6 +108,10 @@ export function CounterPosView() {
   const [localCart, setLocalCart] = useState<LocalCartItemForCheckout[]>([])
   const [selectedCartIdx, setSelectedCartIdx] = useState<number>(-1)
   const [discountCents, setDiscountCents] = useState(0)
+  const [discountMeta, setDiscountMeta] = useState<{
+    reason: string | null
+    supervisorPin: string | null
+  }>({ reason: null, supervisorPin: null })
 
   // Active backend order (when ?orderId=... from Mesas/Comandas)
   const [activeOrder, setActiveOrder] = useState<PdvOrder | null>(null)
@@ -110,6 +130,18 @@ export function CounterPosView() {
   const [checkoutOpen, setCheckoutOpen] = useState(false)
   const [discountModalOpen, setDiscountModalOpen] = useState(false)
   const [discountInput, setDiscountInput] = useState("")
+  const [discountReasonInput, setDiscountReasonInput] = useState("")
+  const [discountPinInput, setDiscountPinInput] = useState("")
+
+  // Cancel sent kitchen item mini-modal (P1-22-FE)
+  const [cancelItemTarget, setCancelItemTarget] = useState<{
+    itemId: string
+    productName: string
+  } | null>(null)
+  const [cancelItemReason, setCancelItemReason] = useState("")
+  const [cancelItemProduced, setCancelItemProduced] = useState(false)
+  const [cancelItemPin, setCancelItemPin] = useState("")
+  const [cancelingItem, setCancelingItem] = useState(false)
 
   // Visual flash on barcode scan
   const [scanFlash, setScanFlash] = useState<"ok" | "error" | null>(null)
@@ -158,6 +190,8 @@ export function CounterPosView() {
   useEffect(() => {
     setCartHasItems(localCart.length > 0)
   }, [localCart.length, setCartHasItems])
+
+  useEffect(() => () => setCartHasItems(false), [setCartHasItems])
 
   // Warn beforeunload when local cart has items
   useEffect(() => {
@@ -316,7 +350,7 @@ export function CounterPosView() {
     (selection: CustomizedCartSelection) => {
       void pushSelectionToCart(
         selection.product,
-        selection.quantity * 1000,
+        Math.round(selection.quantity * 1000),
         selection.modifiers,
         selection.notes,
         editingCartItemId
@@ -345,20 +379,37 @@ export function CounterPosView() {
 
       // 2. Scale EAN-13 prefix 2 parser
       if (!product) {
-        const parsed = parseScaleEan13Barcode(code, { mode: "price" })
-        if (parsed) {
-          const pluNoZero = parsed.plu.replace(/^0+/, "")
-          product = products.find(
-            (p) =>
-              p.sku === parsed.plu ||
-              p.sku === pluNoZero ||
-              p.barcode?.startsWith(`2${parsed.plu}`)
-          )
-          if (product && parsed.totalCents && product.priceCents > 0) {
-            quantityMillis = Math.max(
-              1,
-              Math.round((parsed.totalCents / product.priceCents) * 1000)
+        const probe = parseScaleEan13Barcode(code, { mode: "price" })
+        if (probe) {
+          const pluNoZero = probe.plu.replace(/^0+/, "")
+          product = products.find((p) => {
+            const skuNorm = p.sku?.replace(/^0+/, "")
+            const barcodeNorm = p.barcode?.replace(/^0+/, "")
+            return (
+              p.sku === probe.plu ||
+              (pluNoZero.length > 0 && skuNorm === pluNoZero) ||
+              p.barcode === probe.plu ||
+              (pluNoZero.length > 0 && barcodeNorm === pluNoZero) ||
+              p.barcode?.startsWith(`2${probe.plu}`)
             )
+          })
+          const isWeightUnit =
+            product?.unit === "KG" || product?.unit === "G"
+          const parsed = parseScaleEan13Barcode(code, {
+            mode: isWeightUnit ? "weight" : "price",
+          })
+          if (product && parsed) {
+            if (parsed.mode === "weight" && parsed.quantityMillis) {
+              quantityMillis =
+                product.unit === "G"
+                  ? parsed.quantityMillis * 1000
+                  : parsed.quantityMillis
+            } else if (parsed.totalCents && product.priceCents > 0) {
+              quantityMillis = Math.max(
+                1,
+                Math.round((parsed.totalCents / product.priceCents) * 1000)
+              )
+            }
           }
         }
       }
@@ -379,28 +430,89 @@ export function CounterPosView() {
 
       playScannerBeep("ok", soundMuted)
       triggerScanFlash("ok")
-      void pushSelectionToCart(product, quantityMillis, [], "")
+      if (productHasModifiers(product)) {
+        setEditingCartItemId(null)
+        setCustomizingProduct(product)
+      } else {
+        void pushSelectionToCart(product, quantityMillis, [], "")
+      }
       setSearch("")
     },
-    [products, soundMuted, pushSelectionToCart]
+    [products, soundMuted, productHasModifiers, pushSelectionToCart]
   )
 
   const modalOpen =
-    Boolean(customizingProduct) || checkoutOpen || discountModalOpen
+    Boolean(customizingProduct) ||
+    checkoutOpen ||
+    discountModalOpen ||
+    Boolean(cancelItemTarget) ||
+    cashModalOpen ||
+    pinModalOpen
 
-  useBarcodeScanner(handleBarcodeScan, Boolean(activeShift) && !modalOpen)
+  useBarcodeScanner(
+    handleBarcodeScan,
+    (Boolean(activeShift) || Boolean(orderIdParam)) && !modalOpen
+  )
 
   // Cart item quantity & removal
-  const handleAdjustLocalQty = (localId: string, deltaUnits: number) => {
-    setLocalCart((prev) =>
-      prev
-        .map((it) =>
-          it.localId === localId
-            ? { ...it, quantityMillis: it.quantityMillis + deltaUnits * 1000 }
-            : it
-        )
-        .filter((it) => it.quantityMillis > 0)
-    )
+  const handleAdjustLocalQty = useCallback(
+    (localId: string, deltaUnits: number) => {
+      if (deltaUnits > 0) {
+        const current = localCart.find((it) => it.localId === localId)
+        const catalogProduct = current
+          ? products.find((p) => p.id === current.productId)
+          : undefined
+        if (catalogProduct && !catalogProduct.isAvailable) {
+          toast.error(`${catalogProduct.name} está ESGOTADO (Modo 86).`)
+          return
+        }
+      }
+      setLocalCart((prev) =>
+        prev
+          .map((it) =>
+            it.localId === localId
+              ? { ...it, quantityMillis: it.quantityMillis + deltaUnits * 1000 }
+              : it
+          )
+          .filter((it) => it.quantityMillis > 0)
+      )
+    },
+    [localCart, products]
+  )
+
+  const handleConfirmCancelOrderItem = async () => {
+    if (!activeOrder || !cancelItemTarget) return
+    if (cancelItemReason.trim().length < 5) {
+      toast.error("Informe o motivo do cancelamento (mínimo 5 caracteres).")
+      return
+    }
+    if (!/^\d{4,6}$/.test(cancelItemPin)) {
+      toast.error("Informe o PIN de supervisor (4 a 6 dígitos).")
+      return
+    }
+    setCancelingItem(true)
+    try {
+      const ord = await removeOrderItemExact(
+        activeOrder.id,
+        cancelItemTarget.itemId,
+        {
+          reason: cancelItemReason.trim(),
+          wasProduced: cancelItemProduced,
+          supervisorPin: cancelItemPin,
+        }
+      )
+      setActiveOrder(ord)
+      setCancelItemTarget(null)
+      setCancelItemReason("")
+      setCancelItemProduced(false)
+      setCancelItemPin("")
+      toast.success("Item cancelado com registro de auditoria.")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao cancelar item.")
+      setCancelItemPin("")
+    } finally {
+      setCancelingItem(false)
+    }
   }
 
   const handleAdjustOrderItemQty = async (itemId: string, nextMillis: number) => {
@@ -501,13 +613,48 @@ export function CounterPosView() {
     setCheckoutOpen(true)
   }, [activeCartCount])
 
+  const parsedDiscountCents = parseReaisToCents(discountInput)
+  const effectivePreviewDiscountCents = activeOrder
+    ? parsedDiscountCents
+    : Math.min(parsedDiscountCents, localSubtotalCents)
+  const appliedDiscountBps =
+    displaySubtotalCents > 0
+      ? Math.round((effectivePreviewDiscountCents * 10000) / displaySubtotalCents)
+      : 0
+  const maxOperatorDiscountBps = activeOperator?.maxDiscountBps ?? 0
+  const discountExceedsLimit =
+    effectivePreviewDiscountCents > 0 && appliedDiscountBps > maxOperatorDiscountBps
+
   const handleApplyQuickDiscount = async () => {
-    const cents = parseReaisToCents(discountInput)
+    const cents = effectivePreviewDiscountCents
+    if (discountExceedsLimit) {
+      if (!isOnline) {
+        toast.error(
+          "Desconto acima da sua alçada exige conexão para validar o PIN do supervisor."
+        )
+        return
+      }
+      if (discountReasonInput.trim().length < 5) {
+        toast.error("Informe o motivo do desconto (mínimo 5 caracteres).")
+        return
+      }
+      if (!/^\d{4,6}$/.test(discountPinInput)) {
+        toast.error("Informe o PIN de supervisor (4 a 6 dígitos).")
+        return
+      }
+    }
+
     if (activeOrder) {
       try {
         const ord = await pdvApi.applyOrderDiscount(
           activeOrder.id,
-          { discountCents: cents, reason: "Desconto manual rápido" },
+          {
+            discountCents: cents,
+            reason: discountReasonInput.trim() || "Desconto manual rápido",
+            ...(discountExceedsLimit && discountPinInput
+              ? { supervisorPin: discountPinInput }
+              : {}),
+          },
           { skipAuthRedirect: true }
         )
         setActiveOrder(ord)
@@ -517,9 +664,38 @@ export function CounterPosView() {
         return
       }
     } else {
-      setDiscountCents(Math.min(cents, localSubtotalCents))
-      toast.success(`Desconto de ${formatCentsBRL(Math.min(cents, localSubtotalCents))} aplicado.`)
+      setDiscountCents(cents)
+      setDiscountMeta({
+        reason: discountReasonInput.trim() || null,
+        supervisorPin: discountExceedsLimit ? discountPinInput : null,
+      })
+      toast.success(`Desconto de ${formatCentsBRL(cents)} aplicado.`)
     }
+    setDiscountReasonInput("")
+    setDiscountPinInput("")
+    setDiscountModalOpen(false)
+  }
+
+  const handleRemoveQuickDiscount = async () => {
+    if (activeOrder) {
+      try {
+        const ord = await pdvApi.applyOrderDiscount(
+          activeOrder.id,
+          { discountCents: 0 },
+          { skipAuthRedirect: true }
+        )
+        setActiveOrder(ord)
+        toast.success("Desconto removido.")
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Erro ao remover desconto.")
+        return
+      }
+    }
+    setDiscountInput("0,00")
+    setDiscountCents(0)
+    setDiscountMeta({ reason: null, supervisorPin: null })
+    setDiscountReasonInput("")
+    setDiscountPinInput("")
     setDiscountModalOpen(false)
   }
 
@@ -594,6 +770,7 @@ export function CounterPosView() {
     activeOrder,
     localCart,
     selectedCartIdx,
+    handleAdjustLocalQty,
   ])
 
   const editingItem = useMemo(
@@ -613,7 +790,7 @@ export function CounterPosView() {
     )
   }
 
-  if (!activeShift) {
+  if (!activeShift && !orderIdParam) {
     return <CashClosedGate />
   }
 
@@ -639,7 +816,7 @@ export function CounterPosView() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && search.trim()) {
+                if (e.key === "Enter" && /^\d{4,14}$/.test(search.trim())) {
                   handleBarcodeScan(search)
                 }
               }}
@@ -868,6 +1045,7 @@ export function CounterPosView() {
                 onClick={() => {
                   setLocalCart([])
                   setDiscountCents(0)
+                  setDiscountMeta({ reason: null, supervisorPin: null })
                 }}
                 className="h-9 text-xs text-destructive hover:text-destructive"
               >
@@ -988,74 +1166,111 @@ export function CounterPosView() {
               <div className="space-y-2">
                 {(activeOrder.items ?? [])
                   .filter((i) => !i.canceledAt)
-                  .map((item) => (
-                    <div
-                      key={item.id}
-                      className="rounded-xl border bg-background p-2.5"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-foreground">
-                            <span className="tabular-nums">
-                              {formatQty(item.quantityMillis)}x
-                            </span>{" "}
-                            {item.productNameSnapshot}
-                          </p>
-                          {(item.modifiers ?? []).length > 0 && (
-                            <p className="text-[11px] text-muted-foreground">
-                              {(item.modifiers ?? [])
-                                .map((m) => m.nameSnapshot)
-                                .join(", ")}
+                  .map((item) => {
+                    const isSentToKitchen = item.kdsStatus !== "pending"
+                    const itemProduct = item.productId
+                      ? products.find((p) => p.id === item.productId)
+                      : undefined
+                    const itemUnavailable = Boolean(itemProduct && !itemProduct.isAvailable)
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border bg-background p-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-foreground">
+                              <span className="tabular-nums">
+                                {formatQty(item.quantityMillis)}x
+                              </span>{" "}
+                              {item.productNameSnapshot}
                             </p>
-                          )}
-                          {item.notes && (
-                            <p className="text-[11px] font-semibold uppercase text-[#C25614] dark:text-accent">
-                              » {item.notes}
-                            </p>
-                          )}
-                        </div>
-                        <span className="shrink-0 font-heading text-sm font-bold tabular-nums text-foreground">
-                          {formatCentsBRL(item.lineTotalCents)}
-                        </span>
-                      </div>
-                      <div className="mt-2 flex items-center justify-between">
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleAdjustOrderItemQty(
-                                item.id,
-                                item.quantityMillis - 1000
-                              )
-                            }
-                            aria-label="Diminuir"
-                            className="flex h-11 w-11 items-center justify-center rounded-xl border bg-card hover:bg-muted"
-                          >
-                            <Minus className="h-4 w-4" />
-                          </button>
-                          <span className="w-8 text-center text-sm font-bold tabular-nums">
-                            {formatQty(item.quantityMillis)}
+                            {itemUnavailable && (
+                              <Badge
+                                variant="destructive"
+                                className="mt-0.5 px-1.5 py-0 text-[10px]"
+                              >
+                                ESGOTADO
+                              </Badge>
+                            )}
+                            {(item.modifiers ?? []).length > 0 && (
+                              <p className="text-[11px] text-muted-foreground">
+                                {(item.modifiers ?? [])
+                                  .map((m) => m.nameSnapshot)
+                                  .join(", ")}
+                              </p>
+                            )}
+                            {item.notes && (
+                              <p className="text-[11px] font-semibold uppercase text-[#C25614] dark:text-accent">
+                                » {item.notes}
+                              </p>
+                            )}
+                          </div>
+                          <span className="shrink-0 font-heading text-sm font-bold tabular-nums text-foreground">
+                            {formatCentsBRL(item.lineTotalCents)}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleAdjustOrderItemQty(
-                                item.id,
-                                item.quantityMillis + 1000
-                              )
-                            }
-                            aria-label="Aumentar"
-                            className="flex h-11 w-11 items-center justify-center rounded-xl border bg-card hover:bg-muted"
-                          >
-                            <Plus className="h-4 w-4" />
-                          </button>
                         </div>
-                        <Badge variant="outline" className="text-[10px]">
-                          {item.kdsStatus === "pending" ? "Não enviado" : item.kdsStatus}
-                        </Badge>
+                        <div className="mt-2 flex items-center justify-between">
+                          {isSentToKitchen ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setCancelItemReason("")
+                                setCancelItemProduced(false)
+                                setCancelItemPin("")
+                                setCancelItemTarget({
+                                  itemId: item.id,
+                                  productName: item.productNameSnapshot,
+                                })
+                              }}
+                              className="h-9 gap-1.5 border-destructive/40 text-xs font-semibold text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Cancelar Item
+                            </Button>
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleAdjustOrderItemQty(
+                                    item.id,
+                                    item.quantityMillis - 1000
+                                  )
+                                }
+                                aria-label="Diminuir"
+                                className="flex h-11 w-11 items-center justify-center rounded-xl border bg-card hover:bg-muted"
+                              >
+                                <Minus className="h-4 w-4" />
+                              </button>
+                              <span className="w-8 text-center text-sm font-bold tabular-nums">
+                                {formatQty(item.quantityMillis)}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={itemUnavailable}
+                                onClick={() =>
+                                  void handleAdjustOrderItemQty(
+                                    item.id,
+                                    item.quantityMillis + 1000
+                                  )
+                                }
+                                aria-label="Aumentar"
+                                className="flex h-11 w-11 items-center justify-center rounded-xl border bg-card hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                <Plus className="h-4 w-4" />
+                              </button>
+                            </div>
+                          )}
+                          <Badge variant="outline" className="text-[10px]">
+                            {KDS_ITEM_STATUS_LABEL[item.kdsStatus] ?? item.kdsStatus}
+                          </Badge>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
               </div>
             )
           ) : localCart.length === 0 ? (
@@ -1075,6 +1290,7 @@ export function CounterPosView() {
                   ((item.unitPriceCents + modSum) * item.quantityMillis) / 1000
                 )
                 const prod = products.find((p) => p.id === item.productId)
+                const itemUnavailable = Boolean(prod && !prod.isAvailable)
                 const selected = idx === selectedCartIdx
                 return (
                   <div
@@ -1094,6 +1310,14 @@ export function CounterPosView() {
                           </span>{" "}
                           {item.productName}
                         </p>
+                        {itemUnavailable && (
+                          <Badge
+                            variant="destructive"
+                            className="mt-0.5 px-1.5 py-0 text-[10px]"
+                          >
+                            ESGOTADO
+                          </Badge>
+                        )}
                         {item.modifiers.length > 0 && (
                           <p className="text-[11px] text-muted-foreground">
                             {item.modifiers
@@ -1134,12 +1358,13 @@ export function CounterPosView() {
                         </span>
                         <button
                           type="button"
+                          disabled={itemUnavailable}
                           onClick={(e) => {
                             e.stopPropagation()
                             handleAdjustLocalQty(item.localId, 1)
                           }}
                           aria-label="Aumentar quantidade"
-                          className="flex h-11 w-11 items-center justify-center rounded-xl border bg-card hover:bg-muted"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl border bg-card hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Plus className="h-4 w-4" />
                         </button>
@@ -1277,11 +1502,16 @@ export function CounterPosView() {
         allModifierGroups={catalog.modifierGroups ?? []}
         initialSelection={
           editingItem
-            ? {
-                quantity: Math.max(1, Math.round(editingItem.quantityMillis / 1000)),
-                modifiers: editingItem.modifiers,
-                notes: editingItem.notes,
-              }
+            ? (() => {
+                const editProd = products.find((p) => p.id === editingItem.productId)
+                const isWeighed = editProd?.unit === "KG" || editProd?.unit === "G"
+                const rawQty = editingItem.quantityMillis / 1000
+                return {
+                  quantity: isWeighed ? rawQty : Math.max(1, Math.round(rawQty)),
+                  modifiers: editingItem.modifiers,
+                  notes: editingItem.notes,
+                }
+              })()
             : null
         }
         onClose={() => {
@@ -1299,11 +1529,14 @@ export function CounterPosView() {
         localItems={localCart}
         channel={channel}
         discountCents={discountCents}
+        discountReason={discountMeta.reason}
+        discountSupervisorPin={discountMeta.supervisorPin}
         initialCpf={cpfInput}
         initialWallet={wallet}
         onSuccess={(info) => {
           setLocalCart([])
           setDiscountCents(0)
+          setDiscountMeta({ reason: null, supervisorPin: null })
           setWallet(null)
           setCpfInput("")
           setCpfOpen(false)
@@ -1333,33 +1566,155 @@ export function CounterPosView() {
               Informe o valor do desconto em reais para este pedido.
             </DialogDescription>
           </DialogHeader>
-          <Input
-            inputMode="decimal"
-            value={discountInput}
-            onChange={(e) => setDiscountInput(e.target.value)}
-            placeholder="0,00"
-            className="h-14 font-heading text-2xl font-bold tabular-nums"
-          />
+          <div className="space-y-3">
+            <Input
+              inputMode="decimal"
+              value={discountInput}
+              onChange={(e) => setDiscountInput(e.target.value)}
+              placeholder="0,00"
+              className="h-14 font-heading text-2xl font-bold tabular-nums"
+            />
+            {effectivePreviewDiscountCents > 0 && (
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Equivalente a{" "}
+                <strong>{(appliedDiscountBps / 100).toFixed(2).replace(".", ",")}%</strong>{" "}
+                (sua alçada: {(maxOperatorDiscountBps / 100).toFixed(2).replace(".", ",")}%)
+              </p>
+            )}
+
+            {discountExceedsLimit && (
+              <div className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
+                <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                  {!isOnline
+                    ? "Desconto acima da sua alçada exige conexão para validar o PIN do supervisor."
+                    : "Acima da sua alçada: informe motivo e PIN do supervisor."}
+                </p>
+                {isOnline && (
+                  <>
+                    <div className="space-y-1">
+                      <Label htmlFor="discount-reason" className="text-xs">
+                        Motivo (mínimo 5 caracteres)
+                      </Label>
+                      <Input
+                        id="discount-reason"
+                        value={discountReasonInput}
+                        onChange={(e) => setDiscountReasonInput(e.target.value)}
+                        placeholder="Ex.: cortesia autorizada"
+                        className="h-10 bg-background"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="discount-pin" className="text-xs">
+                        PIN Supervisor (4–6 dígitos)
+                      </Label>
+                      <Input
+                        id="discount-pin"
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={discountPinInput}
+                        onChange={(e) =>
+                          setDiscountPinInput(e.target.value.replace(/\D/g, ""))
+                        }
+                        placeholder="••••"
+                        className="h-10 bg-background tracking-widest tabular-nums"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
           <div className="flex gap-2">
             <Button
               type="button"
               variant="outline"
-              onClick={() => {
-                setDiscountInput("0,00")
-                setDiscountCents(0)
-                setDiscountModalOpen(false)
-              }}
+              onClick={() => void handleRemoveQuickDiscount()}
               className="h-12 flex-1"
             >
               Remover
             </Button>
             <Button
               type="button"
+              disabled={discountExceedsLimit && !isOnline}
               onClick={() => void handleApplyQuickDiscount()}
               className="h-12 flex-1 font-bold"
             >
               Aplicar
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cancel Kitchen-Sent Item Modal (P1-22-FE) */}
+      <Dialog
+        open={Boolean(cancelItemTarget)}
+        onOpenChange={(open) => !open && setCancelItemTarget(null)}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="font-heading text-destructive">
+              Cancelar Item Enviado
+            </DialogTitle>
+            <DialogDescription>
+              {cancelItemTarget?.productName} já foi enviado à cozinha. Informe o motivo e o PIN
+              de supervisor.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="cancel-item-reason">Motivo (mínimo 5 caracteres)</Label>
+              <Textarea
+                id="cancel-item-reason"
+                value={cancelItemReason}
+                onChange={(e) => setCancelItemReason(e.target.value)}
+                placeholder="Ex.: cliente desistiu do prato..."
+                rows={2}
+              />
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
+              <Checkbox
+                checked={cancelItemProduced}
+                onCheckedChange={(v) => setCancelItemProduced(Boolean(v))}
+              />
+              <span>Já produzido na cozinha?</span>
+            </label>
+            <div className="space-y-1">
+              <Label htmlFor="cancel-item-pin">PIN Supervisor (4–6 dígitos)</Label>
+              <Input
+                id="cancel-item-pin"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={cancelItemPin}
+                onChange={(e) => setCancelItemPin(e.target.value.replace(/\D/g, ""))}
+                placeholder="••••"
+                className="h-11 tracking-widest tabular-nums"
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={cancelingItem}
+                onClick={() => setCancelItemTarget(null)}
+                className="h-11 flex-1"
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={cancelingItem}
+                onClick={() => void handleConfirmCancelOrderItem()}
+                className="h-11 flex-1 font-bold"
+              >
+                {cancelingItem ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : null}
+                Confirmar Cancelamento
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>

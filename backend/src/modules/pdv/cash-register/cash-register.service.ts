@@ -86,6 +86,7 @@ export interface RecordMovementInput {
   amountCents: number;
   reason: string;
   supervisorPin?: string;
+  idempotencyKey?: string | null;
 }
 
 export interface CloseShiftInput {
@@ -600,7 +601,7 @@ export const cashRegisterService = {
         return shift;
       });
 
-      await pdvBroadcaster.notifyShift(tenantId, result.terminalId, "shift.opened", {
+      void pdvBroadcaster.notifyShift(tenantId, result.terminalId, "shift.opened", {
         shiftId: result.id,
         openedBy: operatorId,
       });
@@ -623,6 +624,31 @@ export const cashRegisterService = {
   ) {
     const result = await db.transaction(async (tx) => {
       const shift = await this.assertOpenShiftAndLockInTx(tx, tenantId, shiftId);
+
+      if (!isSupervisor(operatorRole) && shift.openedBy !== operatorId) {
+        throw new ForbiddenError(
+          "Você não tem permissão para registrar movimentações no turno de outro operador."
+        );
+      }
+
+      if (input.idempotencyKey) {
+        const [existingMovement] = await tx
+          .select()
+          .from(cashMovements)
+          .where(
+            and(
+              eq(cashMovements.tenantId, tenantId),
+              eq(cashMovements.idempotencyKey, input.idempotencyKey)
+            )
+          )
+          .limit(1);
+        if (existingMovement) {
+          if (existingMovement.cashShiftId !== shiftId) {
+            throw new ConflictError("Chave de idempotência já utilizada em outro turno de caixa.");
+          }
+          return { shiftTerminalId: shift.terminalId, movement: existingMovement, replayed: true };
+        }
+      }
 
       const isOutflow = input.type === "bleed_out" || input.type === "expense_out";
       const requiresPin =
@@ -669,6 +695,7 @@ export const cashRegisterService = {
         operatorId,
         supervisorId,
         reason: input.reason.trim(),
+        idempotencyKey: input.idempotencyKey ?? null,
       });
 
       await logAuditEvent({
@@ -687,14 +714,16 @@ export const cashRegisterService = {
         tx,
       });
 
-      return { shiftTerminalId: shift.terminalId, movement };
+      return { shiftTerminalId: shift.terminalId, movement, replayed: false };
     });
 
-    await pdvBroadcaster.notifyShift(tenantId, result.shiftTerminalId, "shift.movement_recorded", {
-      shiftId,
-      movementId: result.movement.id,
-      type: result.movement.type,
-    });
+    if (!result.replayed) {
+      void pdvBroadcaster.notifyShift(tenantId, result.shiftTerminalId, "shift.movement_recorded", {
+        shiftId,
+        movementId: result.movement.id,
+        type: result.movement.type,
+      });
+    }
 
     if (!isSupervisor(operatorRole)) {
       const { balanceAfterCents: _hidden, ...safeMovement } = result.movement;
@@ -708,10 +737,15 @@ export const cashRegisterService = {
     tenantId: string,
     shiftId: string,
     operatorId: string,
+    operatorRole: TeamRole,
     input: CloseShiftInput
   ) {
     const reconciliation = await db.transaction(async (tx) => {
-      const shift = await this.assertOpenShiftAndLockInTx(tx, tenantId, shiftId);
+      const shift = await this.assertOpenShiftAndLockInTx(tx, tenantId, shiftId, true);
+
+      if (!isSupervisor(operatorRole) && shift.openedBy !== operatorId) {
+        throw new ForbiddenError("Você não tem permissão para fechar o turno de outro operador.");
+      }
 
       const [payments, refunds, movements, shiftOrders] = await Promise.all([
         tx
@@ -905,7 +939,7 @@ export const cashRegisterService = {
       };
     });
 
-    await pdvBroadcaster.notifyShift(tenantId, reconciliation.shift.terminalId, "shift.closed", {
+    void pdvBroadcaster.notifyShift(tenantId, reconciliation.shift.terminalId, "shift.closed", {
       shiftId: reconciliation.shift.id,
       closedBy: operatorId,
       closedAt: reconciliation.shift.closedAt,
@@ -918,7 +952,13 @@ export const cashRegisterService = {
    * Trava um turno de caixa com FOR UPDATE e garante que está aberto para operações.
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async assertOpenShiftAndLockInTx(tx: any, tenantId: string, shiftId: string) {
+  async assertOpenShiftAndLockInTx(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    tx: any,
+    tenantId: string,
+    shiftId: string,
+    allowClosing = false
+  ) {
     const [shift] = await tx
       .select()
       .from(cashShifts)
@@ -929,7 +969,11 @@ export const cashRegisterService = {
       throw new NotFoundError("Turno de caixa não encontrado.");
     }
 
-    if (shift.status !== "open") {
+    const isAllowed = allowClosing
+      ? shift.status === "open" || shift.status === "closing"
+      : shift.status === "open";
+
+    if (!isAllowed) {
       throw new AppError(
         "O turno de caixa não está aberto para movimentações.",
         409,

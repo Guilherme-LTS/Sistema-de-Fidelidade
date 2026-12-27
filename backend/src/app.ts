@@ -8,6 +8,10 @@ import { setupErrorHandler } from "./shared/errors/error-handler.js";
 import { successResponse } from "./shared/http/response.js";
 import { sql } from "drizzle-orm";
 import { db } from "./infra/database/db.js";
+import { logger } from "./infra/logger/logger.js";
+
+const READY_CACHE_MS = 3000;
+let lastReadyOkAt = 0;
 
 export const app = fastify({
   logger: false, // Usamos nosso logger customizado infra/logger para controle total
@@ -118,8 +122,16 @@ app.get("/health/live", async (_request, _reply) => {
   });
 });
 
-// Readiness probe (/health/ready) — valida conectividade com PostgreSQL com timeout de 2s
+// Readiness probe (/health/ready) — valida conectividade com PostgreSQL com timeout de 2s e cache de 3s
 app.get("/health/ready", async (_request, reply) => {
+  if (Date.now() - lastReadyOkAt < READY_CACHE_MS) {
+    return successResponse({
+      status: "ready",
+      database: "ok",
+      timestamp: new Date().toISOString(),
+    });
+  }
+
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -128,18 +140,22 @@ app.get("/health/ready", async (_request, reply) => {
         timeoutId = setTimeout(() => reject(new Error("Database readiness timeout")), 2000);
       }),
     ]);
+    lastReadyOkAt = Date.now();
     return successResponse({
       status: "ready",
       database: "ok",
       timestamp: new Date().toISOString(),
     });
   } catch (err: any) {
+    logger.error({ err }, "Database readiness check failed");
     return reply.status(503).send({
       success: false,
       error: {
         code: "SERVICE_UNAVAILABLE",
         message: "Banco de dados indisponível.",
-        details: err?.message || "unknown",
+        ...(process.env.NODE_ENV !== "production"
+          ? { details: err?.message || "unknown" }
+          : {}),
       },
     });
   } finally {

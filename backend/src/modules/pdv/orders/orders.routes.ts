@@ -34,7 +34,7 @@ const createOrderBodySchema = z.object({
   comandaCode: z.string().max(30).nullable().optional(),
   guestCount: z.number().int().min(1).max(99).optional(),
   customerLabel: z.string().max(80).nullable().optional(),
-  deliveryFeeCents: z.number().int().min(0).optional(),
+  deliveryFeeCents: z.number().int().min(0).max(2_147_483_647).optional(),
   deliveryInfo: z.record(z.unknown()).nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
   terminalId: z.string().uuid().nullable().optional(),
@@ -73,7 +73,7 @@ const removeItemSchema = z.object({
 });
 
 const discountBodySchema = z.object({
-  discountCents: z.number().int().min(0),
+  discountCents: z.number().int().min(0).max(2_147_483_647),
   reason: z.string().max(300).optional(),
   supervisorPin: z.string().min(4).max(6).optional(),
   expectedVersion: z.number().int().positive().optional(),
@@ -94,7 +94,7 @@ const checkoutBodySchema = z.object({
   customerDocument: z.string().max(18).nullable().optional(),
   customerName: z.string().max(120).nullable().optional(),
   lgpdConsent: z.boolean().optional(),
-  cashbackRedeemCents: z.number().int().min(0).optional(),
+  cashbackRedeemCents: z.number().int().min(0).max(2_147_483_647).optional(),
   hybridEarnChoice: z.enum(["cashback", "points"]).optional(),
   customerPinCode: z.string().max(10).nullable().optional(),
   firePendingToKds: z.boolean().optional(),
@@ -112,8 +112,8 @@ const checkoutBodySchema = z.object({
           "store_credit",
           "other",
         ]),
-        amountCents: z.number().int().positive(),
-        tenderedCents: z.number().int().min(0).optional(),
+        amountCents: z.number().int().positive().max(2_147_483_647),
+        tenderedCents: z.number().int().min(0).max(2_147_483_647).optional(),
         cardBrand: z.string().max(30).optional(),
         installments: z.number().int().min(1).max(24).optional(),
         nsu: z.string().max(60).optional(),
@@ -191,7 +191,7 @@ export async function ordersRoutes(app: FastifyInstance) {
 
   app.post(
     "/orders/:id/items",
-    { preHandler: [canOperateOrders] },
+    { preHandler: [canOperateOrders, requireSubscription] },
     async (request, reply) => {
       const { id } = uuidParamSchema.parse(request.params);
       const body = addItemBodySchema.parse(request.body);
@@ -210,7 +210,7 @@ export async function ordersRoutes(app: FastifyInstance) {
 
   app.patch(
     "/orders/:id/items/:itemId",
-    { preHandler: [canOperateOrders] },
+    { preHandler: [canOperateOrders, requireSubscription] },
     async (request, reply) => {
       const { id, itemId } = itemParamSchema.parse(request.params);
       const body = updateItemBodySchema.parse(request.body);
@@ -221,7 +221,7 @@ export async function ordersRoutes(app: FastifyInstance) {
 
   app.delete(
     "/orders/:id/items/:itemId",
-    { preHandler: [canOperateOrders] },
+    { preHandler: [canOperateOrders, requireSubscription] },
     async (request, reply) => {
       const { id, itemId } = itemParamSchema.parse(request.params);
       const rawBody =
@@ -269,7 +269,7 @@ export async function ordersRoutes(app: FastifyInstance) {
 
   app.post(
     "/orders/:id/fire",
-    { preHandler: [canOperateOrders] },
+    { preHandler: [canOperateOrders, requireSubscription] },
     async (request, reply) => {
       const { id } = uuidParamSchema.parse(request.params);
       const data = await pdvOrdersService.fireOrderToKds(request.user!, id);
@@ -279,7 +279,7 @@ export async function ordersRoutes(app: FastifyInstance) {
 
   app.patch(
     "/orders/:id/discount",
-    { preHandler: [canCloseOrders] },
+    { preHandler: [canCloseOrders, requireSubscription] },
     async (request, reply) => {
       const { id } = uuidParamSchema.parse(request.params);
       const body = discountBodySchema.parse(request.body);
@@ -295,7 +295,7 @@ export async function ordersRoutes(app: FastifyInstance) {
 
   app.patch(
     "/orders/:id/service-fee",
-    { preHandler: [canOperateOrders] },
+    { preHandler: [canOperateOrders, requireSubscription] },
     async (request, reply) => {
       const { id } = uuidParamSchema.parse(request.params);
       const body = serviceFeeBodySchema.parse(request.body);
@@ -306,7 +306,7 @@ export async function ordersRoutes(app: FastifyInstance) {
 
   app.patch(
     "/orders/:id/delivery-status",
-    { preHandler: [canOperateOrders] },
+    { preHandler: [canOperateOrders, requireSubscription] },
     async (request, reply) => {
       const { id } = uuidParamSchema.parse(request.params);
       const body = deliveryStatusBodySchema.parse(request.body);

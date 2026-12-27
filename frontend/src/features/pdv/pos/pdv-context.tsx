@@ -12,6 +12,7 @@ import {
 } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { setPdvOperatorToken } from "@/lib/api/client"
 import { useAuth } from "@/lib/auth/auth-context"
 import { pdvApi } from "../pdv.api"
 import type {
@@ -42,6 +43,7 @@ const EMPTY_CATALOG: PdvCatalogSnapshot = {
   categories: [],
   products: [],
   modifierGroups: [],
+  stations: [],
   kdsStations: [],
 }
 
@@ -76,7 +78,9 @@ interface PdvContextValue {
   pinModalOpen: boolean
   setPinModalOpen: (open: boolean) => void
   activeOperator: { id: string; name: string; role: string; maxDiscountBps?: number } | null
-  setActiveOperatorFromPin: (op: VerifyPinOperator) => void
+  isOperatorSwitched: boolean
+  setActiveOperatorFromPin: (op: VerifyPinOperator | null) => void
+  clearSwitchedOperator: () => void
   activeOrderId: string | null
   setActiveOrderId: (id: string | null) => void
   cartHasItems: boolean
@@ -103,6 +107,8 @@ export function PdvProvider({ children }: { children: ReactNode }) {
   const [failedOps, setFailedOps] = useState<PendingOp[]>([])
   const [dlqOpen, setDlqOpen] = useState(false)
   const [selectedTerminalId, setSelectedTerminalId] = useState<string | null>(null)
+  const [cachedTerminal, setCachedTerminal] = useState<PdvTerminal | null>(null)
+  const [cachedShift, setCachedShift] = useState<PdvCashShift | null>(null)
   const [cachedCatalog, setCachedCatalog] = useState<PdvCatalogSnapshot | null>(null)
   const [cashModalOpen, setCashModalOpen] = useState(false)
   const [pinModalOpen, setPinModalOpen] = useState(false)
@@ -159,6 +165,12 @@ export function PdvProvider({ children }: { children: ReactNode }) {
       if (ctx?.terminalId) {
         setSelectedTerminalId((prev) => prev ?? ctx.terminalId)
       }
+      if (ctx?.terminal) {
+        setCachedTerminal((prev) => prev ?? ctx.terminal ?? null)
+      }
+      if (ctx?.lastShift) {
+        setCachedShift((prev) => prev ?? ctx.lastShift ?? null)
+      }
     })
 
     void loadCatalogSnapshot(tenantId).then((stored) => {
@@ -172,6 +184,15 @@ export function PdvProvider({ children }: { children: ReactNode }) {
       setDrainScheduleTick((t) => t + 1)
     })
   }, [tenantId, applyPendingSnapshot])
+
+  // Clear operator token when tenant changes or provider unmounts
+  useEffect(() => {
+    setSwitchedOperator(null)
+    setPdvOperatorToken(null)
+    return () => {
+      setPdvOperatorToken(null)
+    }
+  }, [tenantId])
 
   const refreshPendingOps = useCallback(async () => {
     if (!tenantId) return
@@ -259,6 +280,7 @@ export function PdvProvider({ children }: { children: ReactNode }) {
   // Global shortcut: Alt+L (Operator Switch PIN) and F8 (Cash Modal)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (cashModalOpen || pinModalOpen) return
       if (e.altKey && (e.key === "l" || e.key === "L")) {
         e.preventDefault()
         setPinModalOpen(true)
@@ -269,7 +291,7 @@ export function PdvProvider({ children }: { children: ReactNode }) {
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
+  }, [cashModalOpen, pinModalOpen])
 
   // Terminals query
   const terminalsQuery = useQuery({
@@ -285,22 +307,26 @@ export function PdvProvider({ children }: { children: ReactNode }) {
   )
 
   const activeTerminal = useMemo(() => {
-    if (terminals.length === 0) return null
+    if (terminals.length === 0) return cachedTerminal
     if (selectedTerminalId) {
       const match = terminals.find((t) => t.id === selectedTerminalId)
       if (match) return match
     }
     return terminals.find((t) => t.terminalType === "counter") ?? terminals[0]
-  }, [terminals, selectedTerminalId])
+  }, [terminals, selectedTerminalId, cachedTerminal])
 
   const setActiveTerminal = useCallback(
     (terminal: PdvTerminal) => {
       setSelectedTerminalId(terminal.id)
+      setCachedTerminal(terminal)
       if (tenantId) {
         void saveTerminalContext(tenantId, {
           terminalId: terminal.id,
           terminalCode: terminal.code,
           terminalName: terminal.name,
+          terminal,
+          lastShiftId: activeShiftRef.current?.id ?? null,
+          lastShift: activeShiftRef.current ?? null,
         })
       }
     },
@@ -309,14 +335,18 @@ export function PdvProvider({ children }: { children: ReactNode }) {
 
   // Save resolved terminal into IndexedDB
   useEffect(() => {
-    if (tenantId && activeTerminal) {
+    if (tenantId && activeTerminal && isOnline && terminals.length > 0) {
+      setCachedTerminal(activeTerminal)
       void saveTerminalContext(tenantId, {
         terminalId: activeTerminal.id,
         terminalCode: activeTerminal.code,
         terminalName: activeTerminal.name,
+        terminal: activeTerminal,
+        lastShiftId: activeShiftRef.current?.id ?? null,
+        lastShift: activeShiftRef.current ?? null,
       })
     }
-  }, [tenantId, activeTerminal])
+  }, [tenantId, activeTerminal, isOnline, terminals.length])
 
   // Active cash shift query
   const shiftQuery = useQuery({
@@ -326,11 +356,29 @@ export function PdvProvider({ children }: { children: ReactNode }) {
     staleTime: 15_000,
   })
 
-  const activeShift = shiftQuery.data ?? null
+  const activeShift = isOnline
+    ? (shiftQuery.data ?? (shiftQuery.isFetched ? null : cachedShift))
+    : cachedShift
 
   useEffect(() => {
     activeShiftRef.current = activeShift
   }, [activeShift])
+
+  // Persist fetched shift snapshot into IndexedDB for offline reloads
+  useEffect(() => {
+    if (!tenantId || !activeTerminal || !isOnline || !shiftQuery.isFetched) return
+    const latestShift = shiftQuery.data ?? null
+    setCachedShift(latestShift)
+    void saveTerminalContext(tenantId, {
+      terminalId: activeTerminal.id,
+      terminalCode: activeTerminal.code,
+      terminalName: activeTerminal.name,
+      terminal: activeTerminal,
+      lastShiftId: latestShift?.id ?? null,
+      lastShift: latestShift,
+      lastSyncedAt: new Date().toISOString(),
+    })
+  }, [tenantId, activeTerminal, isOnline, shiftQuery.isFetched, shiftQuery.data])
 
   const setActiveShift = useCallback(
     (shift: PdvCashShift | null) => {
@@ -338,9 +386,21 @@ export function PdvProvider({ children }: { children: ReactNode }) {
         ["pdv", "shift", tenantId, activeTerminal?.id],
         shift
       )
+      setCachedShift(shift)
       activeShiftRef.current = shift
+      if (tenantId && activeTerminal) {
+        void saveTerminalContext(tenantId, {
+          terminalId: activeTerminal.id,
+          terminalCode: activeTerminal.code,
+          terminalName: activeTerminal.name,
+          terminal: activeTerminal,
+          lastShiftId: shift?.id ?? null,
+          lastShift: shift,
+          lastSyncedAt: new Date().toISOString(),
+        })
+      }
     },
-    [queryClient, tenantId, activeTerminal?.id]
+    [queryClient, tenantId, activeTerminal]
   )
 
   const refreshShift = useCallback(async () => {
@@ -443,6 +503,20 @@ export function PdvProvider({ children }: { children: ReactNode }) {
 
   const openCashModal = useCallback(() => setCashModalOpen(true), [])
 
+  const setActiveOperatorFromPin = useCallback((op: VerifyPinOperator | null) => {
+    if (!op) {
+      setPdvOperatorToken(null)
+      setSwitchedOperator(null)
+      return
+    }
+    setSwitchedOperator(op)
+  }, [])
+
+  const clearSwitchedOperator = useCallback(() => {
+    setPdvOperatorToken(null)
+    setSwitchedOperator(null)
+  }, [])
+
   const activeOperator = useMemo(() => {
     if (switchedOperator) return switchedOperator
     if (!user) return null
@@ -486,7 +560,9 @@ export function PdvProvider({ children }: { children: ReactNode }) {
       pinModalOpen,
       setPinModalOpen,
       activeOperator,
-      setActiveOperatorFromPin: setSwitchedOperator,
+      isOperatorSwitched: Boolean(switchedOperator),
+      setActiveOperatorFromPin,
+      clearSwitchedOperator,
       activeOrderId,
       setActiveOrderId,
       cartHasItems,
@@ -524,6 +600,9 @@ export function PdvProvider({ children }: { children: ReactNode }) {
       openCashModal,
       pinModalOpen,
       activeOperator,
+      switchedOperator,
+      setActiveOperatorFromPin,
+      clearSwitchedOperator,
       activeOrderId,
       cartHasItems,
       soundMuted,

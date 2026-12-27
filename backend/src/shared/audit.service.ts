@@ -43,6 +43,8 @@ export type AuditAction =
   | 'UPDATE_USER_PIN'
   | 'UPDATE_USER_PERMISSIONS'
   | 'START_FEATURE_TRIAL'
+  | 'PIN_VERIFY_FAILED'
+  | 'PIN_LOCKOUT'
 
 export type AuditStatus = 'SUCESSO' | 'FALHA'
 
@@ -60,8 +62,7 @@ export interface LogAuditParams {
 
 export async function logAuditEvent(params: LogAuditParams) {
   try {
-    const executor = params.tx || db;
-    await executor.insert(auditLogs).values({
+    const values = {
       tenantId: params.tenantId,
       operatorId: params.operatorId || null,
       action: params.action,
@@ -70,7 +71,15 @@ export async function logAuditEvent(params: LogAuditParams) {
       metadata: params.metadata ? JSON.stringify(params.metadata) : null,
       status: params.status || 'SUCESSO',
       ipAddress: params.ipAddress || null,
-    });
+    };
+
+    if (params.tx) {
+      await params.tx.transaction(async (sp: any) => {
+        await sp.insert(auditLogs).values(values);
+      });
+    } else {
+      await db.insert(auditLogs).values(values);
+    }
     return { success: true };
   } catch (err) {
     console.error('[Audit Service] Falha ao registrar log de auditoria:', err);

@@ -22,7 +22,7 @@ export function BillingBanner() {
 
   const getGraceDaysRemaining = () => {
     if (!pastDueSince) return null
-    const elapsedMs = Date.now() - new Date(pastDueSince).getTime()
+    const elapsedMs = Math.max(0, Date.now() - new Date(pastDueSince).getTime())
     const elapsedDays = Math.floor(elapsedMs / (1000 * 60 * 60 * 24))
     return GRACE_PERIOD_DAYS - elapsedDays
   }
@@ -43,7 +43,13 @@ export function BillingBanner() {
   const trialEndingSoon = isTrial && periodEnd && trialDays > 0 && trialDays <= 3
   const trialExpired = isTrial && periodEnd && new Date(periodEnd).getTime() <= Date.now()
 
-  const isBlocked = status === "canceled" || !status || trialExpired
+  const isBlocked =
+    status === "canceled" ||
+    status === "unpaid" ||
+    status === "incomplete_expired" ||
+    status === "paused" ||
+    !status ||
+    trialExpired
 
   // Se a assinatura está ativa, ou o trial está ativo e saudável, não mostra banner
   if (status === "active" || (isTrial && !trialEndingSoon && !trialExpired)) {
@@ -82,9 +88,9 @@ export function BillingBanner() {
       )}
 
       {isPastDue && !isInGracePeriod && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 bg-amber-500 text-amber-950 rounded-xl shadow-md border border-amber-400">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 bg-destructive text-destructive-foreground rounded-xl shadow-md border border-destructive/80">
           <div className="flex items-center gap-2.5">
-            <AlertTriangle className="h-5 w-5 shrink-0" />
+            <ShieldAlert className="h-5 w-5 shrink-0" />
             <span className="text-xs font-semibold">
               {isAdmin
                 ? "Pagamento em atraso. Regularize sua assinatura para reativar as funções operacionais do seu estabelecimento."
@@ -94,7 +100,7 @@ export function BillingBanner() {
           {isAdmin && (
             <Link
               href="/admin/assinatura"
-              className="flex items-center gap-1 text-xs font-bold underline hover:no-underline shrink-0"
+              className="flex items-center gap-1 text-xs font-bold bg-white text-destructive px-3 py-1.5 rounded-lg hover:bg-white/90 shadow-sm shrink-0"
             >
               Regularizar Assinatura <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -132,8 +138,8 @@ export function BillingBanner() {
             <AlertTriangle className="h-5 w-5 shrink-0" />
             <span className="text-xs font-semibold">
               {isAdmin
-                ? <>Seu período de testes grátis (trial) termina em <strong>{trialDays === 0 ? "menos de 24 horas" : `${trialDays} ${trialDays === 1 ? "dia" : "dias"}`}</strong>. Adicione um cartão para evitar bloqueios.</>
-                : <>Seu período de testes grátis (trial) termina em <strong>{trialDays === 0 ? "menos de 24 horas" : `${trialDays} ${trialDays === 1 ? "dia" : "dias"}`}</strong>.</>
+                ? <>Seu período de testes grátis (trial) termina em <strong>{`${trialDays} ${trialDays === 1 ? "dia" : "dias"}`}</strong>. Adicione um cartão para evitar bloqueios.</>
+                : <>Seu período de testes grátis (trial) termina em <strong>{`${trialDays} ${trialDays === 1 ? "dia" : "dias"}`}</strong>.</>
               }
             </span>
           </div>

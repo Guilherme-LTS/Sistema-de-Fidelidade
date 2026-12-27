@@ -143,12 +143,17 @@ export async function cashRegisterRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const { id } = idParamSchema.parse(request.params);
       const body = movementSchema.parse(request.body);
+      const idempotencyKeyHeader = request.headers["idempotency-key"];
+      const idempotencyKey =
+        typeof idempotencyKeyHeader === "string" && idempotencyKeyHeader.trim().length > 0
+          ? idempotencyKeyHeader.trim().slice(0, 120)
+          : undefined;
       const data = await cashRegisterService.recordMovement(
         request.user!.tenantId,
         id,
         request.user!.tenantUserId,
         request.user!.role,
-        body
+        { ...body, idempotencyKey }
       );
       return reply
         .status(201)
@@ -172,6 +177,7 @@ export async function cashRegisterRoutes(app: FastifyInstance) {
         request.user!.tenantId,
         id,
         request.user!.tenantUserId,
+        request.user!.role,
         body
       );
       return successResponse(data, "Turno de caixa fechado com sucesso.");

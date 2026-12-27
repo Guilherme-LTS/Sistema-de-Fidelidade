@@ -72,8 +72,14 @@ export class AuditoriaService {
       }
     })
     .from(auditLogs)
-    .leftJoin(sql`auth.users`, sql`auth.users.id = ${auditLogs.operatorId}`)
-    .leftJoin(tenantUsers, sql`${tenantUsers.userId} = ${auditLogs.operatorId} AND ${tenantUsers.tenantId} = ${auditLogs.tenantId}`)
+    .leftJoin(
+      tenantUsers,
+      sql`(${tenantUsers.userId} = ${auditLogs.operatorId} OR ${tenantUsers.id} = ${auditLogs.operatorId}) AND ${tenantUsers.tenantId} = ${auditLogs.tenantId}`
+    )
+    .leftJoin(
+      sql`auth.users`,
+      sql`auth.users.id = COALESCE(${tenantUsers.userId}, ${auditLogs.operatorId})`
+    )
     .where(conditions)
     .orderBy(desc(auditLogs.createdAt))
     .limit(params.limit)

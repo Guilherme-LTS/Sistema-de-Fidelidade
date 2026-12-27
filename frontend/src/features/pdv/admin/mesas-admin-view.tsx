@@ -691,14 +691,29 @@ export function MesasAdminView() {
                 toast.error("Informe o nome da praça.")
                 return
               }
-              const slug = (stnSlug.trim() || slugify(stnName))
+              const rawSlug = stnSlug.trim() || slugify(stnName)
+              const slug = rawSlug || `estacao-${Date.now().toString(36)}`
+              const targetMin = Number(stnTargetMin)
+              const alertMin = Number(stnAlertMin)
+              if (!Number.isFinite(targetMin) || targetMin < 1 || targetMin > 240) {
+                toast.error("A meta de preparo deve estar entre 1 e 240 minutos.")
+                return
+              }
+              if (!Number.isFinite(alertMin) || alertMin < 1 || alertMin > 240) {
+                toast.error("O tempo de alerta deve estar entre 1 e 240 minutos.")
+                return
+              }
+              if (alertMin < targetMin) {
+                toast.error("O tempo de alerta deve ser maior ou igual à meta de preparo.")
+                return
+              }
               saveStationMutation.mutate({
                 id: editingStation?.id,
                 data: {
                   name: stnName.trim(),
                   slug,
-                  targetPrepSeconds: Math.max(60, (Number(stnTargetMin) || 15) * 60),
-                  alertPrepSeconds: Math.max(120, (Number(stnAlertMin) || 25) * 60),
+                  targetPrepSeconds: Math.round(targetMin * 60),
+                  alertPrepSeconds: Math.round(alertMin * 60),
                 },
               })
             }}
@@ -723,11 +738,11 @@ export function MesasAdminView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label htmlFor="stn-target">Meta (minutos)</Label>
-                <Input id="stn-target" type="number" min={1} value={stnTargetMin} onChange={(e) => setStnTargetMin(e.target.value)} className="tabular-nums" />
+                <Input id="stn-target" type="number" min={1} max={240} value={stnTargetMin} onChange={(e) => setStnTargetMin(e.target.value)} className="tabular-nums" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="stn-alert">Alerta (minutos)</Label>
-                <Input id="stn-alert" type="number" min={2} value={stnAlertMin} onChange={(e) => setStnAlertMin(e.target.value)} className="tabular-nums" />
+                <Input id="stn-alert" type="number" min={1} max={240} value={stnAlertMin} onChange={(e) => setStnAlertMin(e.target.value)} className="tabular-nums" />
               </div>
             </div>
             <DialogFooter>

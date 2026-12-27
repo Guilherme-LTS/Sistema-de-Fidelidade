@@ -162,7 +162,8 @@ export const catalogService = {
       options: optionsByGroup.get(group.id) ?? [],
     }));
 
-    const catalogVersion = products.reduce((max, p) => Math.max(max, p.version), 0) + products.length + categories.length;
+    const catalogVersion =
+      products.reduce((sum, p) => sum + p.version, 0) + products.length + categories.length;
 
     return {
       categories,
@@ -189,6 +190,7 @@ export const catalogService = {
       .where(
         and(
           eq(catalogProducts.tenantId, tenantId),
+          eq(catalogProducts.isActive, true),
           isNull(catalogProducts.deletedAt),
           or(eq(catalogProducts.barcode, cleaned), eq(catalogProducts.sku, cleaned))
         )
@@ -199,6 +201,15 @@ export const catalogService = {
       const links = await db
         .select({ modifierGroupId: catalogProductModifierGroups.modifierGroupId })
         .from(catalogProductModifierGroups)
+        .innerJoin(
+          catalogModifierGroups,
+          and(
+            eq(catalogModifierGroups.id, catalogProductModifierGroups.modifierGroupId),
+            eq(catalogModifierGroups.tenantId, tenantId),
+            eq(catalogModifierGroups.isActive, true),
+            isNull(catalogModifierGroups.deletedAt)
+          )
+        )
         .where(
           and(
             eq(catalogProductModifierGroups.tenantId, tenantId),
@@ -228,6 +239,7 @@ export const catalogService = {
         .where(
           and(
             eq(catalogProducts.tenantId, tenantId),
+            eq(catalogProducts.isActive, true),
             isNull(catalogProducts.deletedAt),
             or(
               eq(catalogProducts.barcode, plu),
@@ -243,6 +255,15 @@ export const catalogService = {
         const links = await db
           .select({ modifierGroupId: catalogProductModifierGroups.modifierGroupId })
           .from(catalogProductModifierGroups)
+          .innerJoin(
+            catalogModifierGroups,
+            and(
+              eq(catalogModifierGroups.id, catalogProductModifierGroups.modifierGroupId),
+              eq(catalogModifierGroups.tenantId, tenantId),
+              eq(catalogModifierGroups.isActive, true),
+              isNull(catalogModifierGroups.deletedAt)
+            )
+          )
           .where(
             and(
               eq(catalogProductModifierGroups.tenantId, tenantId),
@@ -251,13 +272,18 @@ export const catalogService = {
           )
           .orderBy(asc(catalogProductModifierGroups.sortOrder));
 
+        const resolvedScaleInfo = parseScaleEan13Barcode(cleaned, {
+          ...options,
+          productUnit: scaleProduct.unit,
+        });
+
         return {
           matchedBy: "scale_barcode" as const,
           product: {
             ...scaleProduct,
             modifierGroupIds: links.map((l) => l.modifierGroupId),
           },
-          scaleInfo,
+          scaleInfo: resolvedScaleInfo,
         };
       }
     }
@@ -302,6 +328,10 @@ export const catalogService = {
       entityType: "catalog_category",
       entityId: created.id,
       metadata: { op: "create", name: created.name },
+    });
+
+    void pdvBroadcaster.notifyCatalog(tenantId, "category.created", {
+      categoryId: created.id,
     });
 
     return created;
@@ -368,43 +398,80 @@ export const catalogService = {
       metadata: { op: "update", changes: input },
     });
 
+    void pdvBroadcaster.notifyCatalog(tenantId, "category.updated", {
+      categoryId: updated.id,
+    });
+
     return updated;
   },
 
   async deleteCategory(tenantId: string, operatorId: string, categoryId: string) {
-    const [deleted] = await db
-      .update(catalogCategories)
-      .set({
-        isActive: false,
-        deletedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      })
-      .where(
-        and(
-          eq(catalogCategories.id, categoryId),
-          eq(catalogCategories.tenantId, tenantId),
-          isNull(catalogCategories.deletedAt)
+    const deleted = await db.transaction(async (tx) => {
+      const nowIso = new Date().toISOString();
+      const [removed] = await tx
+        .update(catalogCategories)
+        .set({
+          isActive: false,
+          deletedAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .where(
+          and(
+            eq(catalogCategories.id, categoryId),
+            eq(catalogCategories.tenantId, tenantId),
+            isNull(catalogCategories.deletedAt)
+          )
         )
-      )
-      .returning();
+        .returning();
 
-    if (!deleted) {
-      throw new NotFoundError("Categoria não encontrada.");
-    }
+      if (!removed) {
+        throw new NotFoundError("Categoria não encontrada.");
+      }
 
-    await logAuditEvent({
-      tenantId,
-      operatorId,
-      action: "PDV_CATALOG_UPDATE",
-      entityType: "catalog_category",
-      entityId: deleted.id,
-      metadata: { op: "delete", name: deleted.name },
+      await tx
+        .update(catalogProducts)
+        .set({
+          categoryId: null,
+          version: sql`${catalogProducts.version} + 1`,
+          updatedAt: nowIso,
+        })
+        .where(
+          and(
+            eq(catalogProducts.tenantId, tenantId),
+            eq(catalogProducts.categoryId, categoryId),
+            isNull(catalogProducts.deletedAt)
+          )
+        );
+
+      await logAuditEvent({
+        tenantId,
+        operatorId,
+        action: "PDV_CATALOG_UPDATE",
+        entityType: "catalog_category",
+        entityId: removed.id,
+        metadata: { op: "delete", name: removed.name },
+        tx,
+      });
+
+      return removed;
+    });
+
+    void pdvBroadcaster.notifyCatalog(tenantId, "category.deleted", {
+      categoryId: deleted.id,
     });
 
     return { id: deleted.id };
   },
 
   async createProduct(tenantId: string, operatorId: string, input: ProductInput) {
+    if (input.stockQuantityMillis !== undefined && input.stockQuantityMillis < 0) {
+      throw new AppError(
+        "A quantidade inicial de estoque não pode ser negativa.",
+        400,
+        "INVALID_STOCK_QUANTITY"
+      );
+    }
+
     try {
       const result = await db.transaction(async (tx) => {
         if (input.categoryId) {
@@ -499,7 +566,7 @@ export const catalogService = {
         };
       });
 
-      await pdvBroadcaster.notifyCatalog(tenantId, "product.created", {
+      void pdvBroadcaster.notifyCatalog(tenantId, "product.created", {
         productId: result.id,
       });
 
@@ -516,7 +583,7 @@ export const catalogService = {
     tenantId: string,
     operatorId: string,
     productId: string,
-    input: Partial<ProductInput>
+    input: Partial<Omit<ProductInput, "stockQuantityMillis">>
   ) {
     try {
       const result = await db.transaction(async (tx) => {
@@ -659,7 +726,7 @@ export const catalogService = {
         };
       });
 
-      await pdvBroadcaster.notifyCatalog(tenantId, "product.updated", {
+      void pdvBroadcaster.notifyCatalog(tenantId, "product.updated", {
         productId: result.id,
       });
 
@@ -704,7 +771,7 @@ export const catalogService = {
       metadata: { op: "delete", name: deleted.name },
     });
 
-    await pdvBroadcaster.notifyCatalog(tenantId, "product.deleted", {
+    void pdvBroadcaster.notifyCatalog(tenantId, "product.deleted", {
       productId: deleted.id,
     });
 
@@ -753,10 +820,8 @@ export const catalogService = {
       version: updated.version,
     };
 
-    await Promise.all([
-      pdvBroadcaster.notifyCatalog(tenantId, "product.availability_changed", eventPayload),
-      pdvBroadcaster.notifyKds(tenantId, "product.availability_changed", eventPayload),
-    ]);
+    void pdvBroadcaster.notifyCatalog(tenantId, "product.availability_changed", eventPayload);
+    void pdvBroadcaster.notifyKds(tenantId, "product.availability_changed", eventPayload);
 
     return updated;
   },
@@ -775,7 +840,7 @@ export const catalogService = {
       );
     }
 
-    return await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       const [product] = await tx
         .select()
         .from(catalogProducts)
@@ -837,6 +902,14 @@ export const catalogService = {
         movement,
       };
     });
+
+    void pdvBroadcaster.notifyCatalog(tenantId, "product.stock_adjusted", {
+      productId: result.product.id,
+      balanceAfterMillis: result.movement.balanceAfterMillis,
+      version: result.product.version,
+    });
+
+    return result;
   },
 
   async listModifierGroups(tenantId: string) {
@@ -876,6 +949,9 @@ export const catalogService = {
   async createModifierGroup(tenantId: string, operatorId: string, input: ModifierGroupInput) {
     const minSelect = input.minSelect ?? 0;
     const maxSelect = input.maxSelect ?? 1;
+    const allowRepeat = input.allowRepeat ?? false;
+    const activeOptionsCount = (input.options ?? []).filter((o) => o.isActive ?? true).length;
+
     if (maxSelect < minSelect) {
       throw new AppError(
         "A seleção máxima não pode ser menor que a seleção mínima.",
@@ -883,8 +959,40 @@ export const catalogService = {
         "INVALID_MODIFIER_BOUNDS"
       );
     }
+    if (!allowRepeat && minSelect > activeOptionsCount) {
+      throw new AppError(
+        "A seleção mínima não pode exceder a quantidade de opções ativas quando repetição não é permitida.",
+        400,
+        "INVALID_MODIFIER_BOUNDS"
+      );
+    }
 
-    return await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
+      const linkedProductIds = Array.from(
+        new Set(
+          (input.options ?? [])
+            .map((o) => o.linkedProductId)
+            .filter((id): id is string => Boolean(id))
+        )
+      );
+      if (linkedProductIds.length > 0) {
+        const validLinked = await tx
+          .select({ id: catalogProducts.id })
+          .from(catalogProducts)
+          .where(
+            and(
+              eq(catalogProducts.tenantId, tenantId),
+              isNull(catalogProducts.deletedAt),
+              inArray(catalogProducts.id, linkedProductIds)
+            )
+          );
+        if (validLinked.length !== linkedProductIds.length) {
+          throw new NotFoundError(
+            "Um ou mais produtos vinculados às opções de adicionais não foram encontrados."
+          );
+        }
+      }
+
       const [group] = await tx
         .insert(catalogModifierGroups)
         .values({
@@ -892,7 +1000,7 @@ export const catalogService = {
           name: input.name.trim(),
           minSelect,
           maxSelect,
-          allowRepeat: input.allowRepeat ?? false,
+          allowRepeat,
           isActive: input.isActive ?? true,
         })
         .returning();
@@ -928,6 +1036,12 @@ export const catalogService = {
 
       return { ...group, options };
     });
+
+    void pdvBroadcaster.notifyCatalog(tenantId, "modifier_group.created", {
+      modifierGroupId: result.id,
+    });
+
+    return result;
   },
 
   async updateModifierGroup(
@@ -936,7 +1050,7 @@ export const catalogService = {
     groupId: string,
     input: Partial<ModifierGroupInput>
   ) {
-    return await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       const [existing] = await tx
         .select()
         .from(catalogModifierGroups)
@@ -955,6 +1069,7 @@ export const catalogService = {
 
       const nextMin = input.minSelect ?? existing.minSelect;
       const nextMax = input.maxSelect ?? existing.maxSelect;
+      const nextAllowRepeat = input.allowRepeat ?? existing.allowRepeat;
       if (nextMax < nextMin) {
         throw new AppError(
           "A seleção máxima não pode ser menor que a seleção mínima.",
@@ -963,13 +1078,63 @@ export const catalogService = {
         );
       }
 
+      const existingOptions = await tx
+        .select()
+        .from(catalogModifierOptions)
+        .where(
+          and(
+            eq(catalogModifierOptions.tenantId, tenantId),
+            eq(catalogModifierOptions.groupId, groupId)
+          )
+        );
+
+      const activeOptionsCount =
+        input.options !== undefined
+          ? input.options.filter((o) => o.isActive ?? true).length
+          : existingOptions.filter((o) => o.isActive).length;
+
+      if (!nextAllowRepeat && nextMin > activeOptionsCount) {
+        throw new AppError(
+          "A seleção mínima não pode exceder a quantidade de opções ativas quando repetição não é permitida.",
+          400,
+          "INVALID_MODIFIER_BOUNDS"
+        );
+      }
+
+      if (input.options !== undefined) {
+        const linkedProductIds = Array.from(
+          new Set(
+            input.options
+              .map((o) => o.linkedProductId)
+              .filter((id): id is string => Boolean(id))
+          )
+        );
+        if (linkedProductIds.length > 0) {
+          const validLinked = await tx
+            .select({ id: catalogProducts.id })
+            .from(catalogProducts)
+            .where(
+              and(
+                eq(catalogProducts.tenantId, tenantId),
+                isNull(catalogProducts.deletedAt),
+                inArray(catalogProducts.id, linkedProductIds)
+              )
+            );
+          if (validLinked.length !== linkedProductIds.length) {
+            throw new NotFoundError(
+              "Um ou mais produtos vinculados às opções de adicionais não foram encontrados."
+            );
+          }
+        }
+      }
+
       const [updated] = await tx
         .update(catalogModifierGroups)
         .set({
           ...(input.name !== undefined ? { name: input.name.trim() } : {}),
           minSelect: nextMin,
           maxSelect: nextMax,
-          ...(input.allowRepeat !== undefined ? { allowRepeat: input.allowRepeat } : {}),
+          allowRepeat: nextAllowRepeat,
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
           updatedAt: new Date().toISOString(),
         })
@@ -979,16 +1144,6 @@ export const catalogService = {
         .returning();
 
       if (input.options !== undefined) {
-        const existingOptions = await tx
-          .select()
-          .from(catalogModifierOptions)
-          .where(
-            and(
-              eq(catalogModifierOptions.tenantId, tenantId),
-              eq(catalogModifierOptions.groupId, groupId)
-            )
-          );
-
         const existingMap = new Map(existingOptions.map((o) => [o.id, o]));
         const retainedIds = new Set<string>();
 
@@ -1076,16 +1231,23 @@ export const catalogService = {
 
       return { ...updated, options };
     });
+
+    void pdvBroadcaster.notifyCatalog(tenantId, "modifier_group.updated", {
+      modifierGroupId: result.id,
+    });
+
+    return result;
   },
 
   async deleteModifierGroup(tenantId: string, operatorId: string, groupId: string) {
-    return await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
+      const nowIso = new Date().toISOString();
       const [deleted] = await tx
         .update(catalogModifierGroups)
         .set({
           isActive: false,
-          deletedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
+          deletedAt: nowIso,
+          updatedAt: nowIso,
         })
         .where(
           and(
@@ -1099,6 +1261,20 @@ export const catalogService = {
       if (!deleted) {
         throw new NotFoundError("Grupo de adicionais não encontrado.");
       }
+
+      await tx
+        .update(catalogModifierOptions)
+        .set({
+          isActive: false,
+          isAvailable: false,
+          updatedAt: nowIso,
+        })
+        .where(
+          and(
+            eq(catalogModifierOptions.tenantId, tenantId),
+            eq(catalogModifierOptions.groupId, groupId)
+          )
+        );
 
       await tx
         .delete(catalogProductModifierGroups)
@@ -1121,10 +1297,19 @@ export const catalogService = {
 
       return { id: deleted.id };
     });
+
+    void pdvBroadcaster.notifyCatalog(tenantId, "modifier_group.deleted", {
+      modifierGroupId: result.id,
+    });
+
+    return result;
   },
 
   async seedDemo(tenantId: string, operatorId: string) {
-    return await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
+      // Lock no tenant para evitar corrida concorrente criando categorias/estações duplicadas
+      await tx.execute(sql`SELECT id FROM tenants WHERE id = ${tenantId} FOR UPDATE`);
+
       const existingStations = await tx
         .select()
         .from(kdsStations)
@@ -1202,13 +1387,80 @@ export const catalogService = {
         categoriesCreated = categories.length;
       }
 
-      if (stationsCreated > 0 || categoriesCreated > 0) {
+      const existingProducts = await tx
+        .select()
+        .from(catalogProducts)
+        .where(
+          and(
+            eq(catalogProducts.tenantId, tenantId),
+            eq(catalogProducts.isActive, true),
+            isNull(catalogProducts.deletedAt)
+          )
+        );
+
+      let products = existingProducts;
+      let productsCreated = 0;
+
+      if (existingProducts.length === 0) {
+        const lanchesCat =
+          categories.find((c) => c.name === "Pratos & Lanches") ?? categories[0];
+        const bebidasCat = categories.find((c) => c.name === "Bebidas") ?? categories[0];
+        const sobremesasCat = categories.find((c) => c.name === "Sobremesas") ?? categories[0];
+
+        products = await tx
+          .insert(catalogProducts)
+          .values([
+            {
+              tenantId,
+              categoryId: lanchesCat?.id ?? null,
+              name: "Hambúrguer Artesanal",
+              shortName: "Burger",
+              description: "Pão brioche, blend 160g, queijo cheddar e maionese da casa.",
+              unit: "UN",
+              priceCents: 3290,
+              loyaltyEligible: true,
+              isActive: true,
+              isAvailable: true,
+              sortOrder: 0,
+            },
+            {
+              tenantId,
+              categoryId: bebidasCat?.id ?? null,
+              name: "Refrigerante Lata 350ml",
+              shortName: "Refri Lata",
+              description: "Bebida gelada em lata 350ml.",
+              unit: "UN",
+              priceCents: 750,
+              loyaltyEligible: true,
+              isActive: true,
+              isAvailable: true,
+              sortOrder: 0,
+            },
+            {
+              tenantId,
+              categoryId: sobremesasCat?.id ?? null,
+              name: "Brownie com Sorvete",
+              shortName: "Brownie",
+              description: "Brownie de chocolate servido com bola de sorvete de creme.",
+              unit: "UN",
+              priceCents: 1890,
+              loyaltyEligible: true,
+              isActive: true,
+              isAvailable: true,
+              sortOrder: 0,
+            },
+          ])
+          .returning();
+        productsCreated = products.length;
+      }
+
+      if (stationsCreated > 0 || categoriesCreated > 0 || productsCreated > 0) {
         await logAuditEvent({
           tenantId,
           operatorId,
           action: "PDV_CATALOG_UPDATE",
           entityType: "catalog_seed_demo",
-          metadata: { stationsCreated, categoriesCreated },
+          metadata: { stationsCreated, categoriesCreated, productsCreated },
           tx,
         });
       }
@@ -1216,10 +1468,26 @@ export const catalogService = {
       return {
         stationsCreated,
         categoriesCreated,
+        productsCreated,
         stations,
         categories,
+        products,
       };
     });
+
+    if (
+      result.stationsCreated > 0 ||
+      result.categoriesCreated > 0 ||
+      result.productsCreated > 0
+    ) {
+      void pdvBroadcaster.notifyCatalog(tenantId, "catalog.seeded", {
+        stationsCreated: result.stationsCreated,
+        categoriesCreated: result.categoriesCreated,
+        productsCreated: result.productsCreated,
+      });
+    }
+
+    return result;
   },
 
   /**

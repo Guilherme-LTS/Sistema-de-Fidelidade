@@ -194,6 +194,18 @@ export function PdvTopBar() {
                 <Link
                   key={tab.href}
                   href={tab.href}
+                  onClick={(e) => {
+                    if (
+                      cartHasItems &&
+                      pathname === "/pdv" &&
+                      tab.href !== "/pdv" &&
+                      !window.confirm(
+                        "Há itens não salvos no carrinho de balcão. Deseja sair mesmo assim?"
+                      )
+                    ) {
+                      e.preventDefault()
+                    }
+                  }}
                   className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors sm:px-3 sm:text-sm ${
                     active
                       ? "bg-primary text-primary-foreground shadow-sm"

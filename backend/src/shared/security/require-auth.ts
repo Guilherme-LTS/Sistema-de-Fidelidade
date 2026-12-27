@@ -1,7 +1,10 @@
 import { FastifyReply, FastifyRequest } from "fastify";
-import { UnauthorizedError, ForbiddenError } from "../errors/app-error.js";
+import { and, eq, isNull } from "drizzle-orm";
+import { AppError, UnauthorizedError, ForbiddenError } from "../errors/app-error.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { db } from "../../infra/database/db.js";
+import { tenantUsers } from "../../infra/database/schema.js";
+import { verifyOperatorToken } from "./operator-token.js";
 import type { TeamRole } from "./roles.js";
 
 export type AuthenticatedUser = {
@@ -156,4 +159,54 @@ export async function requireAuth(request: FastifyRequest, _reply: FastifyReply)
     maxDiscountBps: tenantUserRecord.maxDiscountBps ?? 0,
     hasPin: Boolean(tenantUserRecord.pinHash),
   };
+
+  // 4. Suporte a troca rápida de operador no terminal via X-Operator-Token (P1-08-BE)
+  const rawOperatorTokenHeader = request.headers["x-operator-token"];
+  const rawOperatorToken =
+    typeof rawOperatorTokenHeader === "string" ? rawOperatorTokenHeader.trim() : "";
+
+  if (rawOperatorToken) {
+    const payload = verifyOperatorToken(rawOperatorToken, request.user.tenantId);
+    if (!payload) {
+      throw new AppError(
+        "Sessão do operador expirada. Informe o PIN novamente.",
+        401,
+        "OPERATOR_TOKEN_EXPIRED"
+      );
+    }
+
+    const [operatorRow] = await db
+      .select({
+        id: tenantUsers.id,
+        role: tenantUsers.role,
+        name: tenantUsers.name,
+        maxDiscountBps: tenantUsers.maxDiscountBps,
+        pinHash: tenantUsers.pinHash,
+      })
+      .from(tenantUsers)
+      .where(
+        and(
+          eq(tenantUsers.id, payload.tenantUserId),
+          eq(tenantUsers.tenantId, request.user.tenantId),
+          eq(tenantUsers.isActive, true),
+          eq(tenantUsers.status, "active"),
+          isNull(tenantUsers.deletedAt)
+        )
+      )
+      .limit(1);
+
+    if (!operatorRow) {
+      throw new AppError(
+        "Sessão do operador expirada. Informe o PIN novamente.",
+        401,
+        "OPERATOR_TOKEN_EXPIRED"
+      );
+    }
+
+    request.user.tenantUserId = operatorRow.id;
+    request.user.role = operatorRow.role;
+    request.user.name = operatorRow.name;
+    request.user.maxDiscountBps = operatorRow.maxDiscountBps ?? 0;
+    request.user.hasPin = Boolean(operatorRow.pinHash);
+  }
 }

@@ -11,7 +11,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { setPdvOperatorToken } from "@/lib/api/client"
 import { verifyOperatorPin, type VerifyPinOperator } from "./pdv-order-actions"
+import { usePdv } from "./pdv-context"
 
 interface NumericPinPadProps {
   value: string
@@ -114,6 +116,14 @@ export function OperatorPinModal({
   const [pin, setPin] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { isOperatorSwitched, clearSwitchedOperator, activeOperator } = usePdv()
+
+  const handleReturnToMainSession = useCallback(() => {
+    setPdvOperatorToken(null)
+    clearSwitchedOperator()
+    toast.success("Retornado para o usuário principal da sessão.")
+    onOpenChange(false)
+  }, [clearSwitchedOperator, onOpenChange])
 
   useEffect(() => {
     if (open) {
@@ -199,6 +209,18 @@ export function OperatorPinModal({
             </>
           )}
         </Button>
+
+        {isOperatorSwitched && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={loading}
+            onClick={handleReturnToMainSession}
+            className="h-10 w-full text-xs font-semibold"
+          >
+            Voltar para usuário principal (sair de {activeOperator?.name || "operador"})
+          </Button>
+        )}
       </DialogContent>
     </Dialog>
   )

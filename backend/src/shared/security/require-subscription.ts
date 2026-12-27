@@ -17,6 +17,35 @@ export function isWithinGracePeriod(
   return Date.now() - pastDueMs <= GRACE_PERIOD_DAYS * 86400_000;
 }
 
+function isSubscriptionActiveOrGrace(user: NonNullable<FastifyRequest["user"]>): boolean {
+  // Se for um usuário sem tenant ainda (novato), ignora a verificação
+  if (user.role === "novato" && !user.tenantId) {
+    return true;
+  }
+
+  const status = user.subscriptionStatus;
+  const periodEnd = user.subscriptionCurrentPeriodEnd;
+
+  // Assinaturas ativas são sempre válidas
+  if (status === "active") {
+    return true;
+  }
+
+  // Período de teste (trialing) falha fechado: exige data de encerramento válida no futuro
+  if (status === "trialing") {
+    if (periodEnd && new Date(periodEnd) > new Date()) {
+      return true;
+    }
+  }
+
+  // Carência de inadimplência (grace period de 5 dias quando pastDueSince estiver registrado)
+  if (isWithinGracePeriod(status, user.pastDueSince)) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Middleware/Hook para garantir que o Tenant tenha uma assinatura ativa, trial válido ou esteja no período de carência (grace period).
  * Lojistas inadimplentes (após grace period) ou com trial vencido receberão erro HTTP 402 Payment Required.
@@ -34,28 +63,7 @@ export async function requireSubscription(request: FastifyRequest, _reply: Fasti
     return;
   }
 
-  // Se for um usuário sem tenant ainda (novato), ignora a verificação
-  if (user.role === "novato" && !user.tenantId) {
-    return;
-  }
-
-  const status = user.subscriptionStatus;
-  const periodEnd = user.subscriptionCurrentPeriodEnd;
-
-  // Assinaturas ativas são sempre válidas
-  if (status === "active") {
-    return;
-  }
-
-  // Período de teste (trialing) é válido se a data de encerramento for futura ou ausente
-  if (status === "trialing") {
-    if (!periodEnd || new Date(periodEnd) > new Date()) {
-      return;
-    }
-  }
-
-  // Carência de inadimplência (grace period de 5 dias quando pastDueSince estiver registrado)
-  if (isWithinGracePeriod(status, user.pastDueSince)) {
+  if (isSubscriptionActiveOrGrace(user)) {
     return;
   }
 
@@ -67,7 +75,7 @@ export async function requireSubscription(request: FastifyRequest, _reply: Fasti
 }
 
 /**
- * Variante para rotas de fechamento do PDV (ex.: fechar mesa/pedido ou turno de caixa),
+ * Variante para rotas de fechamento do PDV (fechar turno de caixa ou quitar pedido aberto),
  * permitindo concluir operações já abertas mesmo após expiração da assinatura.
  */
 export async function requireSubscriptionOrClosingOnly(request: FastifyRequest, _reply: FastifyReply) {
@@ -77,8 +85,39 @@ export async function requireSubscriptionOrClosingOnly(request: FastifyRequest, 
     throw new AppError("Não autenticado.", 401);
   }
 
-  if (request.method === "GET" || request.method === "POST") {
+  if (request.method === "GET") {
     return;
+  }
+
+  if (isSubscriptionActiveOrGrace(user)) {
+    return;
+  }
+
+  const routeUrl = (request.routeOptions?.url || request.url.split("?")[0]).replace(/\/+$/, "");
+
+  if (request.method === "POST") {
+    const isCloseShift =
+      routeUrl === "/pdv/cash-shifts/:id/close" ||
+      /^\/pdv\/cash-shifts\/[^/]+\/close$/.test(routeUrl);
+
+    if (isCloseShift) {
+      return;
+    }
+
+    const isCheckout =
+      routeUrl === "/pdv/orders/:id/checkout" ||
+      /^\/pdv\/orders\/[^/]+\/checkout$/.test(routeUrl);
+
+    if (isCheckout) {
+      if ((request.body as any)?.allowPartial === true) {
+        throw new AppError(
+          "Assinatura inativa: apenas quitação integral ou fechamento de turno é permitido.",
+          402,
+          "CLOSING_ONLY_MODE"
+        );
+      }
+      return;
+    }
   }
 
   return requireSubscription(request, _reply);

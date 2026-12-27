@@ -22,6 +22,59 @@ export class ApiError extends Error {
   }
 }
 
+const PDV_OPERATOR_TOKEN_KEY = "pontus_pdv_operator_token"
+let memoryPdvOperatorToken: string | null = null
+let activeRefreshPromise: Promise<string | null> | null = null
+
+export function setPdvOperatorToken(token: string | null): void {
+  memoryPdvOperatorToken = token && token.trim().length > 0 ? token.trim() : null
+  if (typeof window === "undefined") return
+  try {
+    if (memoryPdvOperatorToken) {
+      window.sessionStorage.setItem(PDV_OPERATOR_TOKEN_KEY, memoryPdvOperatorToken)
+    } else {
+      window.sessionStorage.removeItem(PDV_OPERATOR_TOKEN_KEY)
+    }
+  } catch {
+    // Ignora erro de acesso ao sessionStorage
+  }
+}
+
+export function getPdvOperatorToken(): string | null {
+  if (memoryPdvOperatorToken) return memoryPdvOperatorToken
+  if (typeof window === "undefined") return null
+  try {
+    const stored = window.sessionStorage.getItem(PDV_OPERATOR_TOKEN_KEY)
+    if (stored && stored.trim().length > 0) {
+      memoryPdvOperatorToken = stored.trim()
+      return memoryPdvOperatorToken
+    }
+  } catch {
+    // Ignora erro de acesso ao sessionStorage
+  }
+  return null
+}
+
+function refreshAdminSessionSingleFlight(): Promise<string | null> {
+  if (!activeRefreshPromise) {
+    activeRefreshPromise = supabaseAdminClient.auth
+      .refreshSession()
+      .then(({ data, error }) => {
+        if (error || !data.session?.access_token) {
+          return null
+        }
+        const newToken = data.session.access_token
+        setStoredAdminToken(newToken)
+        return newToken
+      })
+      .catch(() => null)
+      .finally(() => {
+        activeRefreshPromise = null
+      })
+  }
+  return activeRefreshPromise
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}, _retried = false): Promise<T> {
   const { authToken, idempotencyKey, terminalId, supervisorPin, skipAuthRedirect, headers, ...requestInit } = options
 
@@ -37,6 +90,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}, 
     activeTenantId = localStorage.getItem("activeTenantId")
   }
 
+  const operatorToken =
+    path.startsWith("/pdv") || path.startsWith("/cashback")
+      ? getPdvOperatorToken()
+      : null
+
   const headersToUse: HeadersInit = {
     ...(requestInit.body ? { "Content-Type": "application/json" } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -44,6 +102,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}, 
     ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
     ...(terminalId ? { "X-Terminal-Id": terminalId } : {}),
     ...(supervisorPin ? { "X-Supervisor-Pin": supervisorPin } : {}),
+    ...(operatorToken ? { "X-Operator-Token": operatorToken } : {}),
     ...headers,
   }
 
@@ -90,21 +149,23 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}, 
         skipAuthRedirect === true ||
         currentPath.startsWith("/pdv") ||
         currentPath.startsWith("/kds")
+      const isAdminArea = currentPath.startsWith("/admin")
+      const isPublicOrConsumer =
+        isConsumerPath ||
+        currentPath.startsWith("/consumer") ||
+        currentPath.startsWith("/public")
 
-      if (!isConsumerPath && isPosOrKds) {
+      if (!isPublicOrConsumer && (isPosOrKds || isAdminArea)) {
         if (!_retried) {
-          try {
-            const { data } = await supabaseAdminClient.auth.refreshSession()
-            const newToken = data.session?.access_token
-            if (newToken) {
-              setStoredAdminToken(newToken)
-              return apiRequest<T>(path, { ...options, authToken: newToken }, true)
-            }
-          } catch {
-            // Mantém o modo offline do PDV vivo lançando ApiError abaixo
+          const newToken = await refreshAdminSessionSingleFlight()
+          if (newToken) {
+            return apiRequest<T>(path, { ...options, authToken: newToken }, true)
           }
         }
-        throw new ApiError(message, response.status, payload)
+        if (isPosOrKds) {
+          // Mantém o modo offline do PDV vivo lançando ApiError
+          throw new ApiError(message, response.status, payload)
+        }
       }
 
       if (isConsumerPath) {
@@ -116,6 +177,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}, 
         })
       } else {
         clearStoredAdminToken()
+        setPdvOperatorToken(null)
         supabaseAdminClient.auth.signOut().then(() => {
           if (!window.location.pathname.includes("/login")) {
             window.location.href = `/login?expired=true`

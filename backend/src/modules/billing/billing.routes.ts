@@ -10,9 +10,10 @@ import {
   stripeWebhookEvents,
   stripeInvoices,
   tenantSubscriptionItems,
+  tenantEntitlements,
   tenantFeatureTrials,
 } from "../../infra/database/schema.js";
-import { and, eq } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import { AppError, ConflictError } from "../../shared/errors/app-error.js";
 import { env } from "../../config/env.js";
 import Stripe from "stripe";
@@ -24,52 +25,75 @@ async function syncSubscriptionItems(
   tenantId: string,
   subscription: Stripe.Subscription
 ) {
-  try {
-    const items = subscription?.items?.data;
-    if (!Array.isArray(items) || items.length === 0) return;
+  const items = subscription?.items?.data;
+  if (!Array.isArray(items)) return;
 
-    const nowIso = new Date().toISOString();
-    for (const item of items) {
-      const priceId = item?.price?.id;
-      if (!item?.id || !priceId) continue;
+  const nowIso = new Date().toISOString();
+  const activeItemIds: string[] = [];
 
-      const isBasePlan =
-        priceId === env.STRIPE_PRICE_PRO_MENSAL ||
-        priceId === env.STRIPE_PRICE_PRO_ANUAL;
-      const interval = item.price?.recurring?.interval || "month";
-      const catalogKey =
-        (item.price?.lookup_key as string | null) ||
-        (priceId === env.STRIPE_PRICE_PRO_ANUAL
-          ? "pro_anual"
-          : priceId === env.STRIPE_PRICE_PRO_MENSAL
-            ? "pro_mensal"
-            : priceId);
+  for (const item of items) {
+    const itemId = typeof item?.id === "string" ? item.id.trim() : "";
+    const priceId = typeof item?.price?.id === "string" ? item.price.id.trim() : "";
+    if (!itemId || !priceId) continue;
 
-      await tx
-        .insert(tenantSubscriptionItems)
-        .values({
-          tenantId,
-          stripeSubscriptionItemId: item.id,
+    activeItemIds.push(itemId);
+
+    const isBasePlan =
+      priceId === env.STRIPE_PRICE_PRO_MENSAL ||
+      priceId === env.STRIPE_PRICE_PRO_ANUAL;
+    const interval =
+      typeof item.price?.recurring?.interval === "string" && item.price.recurring.interval
+        ? item.price.recurring.interval
+        : "month";
+    const catalogKey =
+      (typeof item.price?.lookup_key === "string" && item.price.lookup_key) ||
+      (priceId === env.STRIPE_PRICE_PRO_ANUAL
+        ? "pro_anual"
+        : priceId === env.STRIPE_PRICE_PRO_MENSAL
+          ? "pro_mensal"
+          : priceId);
+    const quantity =
+      typeof item.quantity === "number" && Number.isInteger(item.quantity) && item.quantity > 0
+        ? item.quantity
+        : 1;
+
+    await tx
+      .insert(tenantSubscriptionItems)
+      .values({
+        tenantId,
+        stripeSubscriptionItemId: itemId,
+        stripePriceId: priceId,
+        catalogKey,
+        itemType: isBasePlan ? "base_plan" : "other",
+        quantity,
+        interval,
+        updatedAt: nowIso,
+      })
+      .onConflictDoUpdate({
+        target: tenantSubscriptionItems.stripeSubscriptionItemId,
+        set: {
           stripePriceId: priceId,
           catalogKey,
-          itemType: isBasePlan ? "base_plan" : "other",
-          quantity: item.quantity || 1,
+          quantity,
           interval,
           updatedAt: nowIso,
-        })
-        .onConflictDoUpdate({
-          target: tenantSubscriptionItems.stripeSubscriptionItemId,
-          set: {
-            stripePriceId: priceId,
-            catalogKey,
-            quantity: item.quantity || 1,
-            interval,
-            updatedAt: nowIso,
-          },
-        });
-    }
-  } catch {
-    // Payloads mockados ou versões reduzidas da API podem omitir campos de items
+        },
+      });
+  }
+
+  if (activeItemIds.length > 0) {
+    await tx
+      .delete(tenantSubscriptionItems)
+      .where(
+        and(
+          eq(tenantSubscriptionItems.tenantId, tenantId),
+          notInArray(tenantSubscriptionItems.stripeSubscriptionItemId, activeItemIds)
+        )
+      );
+  } else if (items.length === 0) {
+    await tx
+      .delete(tenantSubscriptionItems)
+      .where(eq(tenantSubscriptionItems.tenantId, tenantId));
   }
 }
 
@@ -526,7 +550,11 @@ export async function billingRoutes(app: FastifyInstance) {
                     stripeSubscriptionLastEventAt: event.created,
                     stripeBillingCachedDetails: null,
                     stripeBillingLastSyncedAt: null,
-                    ...(status === "active" ? { pastDueSince: null } : {}),
+                    ...(status === "past_due"
+                      ? { pastDueSince: tenant.pastDueSince || new Date().toISOString() }
+                      : ["active", "trialing", "canceled"].includes(status)
+                        ? { pastDueSince: null }
+                        : {}),
                   })
                   .where(eq(tenants.id, tenant.id));
 
@@ -574,8 +602,21 @@ export async function billingRoutes(app: FastifyInstance) {
                     stripeSubscriptionLastEventAt: event.created,
                     stripeBillingCachedDetails: null,
                     stripeBillingLastSyncedAt: null,
+                    pastDueSince: null,
                   })
                   .where(eq(tenants.id, tenant.id));
+
+                await tx
+                  .delete(tenantSubscriptionItems)
+                  .where(eq(tenantSubscriptionItems.tenantId, tenant.id));
+
+                await tx
+                  .update(tenantEntitlements)
+                  .set({
+                    status: "canceled",
+                    updatedAt: new Date().toISOString(),
+                  })
+                  .where(eq(tenantEntitlements.tenantId, tenant.id));
 
                 app.log.info(`[Stripe Webhook] Tenant ${tenant.id} assinatura deletada/cancelada.`);
               }
@@ -654,7 +695,7 @@ export async function billingRoutes(app: FastifyInstance) {
                   subscriptionId &&
                   tenant.stripeSubscriptionId === subscriptionId &&
                   tenant.stripeSubscriptionLastEventAt &&
-                  event.created <= tenant.stripeSubscriptionLastEventAt
+                  event.created < tenant.stripeSubscriptionLastEventAt
                 ) {
                   app.log.warn(`[Stripe Webhook] Ignorando evento ${event.type} fora de ordem para o tenant ${tenant.id} (Criado em: ${event.created}, Último processado: ${tenant.stripeSubscriptionLastEventAt})`);
                   return;

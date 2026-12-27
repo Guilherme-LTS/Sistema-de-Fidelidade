@@ -109,14 +109,13 @@ export function UsuariosView() {
             className="pl-9 h-9"
           />
         </div>
-        <Button 
+        <Button
           onClick={() => {
             if (isAtLimit) {
-              toast.error(`Limite atingido! Seu plano atual permite até ${maxOperators} operadores. Faça o upgrade para adicionar mais.`)
-              return
+              toast.info(`Limite operacional atingido (${maxOperators}). Você ainda pode convidar novos Administradores.`)
             }
             openModalForCreate()
-          }} 
+          }}
           className="h-9 shadow-md transition-all hover:scale-105"
           variant={isAtLimit ? "secondary" : "default"}
         >
@@ -125,7 +124,7 @@ export function UsuariosView() {
           ) : (
             <Plus className="mr-2 h-4 w-4" />
           )}
-          {isAtLimit ? "Limite Atingido" : "Novo Usuário"}
+          {isAtLimit ? "Novo Admin (Limite op.)" : "Novo Usuário"}
         </Button>
       </div>
 

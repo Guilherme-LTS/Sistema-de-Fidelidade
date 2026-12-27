@@ -3,9 +3,11 @@ import { setStoredAdminToken } from "@/lib/auth/session"
 import { supabaseAdminClient } from "@/lib/supabase-clients"
 import { pdvApi } from "../pdv.api"
 import type {
+  PdvCashShift,
   PdvCatalogSnapshot,
   PdvOrderChannel,
   PdvPaymentMethod,
+  PdvTerminal,
 } from "../pdv.types"
 
 const DB_NAME = "pontus_pdv_db"
@@ -53,7 +55,6 @@ export interface OfflineCashMovementPayload {
   type: "supply_in" | "bleed_out" | "expense_out"
   amountCents: number
   reason: string
-  supervisorPin?: string
 }
 
 export interface PendingOp {
@@ -86,6 +87,8 @@ export interface StoredTerminalContext {
   terminalCode?: string
   terminalName?: string
   lastShiftId?: string | null
+  terminal?: PdvTerminal | null
+  lastShift?: PdvCashShift | null
   lastSyncedAt?: string | null
   updatedAt: string
 }
@@ -526,7 +529,6 @@ export async function drainPendingOps(
               type: payload.type,
               amountCents: payload.amountCents,
               reason: payload.reason,
-              supervisorPin: payload.supervisorPin,
             },
             {
               idempotencyKey: op.opId,

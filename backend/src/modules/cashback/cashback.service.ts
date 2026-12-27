@@ -724,6 +724,8 @@ export class CashbackService {
     }
 
     const normalizedEmail = targetEmail.trim().toLowerCase();
+    // Lê sem FOR UPDATE primeiro para evitar deadlock caso o PIN seja inválido e precisemos
+    // incrementar `attempts` fora da transação (garantindo que o contador persista após rollback).
     const [verification] = await tx
       .select()
       .from(contactVerifications)
@@ -737,8 +739,7 @@ export class CashbackService {
         )
       )
       .orderBy(desc(contactVerifications.createdAt))
-      .limit(1)
-      .for("update");
+      .limit(1);
 
     if (!verification) {
       throw new AppError("Nenhum PIN pendente encontrado. Envie um código ao cliente antes de resgatar.", 400);
@@ -754,17 +755,49 @@ export class CashbackService {
 
     const valid = verifyOtpHash(pinCode.trim(), profile.id, normalizedEmail, verification.codeHash);
     if (!valid) {
-      await tx
+      // Atualiza no `db` standalone (fora de `tx`) para que throwing INVALID_PIN não reverta o contador.
+      await db
         .update(contactVerifications)
-        .set({ attempts: verification.attempts + 1 })
-        .where(eq(contactVerifications.id, verification.id));
+        .set({ attempts: sql`${contactVerifications.attempts} + 1` })
+        .where(
+          and(
+            eq(contactVerifications.id, verification.id),
+            isNull(contactVerifications.consumedAt),
+            lt(contactVerifications.attempts, verification.maxAttempts)
+          )
+        );
       return false;
+    }
+
+    // PIN válido: agora trava a linha dentro de `tx` e revalida antes de consumir atomicamente.
+    const [lockedVerification] = await tx
+      .select()
+      .from(contactVerifications)
+      .where(
+        and(
+          eq(contactVerifications.id, verification.id),
+          isNull(contactVerifications.consumedAt)
+        )
+      )
+      .limit(1)
+      .for("update");
+
+    if (!lockedVerification) {
+      throw new AppError("Nenhum PIN pendente encontrado. Envie um código ao cliente antes de resgatar.", 400);
+    }
+
+    if (new Date(lockedVerification.expiresAt).getTime() <= Date.now()) {
+      throw new AppError("O PIN expirou. Solicite um novo código.", 400);
+    }
+
+    if (lockedVerification.attempts >= lockedVerification.maxAttempts) {
+      throw new AppError("Número máximo de tentativas excedido. Solicite um novo PIN.", 400);
     }
 
     await tx
       .update(contactVerifications)
       .set({ consumedAt: new Date().toISOString() })
-      .where(eq(contactVerifications.id, verification.id));
+      .where(eq(contactVerifications.id, lockedVerification.id));
 
     return true;
   }
@@ -825,7 +858,7 @@ export class CashbackService {
 
     // Checagem de idempotência após adquirir lock no cliente (serializa replays simultâneos)
     if (rawKey) {
-      const [existingRedemption, existingLot] = await Promise.all([
+      const [existingRedemption, existingLot, existingPointsTx] = await Promise.all([
         tx.query.cashbackRedemptions.findFirst({
           where: and(
             eq(cashbackRedemptions.tenantId, input.tenantId),
@@ -838,9 +871,15 @@ export class CashbackService {
             eq(cashbackLots.idempotencyKey, earnIdempotencyKey!)
           ),
         }),
+        tx.query.transactions.findFirst({
+          where: and(
+            eq(transactions.tenantId, input.tenantId),
+            eq(transactions.idempotencyKey, pointsIdempotencyKey!)
+          ),
+        }),
       ]);
 
-      if (existingRedemption || existingLot) {
+      if (existingRedemption || existingLot || existingPointsTx) {
         const balances = await this.getBalancesInTx(tx, input.tenantId, customer.id, nowIso);
         return {
           pinInvalid: false,
@@ -848,12 +887,20 @@ export class CashbackService {
             idempotentReplay: true,
             redemptionId: existingRedemption?.id || null,
             lotId: existingLot?.id || null,
-            transactionId: null,
-            grossOrderCents: existingRedemption?.grossOrderCents ?? existingLot?.grossOrderCents ?? input.grossOrderCents,
+            transactionId: existingPointsTx?.id ?? null,
+            grossOrderCents:
+              existingRedemption?.grossOrderCents ??
+              existingLot?.grossOrderCents ??
+              existingPointsTx?.amountSpentCents ??
+              input.grossOrderCents,
             redeemedCents: existingRedemption?.redeemedCents ?? 0,
-            netPaidCents: existingRedemption?.netPaidCents ?? existingLot?.netOrderCents ?? input.grossOrderCents,
+            netPaidCents:
+              existingRedemption?.netPaidCents ??
+              existingLot?.netOrderCents ??
+              existingPointsTx?.amountSpentCents ??
+              input.grossOrderCents,
             cashbackEarnedCents: existingLot?.amountCents ?? 0,
-            pointsEarned: 0,
+            pointsEarned: existingPointsTx?.pointsEarned ?? 0,
             availableBalanceAfterCents: balances.availableCents,
             pendingBalanceAfterCents: balances.pendingCents,
             customer: {

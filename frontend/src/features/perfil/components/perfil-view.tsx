@@ -79,10 +79,9 @@ export function PerfilView() {
 
   useEffect(() => {
     if (user) {
-      // O Typescript pode reclamar do phone, mas o auth-context recebe o phone do backend
       form.reset({
         name: user.nome || "",
-        phone: (user as any).phone || "",
+        phone: user.phone || "",
       })
     }
   }, [user, form])

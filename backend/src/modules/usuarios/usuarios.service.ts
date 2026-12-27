@@ -1,13 +1,17 @@
 import { db } from "../../infra/database/db.js";
 import { tenantUsers, invitations, tenants } from "../../infra/database/schema.js";
-import { eq, and, isNull, sql } from "drizzle-orm";
+import { eq, and, isNull, ne, sql } from "drizzle-orm";
 import { AppError, ForbiddenError, NotFoundError } from "../../shared/errors/app-error.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
 import { EmailService } from "../../infra/email/email.service.js";
 import { planLimitService } from "../billing/plan-limit.service.js";
 import { OPERATIONAL_ROLES, type TeamRole } from "../../shared/security/roles.js";
-import { hashPinAsync } from "../../shared/security/pin.js";
+import {
+  assertPinUniqueInTenant,
+  assertStrongPin,
+  hashPinAsync,
+} from "../../shared/security/pin.js";
 
 function sanitizeTenantUser<T extends { pinHash?: string | null }>(u: T) {
   const { pinHash, ...safe } = u;
@@ -139,6 +143,49 @@ export class UsuariosService {
     return { id: novoConvite.id, email: normalizedEmail, name: data.name, role: data.role, status: "pending", isActive: false };
   }
 
+  private async assertCanChangeRole(
+    tenantId: string,
+    operatorId: string,
+    usuario: { id: string; role: string },
+    newRole: TeamRole
+  ): Promise<void> {
+    if (
+      usuario.id === operatorId &&
+      usuario.role === "admin" &&
+      newRole !== "admin"
+    ) {
+      const otherAdmins = await db
+        .select({ id: tenantUsers.id })
+        .from(tenantUsers)
+        .where(
+          and(
+            eq(tenantUsers.tenantId, tenantId),
+            eq(tenantUsers.role, "admin"),
+            eq(tenantUsers.isActive, true),
+            eq(tenantUsers.status, "active"),
+            isNull(tenantUsers.deletedAt),
+            ne(tenantUsers.id, usuario.id)
+          )
+        )
+        .limit(1);
+
+      if (otherAdmins.length === 0) {
+        throw new AppError(
+          "Não é possível alterar sua própria permissão pois não há outro administrador ativo no estabelecimento.",
+          400,
+          "LAST_ADMIN_PROTECTION"
+        );
+      }
+    }
+
+    if (
+      !OPERATIONAL_ROLES.includes(usuario.role as TeamRole) &&
+      OPERATIONAL_ROLES.includes(newRole)
+    ) {
+      await planLimitService.checkOperatorLimit(tenantId);
+    }
+  }
+
   async atualizar(tenantId: string, operatorId: string, id: string, data: AtualizarUsuarioDTO) {
     const usuario = await db.query.tenantUsers.findFirst({
       where: and(eq(tenantUsers.id, id), eq(tenantUsers.tenantId, tenantId), isNull(tenantUsers.deletedAt)),
@@ -149,9 +196,7 @@ export class UsuariosService {
     }
 
     if (data.role && data.role !== usuario.role) {
-      if (OPERATIONAL_ROLES.includes(data.role)) {
-        await planLimitService.checkOperatorLimit(tenantId);
-      }
+      await this.assertCanChangeRole(tenantId, operatorId, usuario, data.role);
       if (usuario.userId) {
         await supabaseAuthGateway.admin.updateUserById(usuario.userId, {
           app_metadata: { tenant_id: tenantId, role: data.role },
@@ -285,6 +330,9 @@ export class UsuariosService {
       );
     }
 
+    assertStrongPin(pin);
+    await assertPinUniqueInTenant(tenantId, pin, id);
+
     const pinHash = await hashPinAsync(pin);
 
     await db
@@ -319,9 +367,7 @@ export class UsuariosService {
     }
 
     if (data.role && data.role !== usuario.role) {
-      if (OPERATIONAL_ROLES.includes(data.role)) {
-        await planLimitService.checkOperatorLimit(tenantId);
-      }
+      await this.assertCanChangeRole(tenantId, operatorId, usuario, data.role);
       if (usuario.userId) {
         await supabaseAuthGateway.admin.updateUserById(usuario.userId, {
           app_metadata: { tenant_id: tenantId, role: data.role },

@@ -121,6 +121,7 @@ export class PdvReportsService {
         FROM orders
         WHERE tenant_id = ${tenantId}
           AND status = 'canceled'
+          AND (cancel_reason IS NULL OR cancel_reason NOT LIKE 'Mesa mesclada%')
           AND COALESCE(canceled_at, opened_at) >= ${range.fromIso}::timestamptz
           AND COALESCE(canceled_at, opened_at) <= ${range.toIso}::timestamptz
       `),
@@ -292,11 +293,9 @@ export class PdvReportsService {
 
     const liftCents = idAvgTicket - anonAvgTicket;
     const liftPercent =
-      anonAvgTicket > 0
+      anonOrders > 0 && anonAvgTicket > 0
         ? Number(((liftCents / anonAvgTicket) * 100).toFixed(2))
-        : idAvgTicket > 0
-          ? 100
-          : 0;
+        : 0;
 
     return {
       period: range,
@@ -373,10 +372,12 @@ export class PdvReportsService {
           : 0;
 
       let abcClass: "A" | "B" | "C" = "C";
-      if (prevSharePercent < 80) {
-        abcClass = "A";
-      } else if (prevSharePercent < 95) {
-        abcClass = "B";
+      if (totalRevenueCents > 0 && revenueCents > 0) {
+        if (prevSharePercent < 80) {
+          abcClass = "A";
+        } else if (prevSharePercent < 95) {
+          abcClass = "B";
+        }
       }
 
       return {
@@ -414,6 +415,9 @@ export class PdvReportsService {
       discountsRes,
       refundsRes,
       byOperatorRes,
+      byOperatorDiscountsRes,
+      cashVariancesRes,
+      cashOutflowsRes,
     ] = await Promise.all([
       db.execute<{ gross_revenue_cents: number }>(sql`
         SELECT COALESCE(SUM(total_cents + discount_cents), 0)::bigint AS gross_revenue_cents
@@ -430,6 +434,7 @@ export class PdvReportsService {
         FROM orders
         WHERE tenant_id = ${tenantId}
           AND status = 'canceled'
+          AND (cancel_reason IS NULL OR cancel_reason NOT LIKE 'Mesa mesclada%')
           AND COALESCE(canceled_at, opened_at) >= ${range.fromIso}::timestamptz
           AND COALESCE(canceled_at, opened_at) <= ${range.toIso}::timestamptz
       `),
@@ -492,7 +497,6 @@ export class PdvReportsService {
             CASE
               WHEN jsonb_typeof(oe.payload->'amountCents') = 'number' THEN (oe.payload->>'amountCents')::bigint
               WHEN jsonb_typeof(oe.payload->'totalCents') = 'number' THEN (oe.payload->>'totalCents')::bigint
-              WHEN jsonb_typeof(oe.payload->'discountCents') = 'number' THEN (oe.payload->>'discountCents')::bigint
               WHEN jsonb_typeof(oe.payload->'lineTotalCents') = 'number' THEN (oe.payload->>'lineTotalCents')::bigint
               ELSE 0
             END
@@ -500,11 +504,90 @@ export class PdvReportsService {
         FROM order_events oe
         LEFT JOIN tenant_users tu ON tu.id = oe.actor_id AND tu.tenant_id = oe.tenant_id
         WHERE oe.tenant_id = ${tenantId}
-          AND oe.event_type IN ('ORDER_CANCELED', 'ITEM_CANCELED', 'DISCOUNT_APPLIED')
+          AND (
+            oe.event_type = 'ORDER_CANCELED'
+            OR (
+              oe.event_type = 'ITEM_CANCELED'
+              AND COALESCE((oe.payload->>'isPostKitchen')::boolean, false) = true
+            )
+          )
           AND oe.created_at >= ${range.fromIso}::timestamptz
           AND oe.created_at <= ${range.toIso}::timestamptz
         GROUP BY oe.actor_id, tu.name, oe.event_type
         ORDER BY event_count DESC
+      `),
+      db.execute<{
+        actor_id: string;
+        actor_name: string | null;
+        discount_count: number;
+        discount_cents: number;
+      }>(sql`
+        SELECT
+          COALESCE(o.discount_approved_by, last_disc.actor_id, o.closed_by, o.opened_by) AS actor_id,
+          tu.name AS actor_name,
+          COUNT(*)::int AS discount_count,
+          COALESCE(SUM(o.discount_cents), 0)::bigint AS discount_cents
+        FROM orders o
+        LEFT JOIN LATERAL (
+          SELECT oe.actor_id
+          FROM order_events oe
+          WHERE oe.tenant_id = o.tenant_id
+            AND oe.order_id = o.id
+            AND oe.event_type = 'DISCOUNT_APPLIED'
+          ORDER BY oe.created_at DESC
+          LIMIT 1
+        ) last_disc ON o.discount_approved_by IS NULL
+        LEFT JOIN tenant_users tu
+          ON tu.id = COALESCE(o.discount_approved_by, last_disc.actor_id, o.closed_by, o.opened_by)
+          AND tu.tenant_id = o.tenant_id
+        WHERE o.tenant_id = ${tenantId}
+          AND o.status = 'paid'
+          AND o.discount_cents > 0
+          AND COALESCE(o.closed_at, o.opened_at) >= ${range.fromIso}::timestamptz
+          AND COALESCE(o.closed_at, o.opened_at) <= ${range.toIso}::timestamptz
+        GROUP BY 1, tu.name
+        ORDER BY discount_cents DESC
+      `),
+      db.execute<{
+        count: number;
+        shortage_count: number;
+        shortage_cents: number;
+        overage_count: number;
+        overage_cents: number;
+        net_variance_cents: number;
+      }>(sql`
+        SELECT
+          COUNT(*)::int AS count,
+          COUNT(*) FILTER (WHERE variance_cents < 0)::int AS shortage_count,
+          COALESCE(SUM(ABS(variance_cents)) FILTER (WHERE variance_cents < 0), 0)::bigint AS shortage_cents,
+          COUNT(*) FILTER (WHERE variance_cents > 0)::int AS overage_count,
+          COALESCE(SUM(variance_cents) FILTER (WHERE variance_cents > 0), 0)::bigint AS overage_cents,
+          COALESCE(SUM(variance_cents), 0)::bigint AS net_variance_cents
+        FROM cash_shifts
+        WHERE tenant_id = ${tenantId}
+          AND status = 'closed'
+          AND variance_cents <> 0
+          AND COALESCE(closed_at, opened_at) >= ${range.fromIso}::timestamptz
+          AND COALESCE(closed_at, opened_at) <= ${range.toIso}::timestamptz
+      `),
+      db.execute<{
+        bleed_count: number;
+        bleed_cents: number;
+        expense_count: number;
+        expense_cents: number;
+        total_outflow_cents: number;
+      }>(sql`
+        SELECT
+          COUNT(*) FILTER (WHERE type = 'bleed_out')::int AS bleed_count,
+          COALESCE(SUM(ABS(amount_cents)) FILTER (WHERE type = 'bleed_out'), 0)::bigint AS bleed_cents,
+          COUNT(*) FILTER (WHERE type = 'expense_out')::int AS expense_count,
+          COALESCE(SUM(ABS(amount_cents)) FILTER (WHERE type = 'expense_out'), 0)::bigint AS expense_cents,
+          COALESCE(SUM(ABS(amount_cents)), 0)::bigint AS total_outflow_cents
+        FROM cash_movements
+        WHERE tenant_id = ${tenantId}
+          AND type IN ('bleed_out', 'expense_out')
+          AND created_at >= ${range.fromIso}::timestamptz
+          AND created_at <= ${range.toIso}::timestamptz
       `),
     ]);
 
@@ -533,8 +616,28 @@ export class PdvReportsService {
       count: Number(r.count || 0),
       totalCents: Number(r.total_cents || 0),
     }));
-    const totalRefundCount = refundsByStatus.reduce((sum, r) => sum + r.count, 0);
-    const totalRefundCents = refundsByStatus.reduce((sum, r) => sum + r.totalCents, 0);
+    const effectiveRefunds = refundsByStatus.filter((r) => r.status !== "failed");
+    const totalRefundCount = effectiveRefunds.reduce((sum, r) => sum + r.count, 0);
+    const totalRefundCents = effectiveRefunds.reduce((sum, r) => sum + r.totalCents, 0);
+
+    const cv = cashVariancesRes.rows[0];
+    const cashVariances = {
+      count: Number(cv?.count || 0),
+      shortageCount: Number(cv?.shortage_count || 0),
+      shortageCents: Number(cv?.shortage_cents || 0),
+      overageCount: Number(cv?.overage_count || 0),
+      overageCents: Number(cv?.overage_cents || 0),
+      netVarianceCents: Number(cv?.net_variance_cents || 0),
+    };
+
+    const co = cashOutflowsRes.rows[0];
+    const cashOutflows = {
+      bleedCount: Number(co?.bleed_count || 0),
+      bleedCents: Number(co?.bleed_cents || 0),
+      expenseCount: Number(co?.expense_count || 0),
+      expenseCents: Number(co?.expense_cents || 0),
+      totalOutflowCents: Number(co?.total_outflow_cents || 0),
+    };
 
     // Agrupa eventos por operador/supervisor
     const operatorMap = new Map<
@@ -571,10 +674,23 @@ export class PdvReportsService {
       } else if (row.event_type === "ITEM_CANCELED") {
         existing.itemsCanceledCount += count;
         existing.itemsCanceledCents += cents;
-      } else if (row.event_type === "DISCOUNT_APPLIED") {
-        existing.discountsAppliedCount += count;
-        existing.discountsAppliedCents += cents;
       }
+      operatorMap.set(row.actor_id, existing);
+    }
+
+    for (const row of byOperatorDiscountsRes.rows) {
+      const existing = operatorMap.get(row.actor_id) || {
+        actorId: row.actor_id,
+        actorName: row.actor_name || "Operador",
+        ordersCanceledCount: 0,
+        ordersCanceledCents: 0,
+        itemsCanceledCount: 0,
+        itemsCanceledCents: 0,
+        discountsAppliedCount: 0,
+        discountsAppliedCents: 0,
+      };
+      existing.discountsAppliedCount += Number(row.discount_count || 0);
+      existing.discountsAppliedCents += Number(row.discount_cents || 0);
       operatorMap.set(row.actor_id, existing);
     }
 
@@ -608,6 +724,8 @@ export class PdvReportsService {
         percentOfGrossRevenue: pctOfGross(totalRefundCents),
         byStatus: refundsByStatus,
       },
+      cashVariances,
+      cashOutflows,
       byOperator: Array.from(operatorMap.values()),
     };
   }

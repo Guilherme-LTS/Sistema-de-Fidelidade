@@ -115,6 +115,8 @@ export function TablesView() {
 
   const getVisualState = (t: PdvDiningTableLive) => {
     const idleMin = t.idleMinutes ?? 0
+    if (t.status === "blocked") return "blocked"
+    if (t.status === "reserved") return "reserved"
     if (t.status === "bill_requested") return "bill_requested"
     if (t.status === "occupied" && idleMin >= IDLE_THRESHOLD_MIN) return "idle"
     if (t.status === "occupied") return "occupied"
@@ -412,29 +414,43 @@ export function TablesView() {
                 const vs = getVisualState(t)
                 const isSelected = t.id === selectedTableId
                 const barClass =
-                  vs === "bill_requested"
-                    ? "bg-accent"
-                    : vs === "idle"
-                      ? "bg-amber-500"
-                      : vs === "occupied"
-                        ? "bg-success"
-                        : "bg-muted-foreground/30"
+                  vs === "blocked"
+                    ? "bg-destructive/70"
+                    : vs === "reserved"
+                      ? "bg-blue-500"
+                      : vs === "bill_requested"
+                        ? "bg-accent"
+                        : vs === "idle"
+                          ? "bg-amber-500"
+                          : vs === "occupied"
+                            ? "bg-success"
+                            : "bg-muted-foreground/30"
 
                 const statusText =
-                  vs === "bill_requested"
-                    ? "🧾 Conta"
-                    : vs === "idle"
-                      ? `⏱ ${t.idleMinutes ?? 0}m`
-                      : vs === "occupied"
-                        ? "● Ocupada"
-                        : "○ Livre"
+                  vs === "blocked"
+                    ? "Bloqueada"
+                    : vs === "reserved"
+                      ? "Reservada"
+                      : vs === "bill_requested"
+                        ? "🧾 Conta"
+                        : vs === "idle"
+                          ? `⏱ ${t.idleMinutes ?? 0}m`
+                          : vs === "occupied"
+                            ? "● Ocupada"
+                            : "○ Livre"
 
                 return (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => {
-                      if (vs === "free") {
+                      if (vs === "blocked") {
+                        toast.error(
+                          `Mesa ${t.code} está bloqueada e não pode ser aberta no momento.`
+                        )
+                        return
+                      }
+                      if (vs === "free" || vs === "reserved") {
                         setOpenModalTable(t)
                         setOpenGuests(String(Math.min(t.capacity || 2, 4)))
                       } else {
@@ -442,7 +458,13 @@ export function TablesView() {
                       }
                     }}
                     className={`flex min-h-[118px] flex-col overflow-hidden rounded-2xl border bg-card text-left shadow-xs transition-all active:scale-[0.98] ${
-                      isSelected ? "border-primary ring-2 ring-primary/40" : "hover:border-primary/50"
+                      vs === "blocked"
+                        ? "cursor-not-allowed opacity-70 border-destructive/40"
+                        : vs === "reserved"
+                          ? "border-blue-500/40 hover:border-blue-500"
+                          : isSelected
+                            ? "border-primary ring-2 ring-primary/40"
+                            : "hover:border-primary/50"
                     }`}
                   >
                     <div className={`h-2.5 w-full ${barClass}`} />
@@ -453,20 +475,24 @@ export function TablesView() {
                         </span>
                         <span
                           className={`text-[11px] font-bold tabular-nums ${
-                            vs === "bill_requested"
-                              ? "text-[#C25614] dark:text-accent"
-                              : vs === "idle"
-                                ? "text-amber-700 dark:text-amber-400"
-                                : vs === "occupied"
-                                  ? "text-success"
-                                  : "text-muted-foreground"
+                            vs === "blocked"
+                              ? "text-destructive"
+                              : vs === "reserved"
+                                ? "text-blue-600 dark:text-blue-400"
+                                : vs === "bill_requested"
+                                  ? "text-[#C25614] dark:text-accent"
+                                  : vs === "idle"
+                                    ? "text-amber-700 dark:text-amber-400"
+                                    : vs === "occupied"
+                                      ? "text-success"
+                                      : "text-muted-foreground"
                           }`}
                         >
                           {statusText}
                         </span>
                       </div>
 
-                      {vs === "free" ? (
+                      {vs === "free" || vs === "reserved" || vs === "blocked" ? (
                         <div className="flex items-center gap-1 text-xs text-muted-foreground">
                           <Users className="h-3.5 w-3.5" />
                           <span className="tabular-nums">{t.capacity} lugares</span>

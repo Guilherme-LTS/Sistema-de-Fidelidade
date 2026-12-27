@@ -1,5 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { AppError } from "../../../shared/errors/app-error.js";
 import { successResponse } from "../../../shared/http/response.js";
 import { requireAuth } from "../../../shared/security/require-auth.js";
 import { requirePdvEnabled } from "../../../shared/security/require-entitlement.js";
@@ -92,14 +93,27 @@ export async function kdsRoutes(app: FastifyInstance) {
   // Tickets KDS
   app.get("/kds/tickets", async (request) => {
     const query = listTicketsQuerySchema.parse(request.query);
-    const statuses = query.status
-      ? query.status
-          .split(",")
-          .map((s) => s.trim())
-          .filter((s): s is (typeof validTicketStatuses)[number] =>
-            (validTicketStatuses as readonly string[]).includes(s)
-          )
-      : undefined;
+    let statuses: (typeof validTicketStatuses)[number][] | undefined;
+    if (query.status !== undefined) {
+      const rawStatuses = query.status
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      const invalidStatuses = rawStatuses.filter(
+        (s) => !(validTicketStatuses as readonly string[]).includes(s)
+      );
+      if (invalidStatuses.length > 0) {
+        throw new AppError(
+          `Status de ticket KDS inválido: ${invalidStatuses.join(", ")}. Valores permitidos: ${validTicketStatuses.join(", ")}.`,
+          400,
+          "INVALID_KDS_STATUS"
+        );
+      }
+      statuses =
+        rawStatuses.length > 0
+          ? (rawStatuses as (typeof validTicketStatuses)[number][])
+          : undefined;
+    }
 
     const data = await kdsService.listTickets(request.user!.tenantId, {
       stationId: query.stationId,

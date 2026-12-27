@@ -85,7 +85,7 @@ const plans = [
       "Até 3 caixas simultâneos",
       "Mesas e comandas ilimitadas",
       "Garçom Mobile e KDS Cozinha",
-      "Emissão fiscal NFC-e inclusa",
+      "Emissão fiscal NFC-e (Em breve)",
       "Relatórios avançados e curva ABC",
     ],
   },
@@ -110,8 +110,8 @@ export default function LandingPage() {
             <Link href="#faq" className="transition-colors hover:text-primary">Dúvidas</Link>
           </nav>
           <div className="flex items-center gap-3">
-            <a href={appLogin} className="hidden text-sm font-semibold text-muted-foreground transition-colors hover:text-primary sm:block">Entrar</a>
-            <Button asChild className="rounded-full px-5 shadow-lg shadow-primary/15"><a href={appSignup}>Começar grátis <ArrowRight className="ml-2 h-4 w-4" /></a></Button>
+            <a href={appLogin} className="text-sm font-semibold text-muted-foreground transition-colors hover:text-primary">Entrar</a>
+            <Button asChild className="rounded-full px-4 sm:px-5 shadow-lg shadow-primary/15"><a href={appSignup}>Começar grátis <ArrowRight className="ml-2 h-4 w-4" /></a></Button>
           </div>
         </div>
       </header>
@@ -236,7 +236,7 @@ export default function LandingPage() {
             </div>
 
             <p className="mt-8 text-center text-sm text-muted-foreground tabular-nums">
-              Add-ons opcionais: <strong className="text-[#0d1f16]">Fiscal NFC-e +R$ 79/mês</strong> · <strong className="text-[#0d1f16]">Terminal extra +R$ 39/mês</strong> · <strong className="text-primary">Zero comissão por venda</strong>
+              Add-ons opcionais (Em breve): <strong className="text-[#0d1f16]">Fiscal NFC-e +R$ 79/mês</strong> · <strong className="text-[#0d1f16]">Terminal extra +R$ 39/mês</strong> · <strong className="text-primary">Zero comissão por venda</strong>
             </p>
           </div>
         </section>

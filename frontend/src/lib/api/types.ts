@@ -10,6 +10,7 @@ export interface UsuarioPerfil {
   user_id: string
   nome: string
   email: string
+  phone?: string | null
   role: TeamRole
   tenant_id: string
   tenant_name?: string

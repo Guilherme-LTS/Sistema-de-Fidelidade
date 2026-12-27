@@ -1,4 +1,4 @@
-import { eq, and, or, ilike, desc, count, sql } from "drizzle-orm";
+import { eq, and, or, ilike, isNull, desc, count, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import { customers, consumerProfiles, tenants } from "../../infra/database/schema.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
@@ -71,7 +71,13 @@ export class ClientesService {
       })
       .from(customers)
       .innerJoin(consumerProfiles, eq(customers.consumerProfileId, consumerProfiles.id))
-      .where(and(eq(customers.tenantId, tenantId), eq(consumerProfiles.document, cpfValidation.cleaned)))
+      .where(
+        and(
+          eq(customers.tenantId, tenantId),
+          eq(consumerProfiles.document, cpfValidation.cleaned),
+          isNull(customers.deletedAt)
+        )
+      )
       .limit(1);
 
     if (result.length === 0) return null;

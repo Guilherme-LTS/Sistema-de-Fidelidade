@@ -1,4 +1,4 @@
-import { api } from "@/lib/api/client"
+import { api, setPdvOperatorToken } from "@/lib/api/client"
 import type {
   PdvDiningTable,
   PdvEnvelope,
@@ -22,12 +22,12 @@ export interface BackendCheckoutInput {
     method: Exclude<PdvPaymentMethod, "cashback">
     amountCents: number
     tenderedCents?: number
-    cardBrand?: string | null
+    cardBrand?: string
     installments?: number
-    nsu?: string | null
-    authCode?: string | null
-    acquirer?: string | null
-    providerRef?: string | null
+    nsu?: string
+    authCode?: string
+    acquirer?: string
+    providerRef?: string
   }>
 }
 
@@ -159,11 +159,18 @@ export async function removeOrderItemExact(
   return res.data
 }
 
+export interface CancelOrderExactResult {
+  order: PdvOrder
+  refunds: unknown[]
+  restockedCount: number
+  loyaltyReversal: unknown
+}
+
 export async function cancelOrderExact(
   orderId: string,
   input: { reason: string; supervisorPin: string; refundCashShiftId?: string | null }
-): Promise<PdvOrder> {
-  const res = await api.post<PdvEnvelope<PdvOrder>>(
+): Promise<CancelOrderExactResult> {
+  const res = await api.post<PdvEnvelope<CancelOrderExactResult>>(
     `/pdv/orders/${orderId}/cancel`,
     input,
     { skipAuthRedirect: true }
@@ -171,13 +178,24 @@ export async function cancelOrderExact(
   return res.data
 }
 
-export async function verifyOperatorPin(pin: string): Promise<VerifyPinOperator> {
-  const res = await api.post<PdvEnvelope<{ operator: VerifyPinOperator }>>(
+export async function verifyOperatorPinWithToken(
+  pin: string,
+  staffUserId?: string
+): Promise<{ operator: VerifyPinOperator; operatorToken?: string }> {
+  const res = await api.post<
+    PdvEnvelope<{ operator: VerifyPinOperator; operatorToken?: string }>
+  >(
     "/auth/verify-pin",
-    { pin },
+    { pin, ...(staffUserId ? { staffUserId } : {}) },
     { skipAuthRedirect: true }
   )
-  return res.data.operator
+  setPdvOperatorToken(res.data.operatorToken ?? null)
+  return res.data
+}
+
+export async function verifyOperatorPin(pin: string): Promise<VerifyPinOperator> {
+  const data = await verifyOperatorPinWithToken(pin)
+  return data.operator
 }
 
 export async function listOrdersExact(params?: {

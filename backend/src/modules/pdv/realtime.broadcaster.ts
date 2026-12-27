@@ -39,13 +39,17 @@ export const pdvBroadcaster = {
     const endpoint = `${baseUrl}/realtime/v1/api/broadcast`;
 
     try {
+      const headers: Record<string, string> = {
+        apikey: secretKey,
+        "Content-Type": "application/json",
+      };
+      if (secretKey.split(".").length === 3) {
+        headers.Authorization = `Bearer ${secretKey}`;
+      }
+
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: {
-          apikey: secretKey,
-          Authorization: `Bearer ${secretKey}`,
-          "Content-Type": "application/json",
-        },
+        headers,
         body: JSON.stringify({
           messages: [
             {
@@ -62,8 +66,14 @@ export const pdvBroadcaster = {
       });
 
       if (!response.ok) {
+        const bodyPreview = await response.text().catch(() => "");
         logger.warn(
-          { topic, event, status: response.status },
+          {
+            topic,
+            event,
+            status: response.status,
+            bodyPreview: bodyPreview.slice(0, 300),
+          },
           "[PDV Broadcaster] Realtime broadcast returned non-OK status"
         );
       }

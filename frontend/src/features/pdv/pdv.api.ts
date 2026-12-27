@@ -8,6 +8,7 @@ import type {
   CreateProductInput,
   PdvCashMovement,
   PdvCashShift,
+  PdvCashShiftListResponse,
   PdvCashShiftSummary,
   PdvCatalogSnapshot,
   PdvCategory,
@@ -15,10 +16,10 @@ import type {
   PdvDiningTable,
   PdvEnvelope,
   PdvFireOrderResponse,
-  PdvInventoryReason,
   PdvKdsStation,
-  PdvKdsStatus,
   PdvKdsTicket,
+  PdvLookupResponse,
+  PdvMergeTableResponse,
   PdvModifierGroup,
   PdvOpenTableResponse,
   PdvOrder,
@@ -37,6 +38,7 @@ import type {
   PdvTableStatus,
   PdvTerminal,
   PdvTerminalType,
+  PdvTransferTableResponse,
 } from "./pdv.types"
 
 export { formatCentsBRL, parseReaisToCents } from "./pdv.types"
@@ -68,8 +70,8 @@ export const pdvApi = {
     return res.data
   },
 
-  lookupCatalogCode: async (code: string, meta?: PdvRequestMeta): Promise<PdvProduct | null> => {
-    const res = await api.get<PdvEnvelope<PdvProduct | null>>(
+  lookupCatalogCode: async (code: string, meta?: PdvRequestMeta): Promise<PdvLookupResponse> => {
+    const res = await api.get<PdvEnvelope<PdvLookupResponse>>(
       `/pdv/catalog/lookup?code=${encodeURIComponent(code)}`,
       toRequestOptions(meta)
     )
@@ -143,7 +145,7 @@ export const pdvApi = {
 
   adjustProductStock: async (
     id: string,
-    input: { deltaMillis: number; reason: PdvInventoryReason; notes?: string },
+    input: { deltaMillis: number; reason: "restock" | "waste" | "audit_adjust"; notes?: string },
     meta?: PdvRequestMeta
   ): Promise<PdvProduct> => {
     const res = await api.post<PdvEnvelope<PdvProduct>>(
@@ -259,16 +261,16 @@ export const pdvApi = {
   },
 
   listCashShifts: async (
-    params?: { terminalId?: string; status?: string; from?: string; to?: string },
+    params?: { terminalId?: string; status?: string; page?: number; limit?: number },
     meta?: PdvRequestMeta
-  ): Promise<PdvCashShift[]> => {
+  ): Promise<PdvCashShiftListResponse> => {
     const qs = new URLSearchParams()
     if (params?.terminalId) qs.set("terminalId", params.terminalId)
     if (params?.status) qs.set("status", params.status)
-    if (params?.from) qs.set("from", params.from)
-    if (params?.to) qs.set("to", params.to)
+    if (params?.page) qs.set("page", String(params.page))
+    if (params?.limit) qs.set("limit", String(params.limit))
     const suffix = qs.toString() ? `?${qs.toString()}` : ""
-    const res = await api.get<PdvEnvelope<PdvCashShift[]>>(
+    const res = await api.get<PdvEnvelope<PdvCashShiftListResponse>>(
       `/pdv/cash-shifts${suffix}`,
       toRequestOptions(meta)
     )
@@ -446,8 +448,8 @@ export const pdvApi = {
     tableId: string,
     targetTableId: string,
     meta?: PdvRequestMeta
-  ): Promise<PdvOrder> => {
-    const res = await api.post<PdvEnvelope<PdvOrder>>(
+  ): Promise<PdvTransferTableResponse> => {
+    const res = await api.post<PdvEnvelope<PdvTransferTableResponse>>(
       `/pdv/tables/${tableId}/transfer`,
       { targetTableId },
       toRequestOptions(meta)
@@ -459,8 +461,8 @@ export const pdvApi = {
     tableId: string,
     sourceTableId: string,
     meta?: PdvRequestMeta
-  ): Promise<PdvOrder> => {
-    const res = await api.post<PdvEnvelope<PdvOrder>>(
+  ): Promise<PdvMergeTableResponse> => {
+    const res = await api.post<PdvEnvelope<PdvMergeTableResponse>>(
       `/pdv/tables/${tableId}/merge`,
       { sourceTableId },
       toRequestOptions(meta)
@@ -539,7 +541,7 @@ export const pdvApi = {
 
   updateKdsTicketStatus: async (
     id: string,
-    status: PdvKdsStatus,
+    status: "in_progress" | "ready" | "bumped",
     meta?: PdvRequestMeta
   ): Promise<PdvKdsTicket> => {
     const res = await api.patch<PdvEnvelope<PdvKdsTicket>>(
@@ -566,14 +568,20 @@ export const pdvApi = {
   // Orders & Sync
   // ---------------------------------------------------------------------------
   listOrders: async (
-    params?: { status?: string; channel?: string; from?: string; to?: string; limit?: number },
+    params?: {
+      status?: string
+      channel?: string
+      cashShiftId?: string
+      q?: string
+      limit?: number
+    },
     meta?: PdvRequestMeta
   ): Promise<PdvOrder[]> => {
     const qs = new URLSearchParams()
     if (params?.status) qs.set("status", params.status)
     if (params?.channel) qs.set("channel", params.channel)
-    if (params?.from) qs.set("from", params.from)
-    if (params?.to) qs.set("to", params.to)
+    if (params?.cashShiftId) qs.set("cashShiftId", params.cashShiftId)
+    if (params?.q?.trim()) qs.set("q", params.q.trim())
     if (params?.limit) qs.set("limit", String(params.limit))
     const suffix = qs.toString() ? `?${qs.toString()}` : ""
     const res = await api.get<PdvEnvelope<PdvOrder[]>>(
@@ -623,11 +631,19 @@ export const pdvApi = {
   deleteOrderItem: async (
     orderId: string,
     itemId: string,
+    options?: { reason?: string; wasProduced?: boolean; supervisorPin?: string },
     meta?: PdvRequestMeta
   ): Promise<PdvOrder> => {
+    const qs = new URLSearchParams()
+    if (options?.reason) qs.set("reason", options.reason)
+    if (options?.wasProduced !== undefined) qs.set("wasProduced", String(options.wasProduced))
+    const suffix = qs.toString() ? `?${qs.toString()}` : ""
     const res = await api.delete<PdvEnvelope<PdvOrder>>(
-      `/pdv/orders/${orderId}/items/${itemId}`,
-      toRequestOptions(meta)
+      `/pdv/orders/${orderId}/items/${itemId}${suffix}`,
+      {
+        ...toRequestOptions(meta),
+        supervisorPin: options?.supervisorPin,
+      }
     )
     return res.data
   },
@@ -656,7 +672,7 @@ export const pdvApi = {
 
   updateOrderServiceFee: async (
     orderId: string,
-    input: { serviceFeeBps: number },
+    input: { enabled: boolean; serviceFeeBps?: number },
     meta?: PdvRequestMeta
   ): Promise<PdvOrder> => {
     const res = await api.patch<PdvEnvelope<PdvOrder>>(
@@ -695,10 +711,12 @@ export const pdvApi = {
 
   cancelOrder: async (
     orderId: string,
-    input: { reason: string; supervisorPin?: string },
+    input: { reason: string; supervisorPin: string; refundCashShiftId?: string | null },
     meta?: PdvRequestMeta
-  ): Promise<PdvOrder> => {
-    const res = await api.post<PdvEnvelope<PdvOrder>>(
+  ): Promise<{ order: PdvOrder; refunds: unknown[]; restockedCount: number; loyaltyReversal: unknown }> => {
+    const res = await api.post<
+      PdvEnvelope<{ order: PdvOrder; refunds: unknown[]; restockedCount: number; loyaltyReversal: unknown }>
+    >(
       `/pdv/orders/${orderId}/cancel`,
       input,
       toRequestOptions(meta)

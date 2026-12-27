@@ -21,17 +21,6 @@ export interface RestauranteData extends RestauranteInput {
   id: string
 }
 
-export interface UsuarioInput {
-  name: string
-  phone?: string
-}
-
-export interface UsuarioData extends UsuarioInput {
-  id: string
-  email?: string
-  role: string
-}
-
 export interface FidelidadeInput {
   carenciaPontos: number
   expiracaoPontos: number
@@ -55,19 +44,6 @@ export async function getRestaurante() {
 
 export async function updateRestaurante(input: RestauranteInput) {
   const res = await apiRequest<{ success: boolean; data: RestauranteData }>("/configuracoes/restaurante", {
-    method: "PUT",
-    body: JSON.stringify(input)
-  })
-  return res.data
-}
-
-export async function getUsuario() {
-  const res = await apiRequest<{ success: boolean; data: UsuarioData }>("/configuracoes/usuario")
-  return res.data
-}
-
-export async function updateUsuario(input: UsuarioInput) {
-  const res = await apiRequest<{ success: boolean; data: UsuarioData }>("/configuracoes/usuario", {
     method: "PUT",
     body: JSON.stringify(input)
   })

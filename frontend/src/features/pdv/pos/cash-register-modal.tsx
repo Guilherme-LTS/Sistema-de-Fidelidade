@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
+import { useAuth } from "@/lib/auth/auth-context"
 import { pdvApi, formatCentsBRL, parseReaisToCents } from "../pdv.api"
 import type { PdvCashShiftSummary } from "../pdv.types"
 import { enqueuePendingOp } from "../lib/offline-store"
@@ -263,6 +264,7 @@ export function CashClosedGate() {
 }
 
 export function CashRegisterModal() {
+  const { user } = useAuth()
   const {
     tenantId,
     tenantName,
@@ -273,8 +275,10 @@ export function CashRegisterModal() {
     cashModalOpen,
     setCashModalOpen,
     isOnline,
+    pendingOpsCount,
     refreshPendingOps,
   } = usePdv()
+  const canViewShiftSummary = user?.role === "admin" || user?.role === "gerente"
 
   const [tab, setTab] = useState<"status" | "movement" | "close">("status")
   const [summary, setSummary] = useState<PdvCashShiftSummary | null>(null)
@@ -305,17 +309,21 @@ export function CashRegisterModal() {
       setClosedSummary(null)
       return
     }
-    if (!activeShift || !isOnline) return
+    if (!activeShift || !isOnline || !canViewShiftSummary) return
     setLoadingSummary(true)
     pdvApi
       .getCashShiftSummary(activeShift.id, { skipAuthRedirect: true })
       .then((res) => setSummary(res))
       .catch(() => setSummary(null))
       .finally(() => setLoadingSummary(false))
-  }, [cashModalOpen, activeShift, isOnline])
+  }, [cashModalOpen, activeShift, isOnline, canViewShiftSummary])
 
   const handleRecordMovement = async () => {
     if (!activeShift) return
+    if (!isOnline && (movType === "bleed_out" || movType === "expense_out")) {
+      toast.error("Sangria e despesa exigem conexão para validar o PIN do supervisor.")
+      return
+    }
     const amountCents = parseReaisToCents(movAmount)
     if (amountCents <= 0) {
       toast.error("Informe um valor maior que R$ 0,00.")
@@ -338,7 +346,6 @@ export function CashRegisterModal() {
             type: movType,
             amountCents,
             reason: movReason.trim(),
-            supervisorPin: movPin.trim() || undefined,
           },
         })
         await refreshPendingOps()
@@ -355,10 +362,12 @@ export function CashRegisterModal() {
           { skipAuthRedirect: true }
         )
         toast.success("Movimentação registrada com sucesso!")
-        const nextSummary = await pdvApi
-          .getCashShiftSummary(activeShift.id, { skipAuthRedirect: true })
-          .catch(() => null)
-        if (nextSummary) setSummary(nextSummary)
+        if (canViewShiftSummary) {
+          const nextSummary = await pdvApi
+            .getCashShiftSummary(activeShift.id, { skipAuthRedirect: true })
+            .catch(() => null)
+          if (nextSummary) setSummary(nextSummary)
+        }
         await refreshShift()
       }
       setMovAmount("")
@@ -375,6 +384,20 @@ export function CashRegisterModal() {
     if (!activeShift) return
     if (!isOnline) {
       toast.error("Reconecte-se à internet para realizar o fechamento definitivo do caixa.")
+      return
+    }
+    if (
+      pendingOpsCount > 0 &&
+      !window.confirm(
+        `Há ${pendingOpsCount} operação(ões) offline pendente(s) de sincronização. Fechar o caixa agora pode deixar essas vendas fora do turno. Deseja continuar mesmo assim?`
+      )
+    ) {
+      return
+    }
+    if (
+      countedCash.trim() === "" &&
+      !window.confirm("Confirmar fechamento cego com R$ 0,00 em gaveta?")
+    ) {
       return
     }
     const countedCashCents = parseReaisToCents(countedCash)
@@ -717,6 +740,17 @@ export function CashRegisterModal() {
             </TabsContent>
 
             <TabsContent value="close" className="space-y-4">
+              {pendingOpsCount > 0 && (
+                <div className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs font-medium text-destructive">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    Atenção: existem <strong className="tabular-nums">{pendingOpsCount}</strong>{" "}
+                    operação(ões) offline aguardando sincronização. Aguarde a sincronização antes
+                    de fechar para evitar divergências neste turno.
+                  </span>
+                </div>
+              )}
+
               <div className="flex items-start gap-2 rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs text-foreground">
                 <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                 <span>

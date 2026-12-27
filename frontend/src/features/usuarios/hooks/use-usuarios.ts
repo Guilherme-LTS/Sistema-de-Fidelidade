@@ -16,6 +16,7 @@ export function useUsuarios() {
     mutationFn: (data: CriarUsuarioDTO) => usuariosApi.criar(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: USUARIOS_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ["auth-profile"] })
       queryClient.invalidateQueries({ queryKey: ["auditoria"] })
       toast.success("Usuário criado com sucesso")
     },
@@ -40,6 +41,7 @@ export function useUsuarios() {
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => usuariosApi.alterarStatus(id, isActive),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: USUARIOS_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ["auth-profile"] })
       queryClient.invalidateQueries({ queryKey: ["auditoria"] })
       toast.success(`Usuário ${variables.isActive ? "ativado" : "desativado"} com sucesso`)
     },
@@ -52,6 +54,7 @@ export function useUsuarios() {
     mutationFn: (id: string) => usuariosApi.excluir(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: USUARIOS_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ["auth-profile"] })
       queryClient.invalidateQueries({ queryKey: ["auditoria"] })
       toast.success("Usuário excluído com sucesso")
     },

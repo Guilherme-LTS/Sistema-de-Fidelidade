@@ -48,7 +48,16 @@ export class ConfiguracoesService {
       sunday: { active: false, open: "08:00", close: "18:00" },
     };
 
-    return { ...tenant, businessHours };
+    const {
+      stripeCustomerId: _stripeCustomerId,
+      stripeSubscriptionId: _stripeSubscriptionId,
+      stripeBillingCachedDetails: _stripeBillingCachedDetails,
+      stripeSubscriptionLastEventAt: _stripeSubscriptionLastEventAt,
+      pastDueSince: _pastDueSince,
+      ...safeTenant
+    } = tenant;
+
+    return { ...safeTenant, businessHours };
   }
 
   async updateRestaurante(tenantId: string, input: RestauranteInput, operatorId?: string, ipAddress?: string) {

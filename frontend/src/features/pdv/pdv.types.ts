@@ -141,8 +141,48 @@ export interface PdvCatalogSnapshot {
   categories: PdvCategory[]
   products: PdvProduct[]
   modifierGroups: PdvModifierGroup[]
+  stations: PdvKdsStation[]
+  catalogVersion?: number
   kdsStations?: PdvKdsStation[]
   serverTime?: string
+}
+
+export interface PdvLookupScaleInfo {
+  isScaleBarcode: boolean
+  plu?: string
+  mode?: "weight" | "price"
+  weightGrams?: number | null
+  priceCents?: number | null
+  quantityMillis?: number | null
+}
+
+export interface PdvLookupResponse {
+  matchedBy: "barcode" | "sku" | "scale_barcode"
+  product: PdvProduct
+  scaleInfo: PdvLookupScaleInfo | null
+}
+
+export interface PdvCashShiftListResponse {
+  items: PdvCashShift[]
+  pagination: {
+    page: number
+    limit: number
+    total: number
+    totalPages: number
+  }
+}
+
+export interface PdvTransferTableResponse {
+  sourceTable: PdvDiningTable
+  targetTable: PdvDiningTable
+  order: PdvOrder
+}
+
+export interface PdvMergeTableResponse {
+  targetTable: PdvDiningTable
+  sourceTable: PdvDiningTable
+  targetOrder: PdvOrder
+  canceledSourceOrderId: string
 }
 
 export interface PdvDiningArea {
@@ -390,13 +430,20 @@ export interface PdvKdsTicket {
 
 export interface PdvSyncDeltaResponse {
   serverTime: string
+  since: string | null
+  tables: PdvDiningTable[]
+  kdsTickets: PdvKdsTicket[]
+  productsAvailability: Array<{
+    id: string
+    isAvailable: boolean
+    stockQuantityMillis?: number
+  }>
+  openOrders: PdvOrder[]
   categories?: PdvCategory[]
   products?: PdvProduct[]
   modifierGroups?: PdvModifierGroup[]
-  tables?: PdvDiningTable[]
   areas?: PdvDiningArea[]
   kdsStations?: PdvKdsStation[]
-  openOrders?: PdvOrder[]
   deletedIds?: Record<string, string[]>
 }
 
@@ -542,6 +589,21 @@ export interface PdvReportExceptions {
     discountsAppliedCount: number
     discountsAppliedCents: number
   }>
+  cashVariances?: {
+    count: number
+    shortageCount: number
+    shortageCents: number
+    overageCount: number
+    overageCents: number
+    netVarianceCents: number
+  }
+  cashOutflows?: {
+    bleedCount: number
+    bleedCents: number
+    expenseCount: number
+    expenseCents: number
+    totalOutflowCents: number
+  }
 }
 
 // Payload DTOs
@@ -623,23 +685,26 @@ export interface AddOrderItemInput {
 }
 
 export interface CheckoutOrderInput {
-  payments: Array<{
-    method: PdvPaymentMethod
-    amountCents: number
-    tenderedCents?: number
-    cardBrand?: string | null
-    installments?: number
-    nsu?: string | null
-    authCode?: string | null
-    acquirer?: string | null
-    providerRef?: string | null
-  }>
+  cashShiftId: string
   customerDocument?: string | null
   customerName?: string | null
-  redeemCashbackCents?: number
-  pinCode?: string | null
-  earnBenefit?: "cashback" | "points"
-  includeServiceFee?: boolean
+  lgpdConsent?: boolean
+  cashbackRedeemCents?: number
+  hybridEarnChoice?: "cashback" | "points"
+  customerPinCode?: string | null
+  firePendingToKds?: boolean
+  allowPartial?: boolean
+  payments: Array<{
+    method: Exclude<PdvPaymentMethod, "cashback">
+    amountCents: number
+    tenderedCents?: number
+    cardBrand?: string
+    installments?: number
+    nsu?: string
+    authCode?: string
+    acquirer?: string
+    providerRef?: string
+  }>
 }
 
 export function formatCentsBRL(cents: number | null | undefined): string {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Check, Minus, Plus } from "lucide-react"
 import {
   Dialog,
@@ -98,11 +98,16 @@ export function CustomizationModal({
     }
   }, [open, product, groups, initialSelection])
 
-  const getGroupCount = (groupId: string) =>
-    Object.values(selectedByGroup[groupId] ?? {}).reduce((a, b) => a + b, 0)
+  const getGroupCount = useCallback(
+    (groupId: string) =>
+      Object.values(selectedByGroup[groupId] ?? {}).reduce((a, b) => a + b, 0),
+    [selectedByGroup]
+  )
 
-  const isGroupComplete = (group: PdvModifierGroup) =>
-    getGroupCount(group.id) >= group.minSelect
+  const isGroupComplete = useCallback(
+    (group: PdvModifierGroup) => getGroupCount(group.id) >= group.minSelect,
+    [getGroupCount]
+  )
 
   const allRequiredComplete = groups.every(isGroupComplete)
 
@@ -195,7 +200,7 @@ export function CustomizationModal({
     })
   }
 
-  const handleConfirm = () => {
+  const handleConfirm = useCallback(() => {
     if (!product) return
     if (!allRequiredComplete) {
       const firstIncomplete = groups.findIndex((g) => !isGroupComplete(g))
@@ -209,7 +214,7 @@ export function CustomizationModal({
       notes: notes.trim(),
     })
     onClose()
-  }
+  }, [product, allRequiredComplete, groups, isGroupComplete, onConfirm, quantity, selectedModifiers, notes, onClose])
 
   // Enter submits when ready
   useEffect(() => {
@@ -226,7 +231,7 @@ export function CustomizationModal({
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  })
+  }, [open, allRequiredComplete, handleConfirm])
 
   if (!product) return null
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   AlertTriangle,
@@ -38,13 +38,48 @@ import {
   PAYMENT_METHOD_LABEL,
 } from "./pdv-order-actions"
 
+interface OrderLoyaltySummary {
+  customerId?: number | null
+  customerDocument?: string | null
+  customerName?: string | null
+  eligibleLoyaltyCents?: number
+  pointsTxId?: number | null
+  pointsEarned?: number
+  pointsStatus?: string | null
+  cashbackLotId?: string | null
+  cashbackEarnedCents?: number
+  cashbackLotStatus?: string | null
+  cashbackRedemptionId?: string | null
+  cashbackRedeemedCents?: number
+  cashbackRedemptionStatus?: string | null
+}
+
+interface CancelOrderResponseLike {
+  order?: PdvOrder
+  refunds?: Array<{ status?: string; method?: string; amountCents?: number }>
+  loyaltyReversal?: {
+    cashbackUnrecoveredCents?: number
+    cashbackClawbackCents?: number
+    cashbackRestoredCents?: number
+    pointsClawback?: number
+  }
+}
+
 export function HistoryView() {
   const queryClient = useQueryClient()
-  const { tenantId, tenantName, activeShift, isOnline } = usePdv()
+  const { tenantId, tenantName, activeShift, refreshShift, isOnline } = usePdv()
 
   const [search, setSearch] = useState("")
+  const [debouncedSearch, setDebouncedSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState("all")
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search.trim())
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
 
   // Cancel / Refund 4-way modal
   const [cancelOpen, setCancelOpen] = useState(false)
@@ -53,11 +88,11 @@ export function HistoryView() {
   const [canceling, setCanceling] = useState(false)
 
   const ordersQuery = useQuery({
-    queryKey: ["pdv", "orders", "history", tenantId, statusFilter, search],
+    queryKey: ["pdv", "orders", "history", tenantId, statusFilter, debouncedSearch],
     queryFn: () =>
       listOrdersExact({
         status: statusFilter === "all" ? undefined : statusFilter,
-        q: search.trim() || undefined,
+        q: debouncedSearch || undefined,
         limit: 80,
       }),
     enabled: Boolean(tenantId) && isOnline,
@@ -96,16 +131,37 @@ export function HistoryView() {
 
     setCanceling(true)
     try {
-      await cancelOrderExact(selectedOrder.id, {
+      const result = (await cancelOrderExact(selectedOrder.id, {
         reason: cancelReason.trim(),
         supervisorPin,
         refundCashShiftId: activeShift?.id ?? null,
-      })
-      toast.success("Venda estornada com impacto registrado nas 4 vias!")
+      })) as unknown as CancelOrderResponseLike
+
+      const manualRefunds = (result?.refunds ?? []).filter(
+        (r) => r.status === "manual_required"
+      )
+      const unrecoveredCents =
+        result?.loyaltyReversal?.cashbackUnrecoveredCents ?? 0
+
+      if (manualRefunds.length > 0) {
+        toast.warning(
+          `Venda cancelada! Atenção: ${manualRefunds.length} estorno(s) exigem devolução manual (sem turno de caixa aberto para saída automática).`
+        )
+      } else {
+        toast.success("Venda estornada com impacto registrado nas 4 vias!")
+      }
+
+      if (unrecoveredCents > 0) {
+        toast.warning(
+          `Cashback já utilizado pelo cliente: ${formatCentsBRL(unrecoveredCents)} não pôde ser recuperado automaticamente.`
+        )
+      }
+
       setCancelOpen(false)
       setCancelReason("")
       setSupervisorPin("")
       await Promise.all([
+        refreshShift(),
         queryClient.invalidateQueries({ queryKey: ["pdv", "orders"] }),
         queryClient.invalidateQueries({ queryKey: ["pdv", "order", selectedOrder.id] }),
       ])
@@ -378,32 +434,66 @@ export function HistoryView() {
                   <Sparkles className="h-4 w-4" />
                   Impacto Pontus
                 </h3>
-                <div className="space-y-1.5 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Base elegível</span>
-                    <span className="font-semibold tabular-nums">
-                      {formatCentsBRL(selectedOrder.eligibleLoyaltyCents)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Cashback gerado</span>
-                    <span className="font-semibold">
-                      {selectedOrder.cashbackLotId ? "Sim (lote vinculado)" : "Não"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Cashback abatido</span>
-                    <span className="font-semibold">
-                      {selectedOrder.cashbackRedemptionId ? "Sim (resgate vinculado)" : "Não"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Pontos</span>
-                    <span className="font-semibold">
-                      {selectedOrder.loyaltyPointsTxId ? "Creditados" : "Não"}
-                    </span>
-                  </div>
-                </div>
+                {(() => {
+                  const loyalty = (
+                    selectedOrder as PdvOrder & { loyalty?: OrderLoyaltySummary }
+                  ).loyalty
+                  const cbEarned = loyalty?.cashbackEarnedCents ?? 0
+                  const cbRedeemed = loyalty?.cashbackRedeemedCents ?? 0
+                  const ptsEarned = loyalty?.pointsEarned ?? 0
+                  return (
+                    <div className="space-y-1.5 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Base elegível</span>
+                        <span className="font-semibold tabular-nums">
+                          {formatCentsBRL(
+                            loyalty?.eligibleLoyaltyCents ??
+                              selectedOrder.eligibleLoyaltyCents
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Cashback gerado</span>
+                        <span className="font-semibold tabular-nums">
+                          {cbEarned > 0
+                            ? formatCentsBRL(cbEarned)
+                            : selectedOrder.cashbackLotId
+                              ? "Registrado"
+                              : "Não"}
+                          {loyalty?.cashbackLotStatus === "reversed"
+                            ? " (estornado)"
+                            : ""}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Cashback abatido</span>
+                        <span className="font-semibold tabular-nums">
+                          {cbRedeemed > 0
+                            ? formatCentsBRL(cbRedeemed)
+                            : selectedOrder.cashbackRedemptionId
+                              ? "Registrado"
+                              : "Não"}
+                          {loyalty?.cashbackRedemptionStatus === "reversed"
+                            ? " (devolvido)"
+                            : ""}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Pontos</span>
+                        <span className="font-semibold tabular-nums">
+                          {ptsEarned > 0
+                            ? `${ptsEarned.toLocaleString("pt-BR")} pts`
+                            : selectedOrder.loyaltyPointsTxId
+                              ? "Creditados"
+                              : "Não"}
+                          {loyalty?.pointsStatus === "reversed"
+                            ? " (estornados)"
+                            : ""}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })()}
               </div>
             </div>
           </div>

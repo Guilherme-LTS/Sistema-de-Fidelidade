@@ -44,7 +44,7 @@ function PdvShellGate({ children }: { children: ReactNode }) {
           </p>
           <div className="mt-6 flex flex-col gap-2">
             <Button asChild className="h-12 font-bold">
-              <Link href="/admin/configuracoes">
+              <Link href="/admin/configuracoes?tab=cashback">
                 Ir para Configurações
               </Link>
             </Button>

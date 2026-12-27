@@ -12,7 +12,7 @@ import { Usuario, type TeamRole } from "../usuarios.api"
 import { AlertCircle } from "lucide-react"
 
 const formSchema = z.object({
-  name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").optional().or(z.literal("")),
+  name: z.string().trim().min(2, "Nome deve ter pelo menos 2 caracteres").optional().or(z.literal("")),
   email: z.string()
     .email("E-mail com formato inválido")
     .refine((e) => !e.endsWith("."), "O e-mail não pode terminar com ponto")
@@ -42,6 +42,7 @@ export function UsuarioModal({ open, onOpenChange, usuario }: UsuarioModalProps)
     formState: { errors, isValid },
     reset,
     setValue,
+    setError,
     watch,
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -73,8 +74,13 @@ export function UsuarioModal({ open, onOpenChange, usuario }: UsuarioModalProps)
 
   const onSubmit = async (data: FormValues) => {
     if (isEditing && usuario) {
+      const trimmedName = (data.name ?? "").trim()
+      if (trimmedName.length < 2) {
+        setError("name", { type: "manual", message: "Nome deve ter pelo menos 2 caracteres" })
+        return
+      }
       atualizar.mutate(
-        { id: usuario.id, data: { name: data.name, role: data.role } },
+        { id: usuario.id, data: { name: trimmedName, role: data.role } },
         { onSuccess: () => onOpenChange(false) }
       )
     } else {
@@ -98,6 +104,8 @@ export function UsuarioModal({ open, onOpenChange, usuario }: UsuarioModalProps)
   }
 
   const roleSelected = watch("role")
+  const nameValue = watch("name") ?? ""
+  const isEditNameInvalid = isEditing && nameValue.trim().length < 2
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -158,7 +166,7 @@ export function UsuarioModal({ open, onOpenChange, usuario }: UsuarioModalProps)
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={criar.isPending || atualizar.isPending || (!isEditing && !isValid)}>
+            <Button type="submit" disabled={criar.isPending || atualizar.isPending || (!isEditing && !isValid) || isEditNameInvalid}>
               {isEditing ? "Salvar alterações" : "Enviar Convite"}
             </Button>
           </DialogFooter>

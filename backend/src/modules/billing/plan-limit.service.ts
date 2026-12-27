@@ -63,8 +63,15 @@ class PlanLimitService {
       return PLAN_LIMITS_MAP.PRO;
     }
 
-    // Se a assinatura está explicitamente cancelada, não-paga ou inadimplente
-    const isCanceled = status === "canceled" || status === "unpaid" || status === "past_due";
+    // Se a assinatura está explicitamente cancelada, não-paga, inadimplente, incompleta ou pausada
+    const isCanceled = [
+      "canceled",
+      "unpaid",
+      "past_due",
+      "incomplete",
+      "incomplete_expired",
+      "paused",
+    ].includes(status || "");
 
     // Validar se o trial expirou localmente
     let isTrialExpired = false;

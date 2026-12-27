@@ -188,11 +188,12 @@ export function KdsView() {
                 0,
                 Math.floor((nowMs - new Date(ticket.firedAt).getTime()) / 1000)
               )
-              const elapsedMin = elapsedSec / 60
+              const targetPrepSec = ticket.station?.targetPrepSeconds ?? 600
+              const alertPrepSec = ticket.station?.alertPrepSeconds ?? 1200
               const slaHeaderClass =
-                elapsedMin >= 20
+                elapsedSec >= alertPrepSec
                   ? "bg-[#DC2626] text-white"
-                  : elapsedMin >= 10
+                  : elapsedSec >= targetPrepSec
                     ? "bg-[#D97706] text-white"
                     : "bg-[#2E9B4F] text-white"
 
@@ -244,28 +245,59 @@ export function KdsView() {
                       const name =
                         item.productName || item.productNameSnapshot || "Item"
                       const qty = formatQty(item.quantityMillis ?? 1000)
+                      const isCanceled =
+                        item.status === "canceled" || item.kdsStatus === "canceled"
                       return (
                         <div
                           key={item.id}
-                          className="border-b border-[#1A3D2A] pb-2.5 last:border-b-0 last:pb-0"
+                          className={`border-b border-[#1A3D2A] pb-2.5 last:border-b-0 last:pb-0 ${
+                            isCanceled ? "opacity-75" : ""
+                          }`}
                         >
-                          <p className="font-heading text-[19px] font-extrabold leading-snug text-[#F4FAF6]">
-                            <span className="mr-1.5 text-[#2E9B4F] tabular-nums">
-                              {qty}x
-                            </span>
-                            {name}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p
+                              className={`font-heading text-[19px] font-extrabold leading-snug ${
+                                isCanceled
+                                  ? "text-red-400 line-through decoration-red-500 decoration-2"
+                                  : "text-[#F4FAF6]"
+                              }`}
+                            >
+                              <span
+                                className={`mr-1.5 tabular-nums ${
+                                  isCanceled ? "text-red-400" : "text-[#2E9B4F]"
+                                }`}
+                              >
+                                {qty}x
+                              </span>
+                              {name}
+                            </p>
+                            {isCanceled && (
+                              <span className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-extrabold tracking-wider text-white">
+                                CANCELADO
+                              </span>
+                            )}
+                          </div>
                           {(item.modifiers ?? []).map((mod, idx) => (
                             <p
                               key={idx}
-                              className="mt-0.5 pl-4 text-sm font-extrabold uppercase tracking-wide text-[#E8762C]"
+                              className={`mt-0.5 pl-4 text-sm font-extrabold uppercase tracking-wide ${
+                                isCanceled
+                                  ? "text-red-400/80 line-through"
+                                  : "text-[#E8762C]"
+                              }`}
                             >
                               » {mod.quantity > 1 ? `${mod.quantity}x ` : ""}
                               {mod.nameSnapshot}
                             </p>
                           ))}
                           {item.notes && (
-                            <p className="mt-0.5 pl-4 text-sm font-extrabold uppercase tracking-wide text-[#E8762C]">
+                            <p
+                              className={`mt-0.5 pl-4 text-sm font-extrabold uppercase tracking-wide ${
+                                isCanceled
+                                  ? "text-red-400/80 line-through"
+                                  : "text-[#E8762C]"
+                              }`}
+                            >
                               » {item.notes}
                             </p>
                           )}

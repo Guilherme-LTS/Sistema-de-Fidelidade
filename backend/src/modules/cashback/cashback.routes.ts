@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { requireAuth } from "../../shared/security/require-auth.js";
 import { requireRole } from "../../shared/security/require-role.js";
+import { CASHIER_ROLES } from "../../shared/security/roles.js";
 import { requireSubscription } from "../../shared/security/require-subscription.js";
 import { cashbackController } from "./cashback.controller.js";
 
@@ -16,29 +17,33 @@ export async function cashbackRoutes(app: FastifyInstance) {
   );
 
   // Consulta de carteira no balcão
-  app.get("/wallet/:cpf", (req, rep) => cashbackController.getWallet(req, rep));
+  app.get(
+    "/wallet/:cpf",
+    { preHandler: [requireRole(CASHIER_ROLES)] },
+    (req, rep) => cashbackController.getWallet(req, rep)
+  );
 
   // Extrato e métricas ROI
   app.get(
     "/ledger",
-    { preHandler: [requireRole(["admin", "operador"])] },
+    { preHandler: [requireRole(CASHIER_ROLES)] },
     (req, rep) => cashbackController.listLedger(req, rep)
   );
   app.get(
     "/metrics",
-    { preHandler: [requireRole(["admin", "operador"])] },
+    { preHandler: [requireRole(CASHIER_ROLES)] },
     (req, rep) => cashbackController.getMetrics(req, rep)
   );
 
   // Operações de balcão (exigem assinatura ativa / trial válido)
   app.post(
     "/pin/request",
-    { preHandler: [requireRole(["admin", "operador"]), requireSubscription] },
+    { preHandler: [requireRole(CASHIER_ROLES), requireSubscription] },
     (req, rep) => cashbackController.requestPin(req, rep)
   );
   app.post(
     "/orders",
-    { preHandler: [requireRole(["admin", "operador"]), requireSubscription] },
+    { preHandler: [requireRole(CASHIER_ROLES), requireSubscription] },
     (req, rep) => cashbackController.processOrder(req, rep)
   );
 

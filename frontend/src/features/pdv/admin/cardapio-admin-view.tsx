@@ -140,6 +140,7 @@ export function CardapioAdminView() {
     mutationFn: () => pdvApi.seedDemoCatalog(),
     onSuccess: () => {
       invalidateCatalog()
+      queryClient.invalidateQueries({ queryKey: STATIONS_KEY })
       toast.success("Cardápio inicial criado com sucesso!")
     },
     onError: (err: Error) => toast.error(err.message || "Erro ao criar cardápio inicial."),
@@ -218,7 +219,7 @@ export function CardapioAdminView() {
   const categories = useMemo(() => catalogQuery.data?.categories ?? [], [catalogQuery.data?.categories])
   const products = useMemo(() => catalogQuery.data?.products ?? [], [catalogQuery.data?.products])
   const modifierGroups = catalogQuery.data?.modifierGroups ?? []
-  const stations = stationsQuery.data ?? catalogQuery.data?.kdsStations ?? []
+  const stations = stationsQuery.data ?? catalogQuery.data?.stations ?? catalogQuery.data?.kdsStations ?? []
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, PdvCategory>()

@@ -1,11 +1,13 @@
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "../../../infra/database/db.js";
 import {
+  catalogCategories,
   kdsStations,
   kdsTicketItems,
   kdsTickets,
   orderItemModifiers,
   orderItems,
+  orders,
 } from "../../../infra/database/schema.js";
 import { logAuditEvent } from "../../../shared/audit.service.js";
 import { AppError, ConflictError, NotFoundError } from "../../../shared/errors/app-error.js";
@@ -179,29 +181,83 @@ export const kdsService = {
   },
 
   async deleteStation(tenantId: string, operatorId: string, stationId: string) {
-    const [deleted] = await db
-      .update(kdsStations)
-      .set({
-        isActive: false,
-        deletedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      })
-      .where(
-        and(eq(kdsStations.id, stationId), eq(kdsStations.tenantId, tenantId), isNull(kdsStations.deletedAt))
-      )
-      .returning();
+    const deleted = await db.transaction(async (tx) => {
+      const [station] = await tx
+        .select()
+        .from(kdsStations)
+        .where(
+          and(
+            eq(kdsStations.id, stationId),
+            eq(kdsStations.tenantId, tenantId),
+            isNull(kdsStations.deletedAt)
+          )
+        )
+        .for("update");
 
-    if (!deleted) {
-      throw new NotFoundError("Estação KDS não encontrada.");
-    }
+      if (!station) {
+        throw new NotFoundError("Estação KDS não encontrada.");
+      }
 
-    await logAuditEvent({
-      tenantId,
-      operatorId,
-      action: "PDV_CATALOG_UPDATE",
-      entityType: "kds_station",
-      entityId: deleted.id,
-      metadata: { op: "delete", name: deleted.name },
+      const [activeTicket] = await tx
+        .select({ id: kdsTickets.id })
+        .from(kdsTickets)
+        .where(
+          and(
+            eq(kdsTickets.tenantId, tenantId),
+            eq(kdsTickets.stationId, stationId),
+            inArray(kdsTickets.status, ["queued", "in_progress", "ready"])
+          )
+        )
+        .limit(1);
+
+      if (activeTicket) {
+        throw new ConflictError(
+          "Não é possível remover esta estação pois existem tickets ativos em preparo."
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      const [removed] = await tx
+        .update(kdsStations)
+        .set({
+          isActive: false,
+          deletedAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .where(and(eq(kdsStations.id, stationId), eq(kdsStations.tenantId, tenantId)))
+        .returning();
+
+      await tx
+        .update(catalogCategories)
+        .set({
+          kdsStationId: null,
+          updatedAt: nowIso,
+        })
+        .where(
+          and(
+            eq(catalogCategories.tenantId, tenantId),
+            eq(catalogCategories.kdsStationId, stationId)
+          )
+        );
+
+      await logAuditEvent({
+        tenantId,
+        operatorId,
+        action: "PDV_CATALOG_UPDATE",
+        entityType: "kds_station",
+        entityId: removed.id,
+        metadata: { op: "delete", name: removed.name },
+        tx,
+      });
+
+      return removed;
+    });
+
+    void pdvBroadcaster.notifyKds(tenantId, "station.deleted", {
+      stationId: deleted.id,
+    });
+    void pdvBroadcaster.notifyCatalog(tenantId, "station.deleted", {
+      stationId: deleted.id,
     });
 
     return { id: deleted.id };
@@ -291,9 +347,13 @@ export const kdsService = {
       const station = stationMap.get(ticket.stationId);
       const targetPrepSeconds = station?.targetPrepSeconds ?? 900;
       const alertPrepSeconds = station?.alertPrepSeconds ?? 1500;
+      const referenceEndMs =
+        ticket.status === "bumped" && ticket.bumpedAt
+          ? new Date(ticket.bumpedAt).getTime()
+          : nowMs;
       const elapsedSeconds = Math.max(
         0,
-        Math.floor((nowMs - new Date(ticket.firedAt).getTime()) / 1000)
+        Math.floor((referenceEndMs - new Date(ticket.firedAt).getTime()) / 1000)
       );
 
       const rawItems = ticketItemsByTicket.get(ticket.id) ?? [];
@@ -352,14 +412,33 @@ export const kdsService = {
         throw new ConflictError("Não é possível alterar o status de um ticket cancelado.");
       }
 
+      if (ticket.status === "bumped") {
+        throw new ConflictError(
+          "Não é possível alterar um ticket já finalizado via PATCH. Use /kds/tickets/recall para reabri-lo."
+        );
+      }
+
+      const allowedTransitions: Record<string, ActiveTicketMutationStatus[]> = {
+        queued: ["in_progress", "ready", "bumped"],
+        in_progress: ["ready", "bumped"],
+        ready: ["bumped"],
+      };
+      if (!allowedTransitions[ticket.status]?.includes(nextStatus)) {
+        throw new ConflictError(
+          `Transição de status inválida para ticket KDS: ${ticket.status} -> ${nextStatus}.`
+        );
+      }
+
       const nowIso = new Date().toISOString();
 
       const [updatedTicket] = await tx
         .update(kdsTickets)
         .set({
           status: nextStatus,
-          ...(nextStatus === "in_progress" && !ticket.startedAt ? { startedAt: nowIso } : {}),
-          ...(nextStatus === "ready" ? { readyAt: nowIso } : {}),
+          ...(!ticket.startedAt ? { startedAt: nowIso } : {}),
+          ...((nextStatus === "ready" || nextStatus === "bumped") && !ticket.readyAt
+            ? { readyAt: nowIso }
+            : {}),
           ...(nextStatus === "bumped" ? { bumpedAt: nowIso } : {}),
           version: sql`${kdsTickets.version} + 1`,
         })
@@ -385,10 +464,10 @@ export const kdsService = {
           .update(orderItems)
           .set({
             kdsStatus: orderItemKdsStatus,
-            ...(nextStatus === "in_progress" || nextStatus === "ready"
-              ? { wasProduced: true }
+            wasProduced: true,
+            ...(nextStatus === "ready" || nextStatus === "bumped"
+              ? { readyAt: sql`COALESCE(${orderItems.readyAt}, ${nowIso}::timestamptz)` }
               : {}),
-            ...(nextStatus === "ready" ? { readyAt: nowIso } : {}),
           })
           .where(
             and(
@@ -402,7 +481,7 @@ export const kdsService = {
       return updatedTicket;
     });
 
-    await pdvBroadcaster.notifyKds(tenantId, "ticket.status_changed", {
+    void pdvBroadcaster.notifyKds(tenantId, "ticket.status_changed", {
       ticketId: updated.id,
       stationId: updated.stationId,
       orderId: updated.orderId,
@@ -415,18 +494,36 @@ export const kdsService = {
 
   async recallLastBumpedTicket(tenantId: string, stationId?: string) {
     const recalled = await db.transaction(async (tx) => {
-      const conditions = [eq(kdsTickets.tenantId, tenantId), eq(kdsTickets.status, "bumped")];
+      const conditions = [
+        eq(kdsTickets.tenantId, tenantId),
+        eq(kdsTickets.status, "bumped"),
+        notInArray(orders.status, ["canceled", "refunded"]),
+        isNull(kdsStations.deletedAt),
+      ];
       if (stationId) {
         conditions.push(eq(kdsTickets.stationId, stationId));
       }
 
-      const [ticket] = await tx
-        .select()
+      const [row] = await tx
+        .select({ ticket: kdsTickets })
         .from(kdsTickets)
+        .innerJoin(
+          orders,
+          and(eq(orders.id, kdsTickets.orderId), eq(orders.tenantId, kdsTickets.tenantId))
+        )
+        .innerJoin(
+          kdsStations,
+          and(
+            eq(kdsStations.id, kdsTickets.stationId),
+            eq(kdsStations.tenantId, kdsTickets.tenantId)
+          )
+        )
         .where(and(...conditions))
         .orderBy(sql`${kdsTickets.bumpedAt} DESC NULLS LAST`, desc(kdsTickets.firedAt))
         .limit(1)
-        .for("update");
+        .for("update", { of: kdsTickets });
+
+      const ticket = row?.ticket;
 
       if (!ticket) {
         throw new NotFoundError("Nenhum ticket finalizado encontrado para reabrir.");
@@ -471,7 +568,7 @@ export const kdsService = {
       return updatedTicket;
     });
 
-    await pdvBroadcaster.notifyKds(tenantId, "ticket.recalled", {
+    void pdvBroadcaster.notifyKds(tenantId, "ticket.recalled", {
       ticketId: recalled.id,
       stationId: recalled.stationId,
       orderId: recalled.orderId,

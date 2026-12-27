@@ -45,7 +45,7 @@ export function ConfiguracoesView() {
 
           <TabsTrigger value="cashback" className="data-[state=active]:bg-background">
             <Wallet className="w-4 h-4 mr-2" />
-            Programas &amp; Cashback
+            Módulos, PDV &amp; Cashback
           </TabsTrigger>
         </TabsList>
 
