@@ -14,12 +14,15 @@ import type {
   PdvDiningArea,
   PdvDiningTable,
   PdvEnvelope,
+  PdvFireOrderResponse,
   PdvInventoryReason,
   PdvKdsStation,
   PdvKdsStatus,
   PdvKdsTicket,
   PdvModifierGroup,
+  PdvOpenTableResponse,
   PdvOrder,
+  PdvPreBillResponse,
   PdvProduct,
   PdvReportAbcProduct,
   PdvReportAbcResponse,
@@ -419,10 +422,10 @@ export const pdvApi = {
 
   openTable: async (
     tableId: string,
-    input?: { guestCount?: number; customerLabel?: string | null; terminalId?: string | null; cashShiftId?: string | null },
+    input?: { guestCount?: number; customerLabel?: string | null; terminalId?: string | null; notes?: string | null },
     meta?: PdvRequestMeta
-  ): Promise<PdvOrder> => {
-    const res = await api.post<PdvEnvelope<PdvOrder>>(
+  ): Promise<PdvOpenTableResponse> => {
+    const res = await api.post<PdvEnvelope<PdvOpenTableResponse>>(
       `/pdv/tables/${tableId}/open`,
       input ?? {},
       toRequestOptions(meta)
@@ -430,8 +433,8 @@ export const pdvApi = {
     return res.data
   },
 
-  requestTablePreBill: async (tableId: string, meta?: PdvRequestMeta): Promise<PdvOrder> => {
-    const res = await api.post<PdvEnvelope<PdvOrder>>(
+  requestTablePreBill: async (tableId: string, meta?: PdvRequestMeta): Promise<PdvPreBillResponse> => {
+    const res = await api.post<PdvEnvelope<PdvPreBillResponse>>(
       `/pdv/tables/${tableId}/pre-bill`,
       {},
       toRequestOptions(meta)
@@ -629,8 +632,8 @@ export const pdvApi = {
     return res.data
   },
 
-  fireOrder: async (orderId: string, meta?: PdvRequestMeta): Promise<PdvOrder> => {
-    const res = await api.post<PdvEnvelope<PdvOrder>>(
+  fireOrder: async (orderId: string, meta?: PdvRequestMeta): Promise<PdvFireOrderResponse> => {
+    const res = await api.post<PdvEnvelope<PdvFireOrderResponse>>(
       `/pdv/orders/${orderId}/fire`,
       {},
       toRequestOptions(meta)

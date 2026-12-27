@@ -13,6 +13,7 @@ import {
 import { logAuditEvent } from "../../../shared/audit.service.js";
 import { AppError, ConflictError, NotFoundError } from "../../../shared/errors/app-error.js";
 import { calculateOrderTotals, splitEqualCents } from "../pdv.calculator.js";
+import { nextDailyOrderNumberInTx } from "../pdv.sequences.js";
 import { pdvBroadcaster } from "../realtime.broadcaster.js";
 
 function isUniqueViolation(err: unknown): boolean {
@@ -41,19 +42,6 @@ export interface OpenTableInput {
   customerLabel?: string | null;
   terminalId?: string | null;
   notes?: string | null;
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function nextOrderNumberInTx(tx: any, tenantId: string): Promise<number> {
-  const seqResult = await tx.execute(sql`
-    INSERT INTO tenant_sequences (tenant_id, seq_key, current_value)
-    VALUES (${tenantId}, 'order_number', 1)
-    ON CONFLICT (tenant_id, seq_key)
-    DO UPDATE SET current_value = tenant_sequences.current_value + 1
-    RETURNING current_value
-  `);
-  const row = seqResult.rows?.[0] as { current_value: number | string } | undefined;
-  return Number(row?.current_value ?? 1);
 }
 
 export const tablesService = {
@@ -455,7 +443,7 @@ export const tablesService = {
         .where(eq(tenants.id, tenantId))
         .limit(1);
 
-      const orderNumber = await nextOrderNumberInTx(tx, tenantId);
+      const orderNumber = await nextDailyOrderNumberInTx(tx, tenantId);
 
       const [order] = await tx
         .insert(orders)
@@ -843,6 +831,21 @@ export const tablesService = {
         throw new ConflictError("O pedido da mesa de destino não está aberto.");
       }
 
+      // Lock canônico: kds_tickets (ORDER BY id ASC) antes de atualizar order_items e kds_tickets
+      const sourceTicketsToLock = await tx
+        .select({ id: kdsTickets.id })
+        .from(kdsTickets)
+        .where(
+          and(
+            eq(kdsTickets.tenantId, tenantId),
+            eq(kdsTickets.orderId, sourceOrder.id),
+            inArray(kdsTickets.status, ["queued", "in_progress", "ready"])
+          )
+        )
+        .orderBy(asc(kdsTickets.id))
+        .for("update");
+      const lockedSourceTicketIds = sourceTicketsToLock.map((t) => t.id);
+
       // Move todos os itens não cancelados (e histórico) para o pedido destino
       await tx
         .update(orderItems)
@@ -850,21 +853,22 @@ export const tablesService = {
         .where(and(eq(orderItems.tenantId, tenantId), eq(orderItems.orderId, sourceOrder.id)));
 
       // Move tickets KDS ativos para o pedido destino
-      await tx
-        .update(kdsTickets)
-        .set({
-          orderId: targetOrder.id,
-          orderNumberSnapshot: targetOrder.orderNumber,
-          tableLabelSnapshot: targetTable.label || targetTable.code,
-          version: sql`${kdsTickets.version} + 1`,
-        })
-        .where(
-          and(
-            eq(kdsTickets.tenantId, tenantId),
-            eq(kdsTickets.orderId, sourceOrder.id),
-            inArray(kdsTickets.status, ["queued", "in_progress", "ready"])
-          )
-        );
+      if (lockedSourceTicketIds.length > 0) {
+        await tx
+          .update(kdsTickets)
+          .set({
+            orderId: targetOrder.id,
+            orderNumberSnapshot: targetOrder.orderNumber,
+            tableLabelSnapshot: targetTable.label || targetTable.code,
+            version: sql`${kdsTickets.version} + 1`,
+          })
+          .where(
+            and(
+              eq(kdsTickets.tenantId, tenantId),
+              inArray(kdsTickets.id, lockedSourceTicketIds)
+            )
+          );
+      }
 
       const activeItems = await tx
         .select({

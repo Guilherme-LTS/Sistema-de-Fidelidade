@@ -1,12 +1,77 @@
 import crypto from "node:crypto";
+import { promisify } from "node:util";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import { tenantUsers } from "../../infra/database/schema.js";
 import { AppError, ForbiddenError } from "../errors/app-error.js";
+import { logAuditEvent } from "../audit.service.js";
 import { ALL_ACTIVE_TEAM_ROLES, SUPERVISOR_ROLES, type TeamRole } from "./roles.js";
 
 const PIN_REGEX = /^\d{4,6}$/;
 const SCRYPT_KEYLEN = 64;
+const scryptAsync = promisify(crypto.scrypt);
+
+const MAX_PIN_ATTEMPTS = 5;
+const LOCKOUT_MS = 15 * 60 * 1000;
+
+interface PinLockoutEntry {
+  failures: number;
+  lockedUntil: number;
+}
+
+const pinLockoutMap = new Map<string, PinLockoutEntry>();
+
+export function resetPinLockoutForTests(): void {
+  pinLockoutMap.clear();
+}
+
+function getLockoutKey(tenantId: string, scope: "supervisor" | "operator"): string {
+  return `${tenantId}:${scope}`;
+}
+
+function assertPinNotLocked(tenantId: string, scope: "supervisor" | "operator"): void {
+  const key = getLockoutKey(tenantId, scope);
+  const entry = pinLockoutMap.get(key);
+  if (!entry) return;
+  const now = Date.now();
+  if (entry.lockedUntil > now) {
+    throw new AppError(
+      "Muitas tentativas incorretas de PIN. Aguarde 15 minutos.",
+      429,
+      "PIN_LOCKED"
+    );
+  }
+  if (entry.lockedUntil > 0 && entry.lockedUntil <= now) {
+    pinLockoutMap.delete(key);
+  }
+}
+
+function recordPinFailure(tenantId: string, scope: "supervisor" | "operator"): void {
+  const key = getLockoutKey(tenantId, scope);
+  const now = Date.now();
+  const prev = pinLockoutMap.get(key);
+  const failures =
+    prev && (prev.lockedUntil === 0 || prev.lockedUntil > now) ? prev.failures + 1 : 1;
+  const isNowLocked = failures >= MAX_PIN_ATTEMPTS;
+  const lockedUntil = isNowLocked ? now + LOCKOUT_MS : 0;
+  pinLockoutMap.set(key, { failures, lockedUntil });
+
+  void logAuditEvent({
+    tenantId,
+    action: (isNowLocked ? "PIN_LOCKOUT" : "PIN_VERIFY_FAILED") as any,
+    entityType: "PIN",
+    metadata: {
+      scope,
+      failures,
+      lockedUntil: isNowLocked ? new Date(lockedUntil).toISOString() : null,
+    },
+    status: "FALHA",
+  }).catch(() => {});
+}
+
+function clearPinFailures(tenantId: string, scope: "supervisor" | "operator"): void {
+  pinLockoutMap.delete(getLockoutKey(tenantId, scope));
+}
 
 export function hashPin(pin: string): string {
   const normalized = pin.trim();
@@ -39,6 +104,40 @@ export function verifyPin(pin: string, storedHash: string | null | undefined): b
   }
 }
 
+export async function hashPinAsync(pin: string): Promise<string> {
+  const normalized = pin.trim();
+  if (!PIN_REGEX.test(normalized)) {
+    throw new AppError("O PIN deve conter entre 4 e 6 dígitos numéricos.", 400, "INVALID_PIN_FORMAT");
+  }
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = (await scryptAsync(normalized, salt, SCRYPT_KEYLEN)) as Buffer;
+  return `${salt}:${derived.toString("hex")}`;
+}
+
+export async function verifyPinAsync(
+  pin: string,
+  storedHash: string | null | undefined
+): Promise<boolean> {
+  if (!storedHash || !pin) return false;
+  const normalized = pin.trim();
+  if (!PIN_REGEX.test(normalized)) return false;
+
+  const parts = storedHash.split(":");
+  if (parts.length !== 2) return false;
+
+  const [salt, keyHex] = parts;
+  if (!salt || !keyHex) return false;
+
+  try {
+    const derived = (await scryptAsync(normalized, salt, SCRYPT_KEYLEN)) as Buffer;
+    const storedBuf = Buffer.from(keyHex, "hex");
+    if (derived.length !== storedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, storedBuf);
+  } catch {
+    return false;
+  }
+}
+
 export interface VerifiedStaffMember {
   id: string;
   name: string;
@@ -52,6 +151,8 @@ export async function verifySupervisorPin(
   allowedRoles: TeamRole[] = SUPERVISOR_ROLES,
   tx?: any
 ): Promise<VerifiedStaffMember> {
+  assertPinNotLocked(tenantId, "supervisor");
+
   const executor = tx || db;
   const candidates = await executor
     .select({
@@ -74,7 +175,8 @@ export async function verifySupervisorPin(
     );
 
   for (const candidate of candidates) {
-    if (verifyPin(pin, candidate.pinHash)) {
+    if (await verifyPinAsync(pin, candidate.pinHash)) {
+      clearPinFailures(tenantId, "supervisor");
       return {
         id: candidate.id,
         name: candidate.name,
@@ -84,6 +186,7 @@ export async function verifySupervisorPin(
     }
   }
 
+  recordPinFailure(tenantId, "supervisor");
   throw new ForbiddenError("PIN de supervisor inválido.");
 }
 
@@ -92,6 +195,8 @@ export async function verifyOperatorPin(
   pin: string,
   tx?: any
 ): Promise<VerifiedStaffMember> {
+  assertPinNotLocked(tenantId, "operator");
+
   const executor = tx || db;
   const candidates = await executor
     .select({
@@ -114,7 +219,8 @@ export async function verifyOperatorPin(
     );
 
   for (const candidate of candidates) {
-    if (verifyPin(pin, candidate.pinHash)) {
+    if (await verifyPinAsync(pin, candidate.pinHash)) {
+      clearPinFailures(tenantId, "operator");
       return {
         id: candidate.id,
         name: candidate.name,
@@ -124,5 +230,6 @@ export async function verifyOperatorPin(
     }
   }
 
+  recordPinFailure(tenantId, "operator");
   throw new ForbiddenError("PIN de operador inválido.");
 }

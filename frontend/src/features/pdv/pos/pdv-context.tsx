@@ -20,13 +20,16 @@ import type {
   PdvTerminal,
 } from "../pdv.types"
 import {
+  discardFailedOp as discardFailedOpStore,
   drainPendingOps,
   getTerminalContext,
   listPendingOps,
   loadCatalogSnapshot,
   requestPersistentStorage,
+  retryFailedOp as retryFailedOpStore,
   saveCatalogSnapshot,
   saveTerminalContext,
+  type PendingOp,
 } from "../lib/offline-store"
 import { usePdvRealtime } from "../lib/use-pdv-realtime"
 import {
@@ -59,6 +62,12 @@ interface PdvContextValue {
   isOfflineBanner: boolean
   isSyncing: boolean
   pendingOpsCount: number
+  failedOps: PendingOp[]
+  failedOpsCount: number
+  dlqOpen: boolean
+  setDlqOpen: (open: boolean) => void
+  retryFailedOp: (opId: string, cashShiftId?: string | null) => Promise<void>
+  discardFailedOp: (opId: string) => Promise<void>
   refreshPendingOps: () => Promise<void>
   syncNow: () => Promise<void>
   cashModalOpen: boolean
@@ -91,6 +100,8 @@ export function PdvProvider({ children }: { children: ReactNode }) {
   )
   const [isSyncing, setIsSyncing] = useState(false)
   const [pendingOpsCount, setPendingOpsCount] = useState(0)
+  const [failedOps, setFailedOps] = useState<PendingOp[]>([])
+  const [dlqOpen, setDlqOpen] = useState(false)
   const [selectedTerminalId, setSelectedTerminalId] = useState<string | null>(null)
   const [cachedCatalog, setCachedCatalog] = useState<PdvCatalogSnapshot | null>(null)
   const [cashModalOpen, setCashModalOpen] = useState(false)
@@ -104,6 +115,30 @@ export function PdvProvider({ children }: { children: ReactNode }) {
   })
 
   const activeShiftRef = useRef<PdvCashShift | null>(null)
+  const isSyncingRef = useRef(false)
+  const drainTimerRef = useRef<number | null>(null)
+  const pendingNextRetryRef = useRef<number | null>(null)
+  const [drainScheduleTick, setDrainScheduleTick] = useState(0)
+
+  const applyPendingSnapshot = useCallback((ops: PendingOp[]) => {
+    const active = ops.filter((o) => o.status !== "failed")
+    const failed = ops.filter((o) => o.status === "failed")
+    setPendingOpsCount(active.length)
+    setFailedOps(failed)
+
+    let earliest: number | null = null
+    for (const op of active) {
+      if (!op.nextRetryAt) {
+        earliest = Date.now() + 2000
+        break
+      }
+      const ts = new Date(op.nextRetryAt).getTime()
+      if (Number.isFinite(ts) && (earliest === null || ts < earliest)) {
+        earliest = ts
+      }
+    }
+    pendingNextRetryRef.current = earliest
+  }, [])
 
   const toggleSoundMuted = useCallback(() => {
     setSoundMuted((prev) => {
@@ -133,25 +168,35 @@ export function PdvProvider({ children }: { children: ReactNode }) {
     })
 
     void listPendingOps(tenantId).then((ops) => {
-      setPendingOpsCount(ops.filter((o) => o.status !== "failed").length)
+      applyPendingSnapshot(ops)
+      setDrainScheduleTick((t) => t + 1)
     })
-  }, [tenantId])
+  }, [tenantId, applyPendingSnapshot])
 
   const refreshPendingOps = useCallback(async () => {
     if (!tenantId) return
     const ops = await listPendingOps(tenantId)
-    setPendingOpsCount(ops.filter((o) => o.status !== "failed").length)
-  }, [tenantId])
+    applyPendingSnapshot(ops)
+    setDrainScheduleTick((t) => t + 1)
+  }, [tenantId, applyPendingSnapshot])
 
   const syncNow = useCallback(async () => {
-    if (!tenantId || (typeof navigator !== "undefined" && !navigator.onLine)) return
+    if (!tenantId || isSyncingRef.current || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      return
+    }
+    if (drainTimerRef.current !== null) {
+      window.clearTimeout(drainTimerRef.current)
+      drainTimerRef.current = null
+    }
+    isSyncingRef.current = true
     setIsSyncing(true)
     try {
       const res = await drainPendingOps(tenantId, {
         activeShiftId: activeShiftRef.current?.id ?? null,
         onProgress: (remaining) => setPendingOpsCount(remaining),
       })
-      setPendingOpsCount(res.remaining)
+      const ops = await listPendingOps(tenantId)
+      applyPendingSnapshot(ops)
       if (res.synced > 0) {
         toast.success(
           res.synced === 1
@@ -160,15 +205,38 @@ export function PdvProvider({ children }: { children: ReactNode }) {
         )
         queryClient.invalidateQueries({ queryKey: ["pdv"] })
       }
-      if (res.failed > 0) {
+      if (res.authRequired) {
+        toast.error(
+          "Sessão expirada. Faça login novamente para sincronizar as vendas offline."
+        )
+      } else if (res.failed > 0) {
         toast.error(
           `${res.failed} operação(ões) da fila precisam de revisão.`
         )
       }
     } finally {
+      isSyncingRef.current = false
       setIsSyncing(false)
+      setDrainScheduleTick((t) => t + 1)
     }
-  }, [tenantId, queryClient])
+  }, [tenantId, queryClient, applyPendingSnapshot])
+
+  const retryFailedOp = useCallback(
+    async (opId: string, cashShiftId?: string | null) => {
+      await retryFailedOpStore(opId, { cashShiftId: cashShiftId ?? activeShiftRef.current?.id ?? null })
+      await refreshPendingOps()
+      void syncNow()
+    },
+    [refreshPendingOps, syncNow]
+  )
+
+  const discardFailedOp = useCallback(
+    async (opId: string) => {
+      await discardFailedOpStore(opId)
+      await refreshPendingOps()
+    },
+    [refreshPendingOps]
+  )
 
   // Online / Offline listeners + auto-drain
   useEffect(() => {
@@ -347,12 +415,31 @@ export function PdvProvider({ children }: { children: ReactNode }) {
     },
   })
 
-  // Auto-drain pending queue once shift is loaded and online
+  // Auto-drain pending queue using earliest nextRetryAt (prevents 0ms infinite loops)
   useEffect(() => {
-    if (isOnline && pendingOpsCount > 0 && !isSyncing) {
-      void syncNow()
+    if (drainTimerRef.current !== null) {
+      window.clearTimeout(drainTimerRef.current)
+      drainTimerRef.current = null
     }
-  }, [isOnline, pendingOpsCount, isSyncing, syncNow])
+    if (!isOnline || pendingOpsCount === 0 || isSyncingRef.current) {
+      return
+    }
+    const targetTs = pendingNextRetryRef.current
+    const delayMs =
+      targetTs !== null ? Math.max(2000, targetTs - Date.now()) : 2000
+    drainTimerRef.current = window.setTimeout(() => {
+      drainTimerRef.current = null
+      if (!isSyncingRef.current) {
+        void syncNow()
+      }
+    }, delayMs)
+    return () => {
+      if (drainTimerRef.current !== null) {
+        window.clearTimeout(drainTimerRef.current)
+        drainTimerRef.current = null
+      }
+    }
+  }, [isOnline, pendingOpsCount, drainScheduleTick, syncNow])
 
   const openCashModal = useCallback(() => setCashModalOpen(true), [])
 
@@ -385,6 +472,12 @@ export function PdvProvider({ children }: { children: ReactNode }) {
       isOfflineBanner: !isOnline,
       isSyncing,
       pendingOpsCount,
+      failedOps,
+      failedOpsCount: failedOps.length,
+      dlqOpen,
+      setDlqOpen,
+      retryFailedOp,
+      discardFailedOp,
       refreshPendingOps,
       syncNow,
       cashModalOpen,
@@ -421,6 +514,10 @@ export function PdvProvider({ children }: { children: ReactNode }) {
       isOnline,
       isSyncing,
       pendingOpsCount,
+      failedOps,
+      dlqOpen,
+      retryFailedOp,
+      discardFailedOp,
       refreshPendingOps,
       syncNow,
       cashModalOpen,

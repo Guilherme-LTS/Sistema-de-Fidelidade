@@ -5,8 +5,8 @@ tags:
   - operacao
   - auditoria
   - divida-tecnica
-updated: 2026-12-26
-summary: Estado real e atualizado das dívidas técnicas após a auditoria de regressão multiagente do PDV MVP (2026-12-26).
+updated: 2026-12-27
+summary: Estado real e atualizado das dívidas técnicas após a correção dos 19 P0s do PDV MVP (2026-12-27).
 ---
 
 # 🛠️ Dívidas Técnicas e Pendências de Auditoria
@@ -24,9 +24,9 @@ Relacionado: [[00-INDEX]] | [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage]] |
 
 ---
 
-## 🚨 Auditoria de Regressão PDV MVP (2026-12-26 — Branch `feat/ponto-de-venda`)
-- **Veredito:** `🔴 NÃO APROVADO PARA MERGE` em `Ambiente-DEV`/`main` (isoladas em `69e8005`).
-- **Placar (5 auditores especialistas, somente leitura):** **19 P0** (bloqueadores críticos de segurança, ACID, regressão `transactions.status = 'reversed'`, contratos quebrados, impressão `window.open+noopener`, offline loop/DLQ, lockout de papéis e falha determinística no CI), **32 P1** e **16 grupos P2**.
+## 🚨 Auditoria de Regressão PDV MVP (2026-12-26 / P0s corrigidos em 2026-12-27 — Branch `feat/ponto-de-venda`)
+- **Status:** `🟡 0 P0 abertos (19/19 resolvidos em 2026-12-27) | 32 P1 pendentes | 16 grupos P2 pendentes`.
+- **Bloqueio:** `Ambiente-DEV`/`main` permanecem isoladas em `69e8005` até a resolução/decisão sobre P1s e P2s e QA ao vivo nos 5 papéis.
 - **Documentação completa, plano em 3 ondas e 12 lições aprendidas:** [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Auditoria-Regressao-PDV-MVP]].
 
 ---

@@ -478,19 +478,23 @@ export function CashRegisterModal() {
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Pedidos pagos / cancelados</span>
                 <span className="font-semibold tabular-nums">
-                  {closedSummary.ordersCount} / {closedSummary.canceledOrdersCount}
+                  {closedSummary.ordersCount ?? 0} / {closedSummary.canceledOrdersCount ?? 0}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Total de vendas</span>
                 <span className="font-bold tabular-nums">
-                  {formatCentsBRL(closedSummary.totalSalesCents)}
+                  {formatCentsBRL(closedSummary.totalSalesCents ?? 0)}
                 </span>
               </div>
               <div className="flex justify-between text-[#C25614] dark:text-accent">
                 <span className="font-medium">Cashback Usado (Pontus)</span>
                 <span className="font-bold tabular-nums">
-                  {formatCentsBRL(closedSummary.totalCashbackRedeemedCents)}
+                  {formatCentsBRL(
+                    closedSummary.totalCashbackRedeemedCents ??
+                      closedSummary.cashbackCents ??
+                      0
+                  )}
                 </span>
               </div>
               <div className="border-t pt-2">
@@ -571,13 +575,13 @@ export function CashRegisterModal() {
                       <strong>Fechamento Cego</strong>.
                     </p>
                   </div>
-                  {summary && summary.movements.length > 0 && (
+                  {summary && (summary.movements?.length ?? 0) > 0 && (
                     <div className="space-y-1.5">
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         Últimas Movimentações
                       </p>
                       <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                        {summary.movements.slice(0, 12).map((m) => (
+                        {(summary.movements ?? []).slice(0, 12).map((m) => (
                           <div
                             key={m.id}
                             className="flex items-center justify-between rounded-lg border bg-card px-3 py-2 text-xs"

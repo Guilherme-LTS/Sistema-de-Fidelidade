@@ -145,7 +145,7 @@ export function TablesView() {
     if (!openModalTable) return
     setBusy(true)
     try {
-      const ord = await pdvApi.openTable(
+      const { order } = await pdvApi.openTable(
         openModalTable.id,
         {
           guestCount: Math.max(1, Number(openGuests) || 1),
@@ -158,7 +158,7 @@ export function TablesView() {
       setOpenModalTable(null)
       setOpenLabel("")
       toast.success(`Mesa ${openModalTable.code} aberta!`)
-      router.push(`/pdv?orderId=${ord.id}`)
+      router.push(`/pdv?orderId=${order.id}`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao abrir mesa.")
     } finally {
@@ -195,9 +195,13 @@ export function TablesView() {
     if (!detailOrder) return
     setBusy(true)
     try {
-      const ord = await pdvApi.fireOrder(detailOrder.id, { skipAuthRedirect: true })
-      setDetailOrder(ord)
-      toast.success("Itens enviados para a cozinha (KDS)!")
+      const res = await pdvApi.fireOrder(detailOrder.id, { skipAuthRedirect: true })
+      setDetailOrder(res.order)
+      if (res.firedCount === 0) {
+        toast.info("Nenhum item pendente para enviar à cozinha.")
+      } else {
+        toast.success("Itens enviados para a cozinha (KDS)!")
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao enviar para cozinha.")
     } finally {
@@ -209,12 +213,13 @@ export function TablesView() {
     if (!selectedTable || !detailOrder) return
     setBusy(true)
     try {
-      const updated = await pdvApi.requestTablePreBill(selectedTable.id, {
+      const res = await pdvApi.requestTablePreBill(selectedTable.id, {
         skipAuthRedirect: true,
       })
+      const orderWithItems: PdvOrder = { ...res.order, items: res.items }
       await refreshTables()
-      setDetailOrder(updated)
-      await printPreBill(selectedTable, updated, tenantName).catch(() => {})
+      setDetailOrder(orderWithItems)
+      await printPreBill(selectedTable, orderWithItems, tenantName).catch(() => {})
       toast.success("Pré-conta gerada e marcada como Conta Pedida!")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao gerar pré-conta.")

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fastify from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
@@ -35,18 +36,17 @@ await app.register(rateLimit, {
     return 100; // Limite para acessos anônimos por IP
   },
   keyGenerator: (req) => {
-    const tenantId = (req.headers["x-tenant-id"] as string | undefined) || "unknown";
-    const terminalId = (req.headers["x-terminal-id"] as string | undefined) || "unknown";
     const authHeader = req.headers.authorization;
-
-    if (req.url.startsWith("/pdv")) {
-      return `pdv:${tenantId}:${terminalId}:${req.ip}`;
-    }
-    if (req.headers["x-tenant-id"]) {
-      return `tenant:${tenantId}:${req.ip}`;
-    }
     if (authHeader && authHeader.startsWith("Bearer ")) {
-      return `auth:${authHeader.slice(-16)}:${req.ip}`;
+      const tokenHash = crypto
+        .createHash("sha256")
+        .update(authHeader)
+        .digest("hex")
+        .slice(0, 16);
+      if (req.url.startsWith("/pdv")) {
+        return `pdv:${tokenHash}:${req.ip}`;
+      }
+      return `auth:${tokenHash}:${req.ip}`;
     }
     return req.ip;
   },

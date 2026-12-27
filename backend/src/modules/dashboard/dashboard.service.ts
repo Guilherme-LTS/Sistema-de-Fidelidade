@@ -57,14 +57,14 @@ export class DashboardService {
     const emitidosAtualRaw = await db.execute(sql`
       SELECT COALESCE(SUM(points_earned), 0)::int as total
       FROM transactions
-      WHERE tenant_id = ${tenantId} AND created_at >= ${currentPeriodStartIso}
+      WHERE tenant_id = ${tenantId} AND status = 'active' AND created_at >= ${currentPeriodStartIso}
     `);
     const emitidosAtual = Number(emitidosAtualRaw.rows[0]?.total || 0);
 
     const emitidosAnteriorRaw = await db.execute(sql`
       SELECT COALESCE(SUM(points_earned), 0)::int as total
       FROM transactions
-      WHERE tenant_id = ${tenantId} AND created_at >= ${previousPeriodStartIso} AND created_at < ${currentPeriodStartIso}
+      WHERE tenant_id = ${tenantId} AND status = 'active' AND created_at >= ${previousPeriodStartIso} AND created_at < ${currentPeriodStartIso}
     `);
     const emitidosAnterior = Number(emitidosAnteriorRaw.rows[0]?.total || 0);
 
@@ -103,9 +103,10 @@ export class DashboardService {
     const expirandoEmBreveRaw = await db.execute(sql`
       SELECT COALESCE(SUM(remaining_points), 0)::int as total
       FROM transactions
-      WHERE tenant_id = ${tenantId} 
-        AND available_at <= ${nowIso} 
-        AND expires_at > ${nowIso} 
+      WHERE tenant_id = ${tenantId}
+        AND status = 'active'
+        AND available_at <= ${nowIso}
+        AND expires_at > ${nowIso}
         AND expires_at <= (${nowIso}::timestamp + INTERVAL '30 days')
         AND remaining_points > 0
     `);
@@ -115,7 +116,7 @@ export class DashboardService {
     const resultCirculante = await db.execute(sql`
       SELECT COALESCE(SUM(remaining_points), 0)::int as total
       FROM transactions
-      WHERE tenant_id = ${tenantId} AND available_at <= ${nowIso} AND expires_at > ${nowIso}
+      WHERE tenant_id = ${tenantId} AND status = 'active' AND available_at <= ${nowIso} AND expires_at > ${nowIso}
     `);
     const saldoCirculante = Number(resultCirculante.rows[0]?.total || 0);
 
@@ -138,7 +139,7 @@ export class DashboardService {
       FROM customers c
       JOIN consumer_profiles p ON c.consumer_profile_id = p.id
       JOIN transactions t ON c.id = t.customer_id
-      WHERE c.tenant_id = ${tenantId} AND c.deleted_at IS NULL AND t.created_at >= ${currentPeriodStartIso}
+      WHERE c.tenant_id = ${tenantId} AND c.deleted_at IS NULL AND t.status = 'active' AND t.created_at >= ${currentPeriodStartIso}
       GROUP BY c.id, p.name
       ORDER BY saldo DESC
       LIMIT 5
@@ -162,7 +163,7 @@ export class DashboardService {
     const chartEarned = await db.execute(sql`
       SELECT TO_CHAR(created_at, 'YYYY-MM-DD') as date, COALESCE(SUM(points_earned), 0)::int as total
       FROM transactions
-      WHERE tenant_id = ${tenantId} AND created_at >= ${currentPeriodStartIso}
+      WHERE tenant_id = ${tenantId} AND status = 'active' AND created_at >= ${currentPeriodStartIso}
       GROUP BY TO_CHAR(created_at, 'YYYY-MM-DD')
     `);
     

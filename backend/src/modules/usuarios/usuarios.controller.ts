@@ -3,7 +3,7 @@ import { z } from "zod";
 import { usuariosService } from "./usuarios.service.js";
 import { successResponse } from "../../shared/http/response.js";
 
-const teamRoleEnum = z.enum(["admin", "gerente", "operador", "garcom", "cozinha", "novato"]);
+const teamRoleEnum = z.enum(["admin", "gerente", "operador", "garcom", "cozinha"]);
 
 const criarUsuarioSchema = z.object({
   name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").optional(),
@@ -73,10 +73,10 @@ export class UsuariosController {
   }
 
   async definirPin(request: FastifyRequest, reply: FastifyReply) {
-    const { tenantId, tenantUserId } = request.user!;
+    const { tenantId, tenantUserId, role } = request.user!;
     const { id } = uuidParamSchema.parse(request.params);
     const { pin } = definirPinSchema.parse(request.body);
-    const result = await usuariosService.definirPin(tenantId, tenantUserId, id, pin);
+    const result = await usuariosService.definirPin(tenantId, tenantUserId, role, id, pin);
     return reply.send(successResponse(result));
   }
 

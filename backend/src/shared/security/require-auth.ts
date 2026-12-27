@@ -91,10 +91,12 @@ export async function requireAuth(request: FastifyRequest, _reply: FastifyReply)
     }
 
     // 2.2. Se não possuir nenhum registro, trata-se de um novato legítimo (ex: convite pendente)
-    const isAllowedNovatoRoute = 
-      request.url.includes("/auth/invitations") || 
-      request.url.includes("/auth/me") || 
-      request.url.includes("/auth/tenants");
+    const pathname = request.url.split("?")[0];
+    const isAllowedNovatoRoute =
+      pathname === "/auth/me" ||
+      pathname === "/auth/tenants" ||
+      pathname === "/auth/invitations" ||
+      pathname.startsWith("/auth/invitations/");
 
     if (isAllowedNovatoRoute) {
       request.user = {

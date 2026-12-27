@@ -1,7 +1,7 @@
-import { eq, and, asc, sql } from "drizzle-orm";
+import { eq, and, asc, gte, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import { rewards, redemptions, transactions, customers, redemptionItems } from "../../infra/database/schema.js";
-import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
+import { AppError, ConflictError, NotFoundError } from "../../shared/errors/app-error.js";
 import { clientesService } from "../clientes/clientes.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
@@ -52,17 +52,21 @@ export class ResgatesService {
       const now = new Date().toISOString();
 
       // 3. Ler saldo disponível DENTRO da transação (após lock FOR UPDATE) filtrando status = 'active'
-      const historicoPositivo = await tx.query.transactions.findMany({
-        where: (t, { eq, and }) => and(
-          eq(t.customerId, cliente.id),
-          eq(t.tenantId, input.tenantId),
-          eq(t.status, "active"),
-          sql`${t.availableAt} <= ${now}`,
-          sql`${t.expiresAt} > ${now}`,
-          sql`${t.remainingPoints} > 0`
-        ),
-        orderBy: (t, { asc }) => [asc(t.expiresAt)],
-      });
+      const historicoPositivo = await tx
+        .select()
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.customerId, cliente.id),
+            eq(transactions.tenantId, input.tenantId),
+            eq(transactions.status, "active"),
+            sql`${transactions.availableAt} <= ${now}`,
+            sql`${transactions.expiresAt} > ${now}`,
+            sql`${transactions.remainingPoints} > 0`
+          )
+        )
+        .orderBy(asc(transactions.expiresAt))
+        .for("update");
 
       const pontosDisponiveis = historicoPositivo.reduce(
         (acc, t) => acc + (t.remainingPoints || 0),
@@ -94,12 +98,26 @@ export class ResgatesService {
         const pontosAdeduzir = Math.min(pontosRestantesParaDeduzir, pontosDaTransacao);
 
         // Atualizar transação
-        await tx.update(transactions)
+        const updatedTxRows = await tx
+          .update(transactions)
           .set({
             remainingPoints: sql`${transactions.remainingPoints} - ${pontosAdeduzir}`,
             updatedAt: new Date().toISOString(),
           })
-          .where(eq(transactions.id, transacao.id));
+          .where(
+            and(
+              eq(transactions.id, transacao.id),
+              eq(transactions.status, "active"),
+              gte(transactions.remainingPoints, pontosAdeduzir)
+            )
+          )
+          .returning({ id: transactions.id });
+
+        if (updatedTxRows.length === 0) {
+          throw new ConflictError(
+            "Saldo de pontos alterado concorrentemente. Tente novamente."
+          );
+        }
 
         // Registrar no ledger
         ledgerItems.push({

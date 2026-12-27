@@ -60,7 +60,7 @@ const sidebarGroups: Array<{ title: string; items: SidebarItem[] }> = [
       { icon: Trophy, label: "Fidelidade", href: routes.admin.fidelidade, roles: ["admin", "gerente", "operador", "novato"], requireLoyalty: true },
       { icon: Wallet, label: "Cashback", href: routes.admin.cashback, roles: ["admin", "gerente", "operador", "novato"], requireCashback: true },
       { icon: Gift, label: "Recompensas", href: routes.admin.recompensas, roles: ["admin", "gerente", "operador", "novato"], requireLoyalty: true },
-      { icon: Bell, label: "Notificações", href: routes.admin.notificacoes, roles: ["admin", "gerente"] },
+      { icon: Bell, label: "Notificações", href: routes.admin.notificacoes, roles: ["admin"] },
     ],
   },
   {
@@ -74,8 +74,8 @@ const sidebarGroups: Array<{ title: string; items: SidebarItem[] }> = [
   {
     title: "Administração",
     items: [
-      { icon: UsersRound, label: "Equipe", href: routes.admin.equipe, roles: ["admin", "gerente"] },
-      { icon: ShieldCheck, label: "Auditoria", href: routes.admin.auditoria, roles: ["admin", "gerente"] },
+      { icon: UsersRound, label: "Equipe", href: routes.admin.equipe, roles: ["admin"] },
+      { icon: ShieldCheck, label: "Auditoria", href: routes.admin.auditoria, roles: ["admin"] },
     ],
   },
   {

@@ -15,7 +15,6 @@ export interface Usuario {
   status?: "active" | "pending" | "declined" | "revoked"
   maxDiscountBps?: number
   hasPin?: boolean
-  pinHash?: string | null
   permissions?: Record<string, boolean> | null
   createdAt: string
   updatedAt: string

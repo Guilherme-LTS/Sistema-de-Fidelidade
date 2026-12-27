@@ -7,17 +7,17 @@ tags:
   - regressao
   - seguranca
   - licoes-aprendidas
-updated: 2026-12-26
-summary: Auditoria linha a linha conduzida por 5 agentes especialistas sobre o MVP do Pontus PDV (branch feat/ponto-de-venda @ 4db6f5e), catalogando 19 P0s, 32 P1s, 16 P2s, áreas aprovadas, plano multiagente de correção e lições aprendidas de engenharia.
+updated: 2026-12-27
+summary: Auditoria linha a linha conduzida por 5 agentes especialistas sobre o MVP do Pontus PDV (branch feat/ponto-de-venda). Os 19 P0s foram 100% corrigidos e validados em 2026-12-27 (migration 0015 + 120/120 testes backend + 34/34 rotas frontend); 32 P1s e 16 grupos P2 aguardam confirmação do usuário.
 ---
 
 # 🔍 Auditoria de Regressão PDV MVP — P0, P1, P2 & Lições Aprendidas
 
 Relacionado: [[00-INDEX]] | [[06-PDV-Ponto-de-Venda/00-Visao-Geral-e-Objetivos]] | [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Riscos-Tecnicos-e-Comerciais]] | [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/Decisoes-Arquiteturais-ADRs]] | [[05-Operacao/Dividas-Tecnicas-e-Auditorias]] | [[05-Operacao/Log-de-Sessoes]]
 
-> [!CAUTION] Veredito Final — `🔴 NÃO APROVADO PARA MERGE`
-> A branch `feat/ponto-de-venda` (`4db6f5e`) **não deve ser mergeada** em `Ambiente-DEV` ou `main` (ambas permanecem isoladas em `69e8005`) até a correção integral dos **19 achados P0**, priorização dos **32 P1s**, nova bateria de testes automatizados (incluindo CI em Postgres limpo) e nova rodada de QA ao vivo em todos os papéis (`admin`, `gerente`, `operador`, `garcom`, `cozinha`).
-> **Nenhuma linha de código-fonte foi alterada durante esta auditoria.**
+> [!WARNING] Status Atual — `🟡 19/19 P0s RESOLVIDOS (P1s e P2s Pendentes)`
+> Todos os **19 bloqueadores P0** foram corrigidos em `2026-12-27` na branch isolada `feat/ponto-de-venda` (migration `0015_p0_hardening_constraints.sql` aplicada no Supabase Pontus, `backend`: **25/25 suítes, 120/120 testes verdes**, `frontend pnpm check`: **0 erros, 34/34 rotas**).
+> O merge em `Ambiente-DEV`/`main` (intocadas em `69e8005`) permanece aguardando a execução/decisão sobre os **32 P1s** e **16 grupos P2** + QA ao vivo nos 5 papéis.
 
 ---
 
@@ -36,14 +36,16 @@ Relacionado: [[00-INDEX]] | [[06-PDV-Ponto-de-Venda/00-Visao-Geral-e-Objetivos]]
 
 | Severidade | Quantidade | Significado Operacional |
 | :--- | :---: | :--- |
-| 🚨 **P0 (Bloqueador)** | **19** | Vulnerabilidade crítica, perda/corrupção financeira, regressão no legado, fluxo core quebrado ou falha garantida no CI. |
-| ⚠️ **P1 (Alta)** | **32** | Falha funcional importante, IDOR de referência FK, corrida de idempotência/concorrência, drift de contrato ou risco CDC/LGPD. |
-| 🔧 **P2 (Média)** | **16 grupos** | Edge cases de relatórios/formulários, polimento UX, código morto e lacunas de cobertura de testes. |
+| 🚨 **P0 (Bloqueador)** | **19** | **✅ 19/19 RESOLVIDOS (2026-12-27)** — `0` P0s abertos. Migration `0015` aplicada, `120/120` testes backend + `34/34` rotas frontend verdes. |
+| ⚠️ **P1 (Alta)** | **32** | ⏳ Pendente — aguardando confirmação do usuário para iniciar correção. |
+| 🔧 **P2 (Média)** | **16 grupos** | ⏳ Pendente — aguardando confirmação do usuário para iniciar correção. |
 | ✅ **Aprovados** | **12 pilares** | Invariantes arquiteturais e controles de segurança auditados e validados como sólidos. |
 
 ---
 
-## 2. 🚨 P0 — Bloqueadores de Release (19 Achados Confirmados)
+## 2. ✅ P0 — Bloqueadores de Release (19/19 RESOLVIDOS em 2026-12-27)
+
+> **Validação:** `0015_p0_hardening_constraints.sql` aplicada no Supabase (`VIOLATING_ROWS=0`, 4 `CHECK` constraints ativas em `transactions`), `backend/tests/integration/pdv-p0-regression.test.ts` (**8/8**), `pdv-e2e-flow.test.ts` (**10/10**), `cashback-ledger.test.ts` (**7/7** — total **25/25 suítes, 120/120 testes**), `backend npm run build` (`exit 0`) e `frontend pnpm check` (**0 erros, 34/34 rotas**).
 
 ### Bloco A — Segurança Crítica, RBAC & Privacidade (`P0-01` a `P0-06`)
 

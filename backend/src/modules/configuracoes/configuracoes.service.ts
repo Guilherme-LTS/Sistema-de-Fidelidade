@@ -3,6 +3,7 @@ import { db } from "../../infra/database/db.js";
 import { tenants, tenantUsers } from "../../infra/database/schema.js";
 import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
+import { planLimitService } from "../billing/plan-limit.service.js";
 
 type RestauranteInput = {
   name: string;
@@ -229,6 +230,17 @@ export class ConfiguracoesService {
     });
 
     if (!previous) throw new NotFoundError("Estabelecimento não encontrado.");
+
+    if (input.pdvEnabled === true) {
+      const entitlements = await planLimitService.getTenantEntitlements(tenantId);
+      if (!entitlements.pdvCore) {
+        throw new AppError(
+          "Seu plano atual não inclui o módulo PDV ou o período de teste expirou.",
+          402,
+          "PDV_ENTITLEMENT_REQUIRED"
+        );
+      }
+    }
 
     const [updated] = await db
       .update(tenants)

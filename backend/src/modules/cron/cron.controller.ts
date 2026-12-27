@@ -43,6 +43,7 @@ export const cronController = {
           .innerJoin(consumerProfiles, eq(customers.consumerProfileId, consumerProfiles.id))
           .where(
             and(
+              eq(transactions.status, "active"),
               lt(transactions.expiresAt, new Date().toISOString()),
               gt(transactions.remainingPoints, 0)
             )

@@ -123,37 +123,103 @@ export const browserPrintTransport: PrintTransport = {
   name: "browser_print",
   isAvailable: async () => typeof window !== "undefined" && typeof window.print === "function",
   printHtml: async (title, bodyHtml) => {
-    if (typeof window === "undefined") return
-    const popup = window.open("", "_blank", "width=340,height=640,noopener,noreferrer")
-    if (!popup) {
-      throw new Error("Bloqueador de pop-up impediu a impressão. Libere pop-ups para este terminal.")
-    }
-    popup.document.open()
-    popup.document.write(buildThermalDocument(title, bodyHtml))
-    popup.document.close()
-    popup.focus()
-    window.setTimeout(() => {
-      try {
-        popup.print()
-        popup.close()
-      } catch {
-        // Ignora erro ao fechar janela manualmente pelo operador
+    if (typeof window === "undefined" || typeof document === "undefined") return
+    return new Promise<void>((resolve, reject) => {
+      const iframe = document.createElement("iframe")
+      iframe.setAttribute("aria-hidden", "true")
+      iframe.style.cssText =
+        "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;"
+
+      let printed = false
+      let cleaned = false
+      let loadFallbackTimer: number | null = null
+      let cleanupTimer: number | null = null
+
+      const cleanup = () => {
+        if (cleaned) return
+        cleaned = true
+        if (loadFallbackTimer !== null) window.clearTimeout(loadFallbackTimer)
+        if (cleanupTimer !== null) window.clearTimeout(cleanupTimer)
+        iframe.onload = null
+        try {
+          iframe.contentWindow?.removeEventListener("afterprint", cleanup)
+        } catch {
+          // Ignora erro caso o frame já tenha sido removido
+        }
+        iframe.remove()
       }
-    }, 200)
+
+      const triggerPrint = () => {
+        if (printed || cleaned) return
+        printed = true
+        if (loadFallbackTimer !== null) {
+          window.clearTimeout(loadFallbackTimer)
+          loadFallbackTimer = null
+        }
+        const win = iframe.contentWindow
+        if (!win) {
+          cleanup()
+          reject(new Error("Não foi possível inicializar a janela de impressão."))
+          return
+        }
+        try {
+          win.addEventListener("afterprint", cleanup, { once: true })
+          win.focus()
+          win.print()
+          cleanupTimer = window.setTimeout(cleanup, 60_000)
+          resolve()
+        } catch (err) {
+          cleanup()
+          reject(
+            err instanceof Error
+              ? err
+              : new Error("Falha ao disparar impressão no navegador.")
+          )
+        }
+      }
+
+      iframe.onload = triggerPrint
+      document.body.appendChild(iframe)
+
+      const html = buildThermalDocument(title, bodyHtml)
+      if (typeof iframe.srcdoc === "string") {
+        iframe.srcdoc = html
+      } else {
+        const doc = (iframe as HTMLIFrameElement).contentDocument
+        if (!doc) {
+          cleanup()
+          reject(new Error("Não foi possível preparar o documento para impressão."))
+          return
+        }
+        doc.open()
+        doc.write(html)
+        doc.close()
+      }
+
+      loadFallbackTimer = window.setTimeout(triggerPrint, 500)
+    })
   },
 }
 
 const PONTUS_BRIDGE_HEALTH_URL = "http://127.0.0.1:9191/health"
+const BRIDGE_CACHE_TTL_MS = 15_000
+let bridgeProbeCache: { value: boolean; expiresAt: number } | null = null
 
 export async function probePontusBridge(): Promise<boolean> {
   if (typeof window === "undefined") return false
+  const now = Date.now()
+  if (bridgeProbeCache && bridgeProbeCache.expiresAt > now) {
+    return bridgeProbeCache.value
+  }
   try {
     const res = await fetch(PONTUS_BRIDGE_HEALTH_URL, {
       method: "GET",
       signal: AbortSignal.timeout(700),
     })
+    bridgeProbeCache = { value: res.ok, expiresAt: now + BRIDGE_CACHE_TTL_MS }
     return res.ok
   } catch {
+    bridgeProbeCache = { value: false, expiresAt: now + BRIDGE_CACHE_TTL_MS }
     return false
   }
 }
@@ -363,6 +429,15 @@ export async function printShiftClosing(
   const varianceLabel =
     variance === 0 ? "EXATO" : variance < 0 ? "QUEBRA" : "SOBRA"
 
+  const ordersCount = summary.ordersCount ?? 0
+  const canceledOrdersCount = summary.canceledOrdersCount ?? 0
+  const totalSalesCents = summary.totalSalesCents ?? 0
+  const totalDiscountsCents = summary.totalDiscountsCents ?? 0
+  const totalCashbackRedeemedCents =
+    summary.totalCashbackRedeemedCents ??
+    (summary as { cashbackCents?: number }).cashbackCents ??
+    0
+
   const html = `
     <div class="center">
       <div class="bold lg">${escapeHtml(tenantName || "PONTUS PDV")}</div>
@@ -371,11 +446,11 @@ export async function printShiftClosing(
       <div class="muted">Fechado: ${formatDateTime(summary.shift.closedAt)}</div>
     </div>
     <div class="sep"></div>
-    <div class="row"><span>Pedidos pagos</span><span class="bold">${summary.ordersCount}</span></div>
-    <div class="row"><span>Pedidos cancelados</span><span>${summary.canceledOrdersCount}</span></div>
-    <div class="row"><span>Total de vendas</span><span class="bold">${formatCentsBRL(summary.totalSalesCents)}</span></div>
-    <div class="row"><span>Descontos</span><span>-${formatCentsBRL(summary.totalDiscountsCents)}</span></div>
-    <div class="row"><span>Cashback utilizado</span><span>${formatCentsBRL(summary.totalCashbackRedeemedCents)}</span></div>
+    <div class="row"><span>Pedidos pagos</span><span class="bold">${ordersCount}</span></div>
+    <div class="row"><span>Pedidos cancelados</span><span>${canceledOrdersCount}</span></div>
+    <div class="row"><span>Total de vendas</span><span class="bold">${formatCentsBRL(totalSalesCents)}</span></div>
+    <div class="row"><span>Descontos</span><span>-${formatCentsBRL(totalDiscountsCents)}</span></div>
+    <div class="row"><span>Cashback utilizado</span><span>${formatCentsBRL(totalCashbackRedeemedCents)}</span></div>
     <div class="sep"></div>
     <div class="bold" style="margin-bottom:4px;">POR FORMA DE PAGAMENTO</div>
     ${methodsHtml || `<div class="muted">Sem recebimentos</div>`}

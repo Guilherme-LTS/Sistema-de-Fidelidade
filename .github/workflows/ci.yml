@@ -45,6 +45,12 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test_db
         run: cd backend && npx drizzle-kit push --force
 
+      - name: Apply SQL Migrations (0011-0015)
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test_db
+        run: cd backend && node scripts/apply-ci-sql-migrations.mjs
+
       - name: Typecheck, Lint, Test & Build
         env:
           NODE_ENV: test

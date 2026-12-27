@@ -65,7 +65,7 @@ export async function consumerRoutes(app: FastifyInstance) {
             END), 0)::int AS pontos_expirando
           FROM customers c
           INNER JOIN tenants t ON c.tenant_id = t.id
-          LEFT JOIN transactions tr ON tr.customer_id = c.id
+          LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.status = 'active'
           WHERE c.consumer_profile_id = ${profile.id}
             AND c.deleted_at IS NULL
             AND t.is_active = true
@@ -286,18 +286,19 @@ export async function consumerRoutes(app: FastifyInstance) {
           END), 0)::int AS pontos_disponiveis
         FROM transactions
         WHERE customer_id = ${customer.id}
+          AND status = 'active'
       `);
       const pontos_disponiveis = rowsDisponiveis[0]?.pontos_disponiveis || 0;
 
       // 6. Busca estatisticas do cliente (ultima transacao e total)
       const { rows: rowsTotal } = await db.execute<{ total_transactions: number }>(sql`
-        SELECT COUNT(*)::int AS total_transactions FROM transactions WHERE customer_id = ${customer.id}
+        SELECT COUNT(*)::int AS total_transactions FROM transactions WHERE customer_id = ${customer.id} AND status = 'active'
       `);
       const total_transactions = rowsTotal[0]?.total_transactions || 0;
-      
+
       const [lastTx] = await db.select({ createdAt: transactions.createdAt })
         .from(transactions)
-        .where(eq(transactions.customerId, customer.id))
+        .where(and(eq(transactions.customerId, customer.id), eq(transactions.status, "active")))
         .orderBy(desc(transactions.createdAt))
         .limit(1);
 
@@ -448,7 +449,7 @@ export async function consumerRoutes(app: FastifyInstance) {
       const earns = await db
         .select()
         .from(transactions)
-        .where(eq(transactions.customerId, customer.id));
+        .where(and(eq(transactions.customerId, customer.id), eq(transactions.status, "active")));
 
       // Fetch spends with reward info
       const { rows: spends } = await db.execute<{

@@ -35,7 +35,13 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true)
   const [period, setPeriod] = useState<string>("30")
 
+  const canViewDashboard = Boolean(
+    user && ["admin", "gerente", "operador"].includes(user.role)
+  )
+
   useEffect(() => {
+    if (!canViewDashboard) return
+
     async function fetchStats() {
       setLoading(true)
       try {
@@ -54,7 +60,7 @@ export default function DashboardPage() {
     }
 
     fetchStats()
-  }, [period])
+  }, [period, canViewDashboard])
 
   const isCashbackOnly = user?.cashback_enabled === true && user?.loyalty_enabled === false
   const primaryActionHref = isCashbackOnly ? "/admin/cashback" : "/admin/fidelidade"
@@ -62,7 +68,7 @@ export default function DashboardPage() {
   const isEmpty = stats && stats.clientes.total === 0 && stats.pontos.emitidos === 0 && !user?.cashback_enabled;
 
   return (
-    <AuthGuard allowedRoles={["admin", "operador"]}>
+    <AuthGuard allowedRoles={["admin", "gerente", "operador"]}>
       <PageContainer
         title="Dashboard"
         description="Resumo executivo do seu programa de fidelidade."

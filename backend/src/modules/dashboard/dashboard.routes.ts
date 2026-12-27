@@ -9,7 +9,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
   const dashboardController = new DashboardController(dashboardService);
 
   fastify.addHook("preHandler", requireAuth);
-  fastify.addHook("preHandler", requireRole(["admin", "operador"]));
+  fastify.addHook("preHandler", requireRole(["admin", "gerente", "operador"]));
 
   fastify.get(
     "/stats",

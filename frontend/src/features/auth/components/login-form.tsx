@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
-import { routes } from "@/config/routes"
+import { getDefaultHomeRoute } from "@/config/routes"
 
 const loginSchema = z.object({
   email: z.string().email({ message: "E-mail inválido." }),
@@ -83,11 +83,7 @@ export function LoginForm() {
       const perfil = await login(values.email, values.password)
       toast.success("Login realizado com sucesso!")
       
-      if (perfil.role === "novato") {
-        router.push(routes.admin.fidelidade)
-      } else {
-        router.push(routes.admin.dashboard)
-      }
+      router.push(getDefaultHomeRoute(perfil.role, perfil.pdv_enabled))
     } catch (err: any) {
       toast.error(err.message || "Erro ao realizar login.")
     } finally {

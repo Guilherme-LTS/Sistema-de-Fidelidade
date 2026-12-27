@@ -413,6 +413,7 @@ export class CaptacaoService {
         WHERE tenant_id = ${tenantId}
           AND customer_id = ${customerId}
           AND source = 'purchase'
+          AND status = 'active'
       ) AS has_purchase
     `);
 

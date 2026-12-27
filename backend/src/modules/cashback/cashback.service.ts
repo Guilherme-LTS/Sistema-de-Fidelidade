@@ -1270,11 +1270,23 @@ export class CashbackService {
       throw new AppError("Informe um motivo válido (mínimo 5 caracteres) para o estorno.", 400);
     }
 
+    const [lotMeta] = await tx
+      .select({ id: cashbackLots.id, customerId: cashbackLots.customerId })
+      .from(cashbackLots)
+      .where(and(eq(cashbackLots.id, lotId), eq(cashbackLots.tenantId, tenantId)))
+      .limit(1);
+
+    if (!lotMeta) {
+      throw new NotFoundError("Lote de cashback não encontrado neste estabelecimento.");
+    }
+
+    await tx.execute(sql`SELECT id FROM customers WHERE id = ${lotMeta.customerId} FOR UPDATE`);
+
     const [lot] = await tx
       .select()
       .from(cashbackLots)
       .where(and(eq(cashbackLots.id, lotId), eq(cashbackLots.tenantId, tenantId)))
-      .limit(1);
+      .for("update");
 
     if (!lot) {
       throw new NotFoundError("Lote de cashback não encontrado neste estabelecimento.");
@@ -1287,8 +1299,6 @@ export class CashbackService {
     if (lot.status === "expired") {
       throw new AppError("Não é possível estornar um lote já expirado.", 400);
     }
-
-    await tx.execute(sql`SELECT id FROM customers WHERE id = ${lot.customerId} FOR UPDATE`);
 
     const nowIso = new Date().toISOString();
     const clawbackCents = lot.remainingCents;
@@ -1393,8 +1403,8 @@ export class CashbackService {
       throw new AppError("Informe um motivo válido (mínimo 5 caracteres) para o estorno.", 400);
     }
 
-    const [redemption] = await tx
-      .select()
+    const [redemptionMeta] = await tx
+      .select({ id: cashbackRedemptions.id, customerId: cashbackRedemptions.customerId })
       .from(cashbackRedemptions)
       .where(
         and(
@@ -1404,6 +1414,23 @@ export class CashbackService {
       )
       .limit(1);
 
+    if (!redemptionMeta) {
+      throw new NotFoundError("Resgate de cashback não encontrado neste estabelecimento.");
+    }
+
+    await tx.execute(sql`SELECT id FROM customers WHERE id = ${redemptionMeta.customerId} FOR UPDATE`);
+
+    const [redemption] = await tx
+      .select()
+      .from(cashbackRedemptions)
+      .where(
+        and(
+          eq(cashbackRedemptions.id, redemptionId),
+          eq(cashbackRedemptions.tenantId, tenantId)
+        )
+      )
+      .for("update");
+
     if (!redemption) {
       throw new NotFoundError("Resgate de cashback não encontrado neste estabelecimento.");
     }
@@ -1411,8 +1438,6 @@ export class CashbackService {
     if (redemption.status === "reversed") {
       throw new ConflictError("Este resgate de cashback já foi estornado anteriormente.");
     }
-
-    await tx.execute(sql`SELECT id FROM customers WHERE id = ${redemption.customerId} FOR UPDATE`);
 
     const items = await tx
       .select()
@@ -1431,6 +1456,7 @@ export class CashbackService {
     ).toISOString();
 
     let extendedLotsCount = 0;
+    let actualRestoredCents = 0;
 
     for (const item of items) {
       const [lot] = await tx
@@ -1439,7 +1465,7 @@ export class CashbackService {
         .where(and(eq(cashbackLots.id, item.lotId), eq(cashbackLots.tenantId, tenantId)))
         .for("update");
 
-      if (!lot) continue;
+      if (!lot || lot.status === "reversed") continue;
 
       const isExpired = new Date(lot.expiresAt).getTime() <= now.getTime();
       if (isExpired) {
@@ -1447,6 +1473,7 @@ export class CashbackService {
       }
 
       const restoredRemaining = Math.min(lot.amountCents, lot.remainingCents + item.deductedCents);
+      actualRestoredCents += restoredRemaining - lot.remainingCents;
 
       await tx
         .update(cashbackLots)
@@ -1471,26 +1498,28 @@ export class CashbackService {
 
     const balances = await this.getBalancesInTx(tx, tenantId, redemption.customerId, nowIso);
 
-    await tx.insert(cashbackLedger).values({
-      tenantId,
-      customerId: redemption.customerId,
-      entryType: "CREDIT_REVERSAL_RESTORE",
-      deltaCents: redemption.redeemedCents,
-      balanceAfterCents: balances.activeTotalCents,
-      redemptionId: redemption.id,
-      reason: cleanReason,
-      operatorId: operatorId || null,
-      metadata: {
-        restoredCents: redemption.redeemedCents,
-        extendedLotsCount,
-        graceDaysApplied: extendedLotsCount > 0 ? EXPIRED_RESTORE_GRACE_DAYS : 0,
-      },
-    });
+    if (actualRestoredCents > 0) {
+      await tx.insert(cashbackLedger).values({
+        tenantId,
+        customerId: redemption.customerId,
+        entryType: "CREDIT_REVERSAL_RESTORE",
+        deltaCents: actualRestoredCents,
+        balanceAfterCents: balances.activeTotalCents,
+        redemptionId: redemption.id,
+        reason: cleanReason,
+        operatorId: operatorId || null,
+        metadata: {
+          restoredCents: actualRestoredCents,
+          extendedLotsCount,
+          graceDaysApplied: extendedLotsCount > 0 ? EXPIRED_RESTORE_GRACE_DAYS : 0,
+        },
+      });
+    }
 
     return {
       redemptionId: redemption.id,
       customerId: redemption.customerId,
-      restoredCents: redemption.redeemedCents,
+      restoredCents: actualRestoredCents,
       extendedLotsCount,
       balanceAfterCents: balances.activeTotalCents,
     };

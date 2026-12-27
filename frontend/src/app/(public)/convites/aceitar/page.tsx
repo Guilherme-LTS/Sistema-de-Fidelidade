@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useAuth, AuthProvider } from "@/lib/auth/auth-context"
 import { obterConvitePublico, aceitarConvite, PublicInvitation } from "@/features/auth/auth.api"
 import { supabaseAdminClient as supabase } from "@/lib/supabase-clients"
+import { getDefaultHomeRoute } from "@/config/routes"
 import { mapAuthError } from "@/lib/auth/error-mapping"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -72,7 +73,7 @@ function AceitarConviteContent() {
       await queryClient.refetchQueries({ queryKey: ["auth-profile"] })
       await refreshTenants()
       toast.success("Convite aceito com sucesso! Bem-vindo à equipe.")
-      router.push("/admin/dashboard")
+      router.push(getDefaultHomeRoute(invite?.role))
     } catch (err: any) {
       toast.error(err.message || "Erro ao aceitar convite.")
     } finally {
@@ -121,7 +122,7 @@ function AceitarConviteContent() {
         await queryClient.refetchQueries({ queryKey: ["auth-profile"] })
         await refreshTenants()
         toast.success("Cadastro concluído e convite aceito com sucesso!")
-        router.push("/admin/dashboard")
+        router.push(getDefaultHomeRoute(invite.role))
       } else {
         router.push(`/confirmacao-pendente?email=${encodeURIComponent(invite.email)}&token=${token}`)
       }
@@ -144,7 +145,7 @@ function AceitarConviteContent() {
       await queryClient.refetchQueries({ queryKey: ["auth-profile"] })
       await refreshTenants()
       toast.success("Login realizado e convite aceito com sucesso!")
-      router.push("/admin/dashboard")
+      router.push(getDefaultHomeRoute(invite.role))
     } catch (err: any) {
       toast.error(err.message || "Erro ao realizar login ou aceitar convite.")
     } finally {
@@ -210,7 +211,7 @@ function AceitarConviteContent() {
           Convite Aceito!
         </CardTitle>
         <CardDescription className="text-muted-foreground text-sm px-4">
-          Você foi convidado para a equipe do estabelecimento <strong>{invite?.tenantName}</strong> como <strong>{invite?.role === "admin" ? "Administrador" : invite?.role === "operador" ? "Operador" : "Novato"}</strong>.
+          Você foi convidado para a equipe do estabelecimento <strong>{invite?.tenantName}</strong> como <strong>{invite?.role === "admin" ? "Administrador" : invite?.role === "gerente" ? "Gerente" : invite?.role === "operador" ? "Operador" : invite?.role === "garcom" ? "Garçom" : invite?.role === "cozinha" ? "Cozinha" : "Novato"}</strong>.
         </CardDescription>
       </CardHeader>
 

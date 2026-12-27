@@ -35,7 +35,7 @@ export async function requireSubscription(request: FastifyRequest, _reply: Fasti
   }
 
   // Se for um usuário sem tenant ainda (novato), ignora a verificação
-  if (user.role === "novato") {
+  if (user.role === "novato" && !user.tenantId) {
     return;
   }
 

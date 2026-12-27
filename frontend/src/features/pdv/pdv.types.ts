@@ -213,12 +213,42 @@ export interface PdvCashMovement {
 export interface PdvCashShiftSummary {
   shift: PdvCashShift
   totalsByMethod: Record<string, number>
-  movements: PdvCashMovement[]
-  ordersCount: number
-  canceledOrdersCount: number
-  totalSalesCents: number
-  totalCashbackRedeemedCents: number
-  totalDiscountsCents: number
+  netTotalsByMethod?: Record<string, number>
+  refundsByMethod?: Record<string, number>
+  cashbackCents?: number
+  grossSalesWithoutCashbackCents?: number
+  totalRefundsCents?: number
+  expectedCashCents?: number
+  countedCashCents?: number | null
+  varianceCents?: number | null
+  declaredByMethod?: Record<string, number> | null
+  movements?: PdvCashMovement[]
+  ordersCount?: number
+  canceledOrdersCount?: number
+  totalSalesCents?: number
+  totalCashbackRedeemedCents?: number
+  totalDiscountsCents?: number
+}
+
+export interface PdvOpenTableResponse {
+  table: PdvDiningTable
+  order: PdvOrder
+}
+
+export interface PdvFireOrderResponse {
+  firedCount: number
+  tickets: unknown[]
+  order: PdvOrder
+}
+
+export interface PdvPreBillResponse {
+  table: PdvDiningTable
+  order: PdvOrder
+  items: PdvOrderItem[]
+  printCount: number
+  remainingCents: number
+  splitByGuests: number[]
+  printedAt: string
 }
 
 export interface PdvOrderItemModifier {

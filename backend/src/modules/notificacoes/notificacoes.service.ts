@@ -218,7 +218,7 @@ export class NotificacoesService {
           BOOL_OR(tr.created_at >= ${thirtyDaysAgoIso}::timestamptz) AS is_active_30d
         FROM customers c
         INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
-        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
+        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId} AND tr.status = 'active'
         WHERE c.tenant_id = ${tenantId}
           AND c.deleted_at IS NULL
           AND cp.deleted_at IS NULL
@@ -292,7 +292,7 @@ export class NotificacoesService {
         FROM customers c
         INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
         LEFT JOIN consumer_notification_preferences cnp ON cnp.consumer_profile_id = cp.id
-        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId}
+        LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.tenant_id = ${tenantId} AND tr.status = 'active'
         WHERE c.tenant_id = ${tenantId}
           AND c.deleted_at IS NULL
           AND cp.deleted_at IS NULL
@@ -989,6 +989,7 @@ export class NotificacoesService {
       FROM transactions
       WHERE customer_id = ${customer.customerId}
         AND tenant_id = ${tenant.id}
+        AND status = 'active'
         AND available_at <= ${nowIso}::timestamptz
         AND expires_at > ${nowIso}::timestamptz
         AND remaining_points > 0
@@ -1217,6 +1218,7 @@ export class NotificacoesService {
         INNER JOIN customers c ON tr.customer_id = c.id
         INNER JOIN consumer_profiles cp ON c.consumer_profile_id = cp.id
         WHERE tr.tenant_id = ${tenant.id}
+          AND tr.status = 'active'
           AND c.deleted_at IS NULL
           AND cp.deleted_at IS NULL
           AND tr.remaining_points > 0

@@ -287,32 +287,35 @@ export class ClientesService {
     const now = new Date().toISOString();
 
     const resultDisponiveis = await db.execute(sql`
-      SELECT COALESCE(SUM(remaining_points), 0) as total 
-      FROM transactions 
-      WHERE customer_id = ${cliente.id} 
-        AND tenant_id = ${tenantId} 
-        AND available_at <= ${now} 
+      SELECT COALESCE(SUM(remaining_points), 0) as total
+      FROM transactions
+      WHERE customer_id = ${cliente.id}
+        AND tenant_id = ${tenantId}
+        AND status = 'active'
+        AND available_at <= ${now}
         AND expires_at > ${now}
     `);
     const disponiveis = resultDisponiveis.rows[0] as any;
 
     const resultPendentes = await db.execute(sql`
-      SELECT COALESCE(SUM(remaining_points), 0) as total 
-      FROM transactions 
-      WHERE customer_id = ${cliente.id} 
-        AND tenant_id = ${tenantId} 
+      SELECT COALESCE(SUM(remaining_points), 0) as total
+      FROM transactions
+      WHERE customer_id = ${cliente.id}
+        AND tenant_id = ${tenantId}
+        AND status = 'active'
         AND available_at > ${now}
     `);
     const pendentes = resultPendentes.rows[0] as any;
 
     const resultExpirando = await db.execute(sql`
-      SELECT COALESCE(SUM(remaining_points), 0) as total, MIN(expires_at) as data_proxima_expiracao 
-      FROM transactions 
-      WHERE customer_id = ${cliente.id} 
-        AND tenant_id = ${tenantId} 
-        AND available_at <= ${now} 
-        AND expires_at > ${now} 
-        AND expires_at <= (${now}::timestamp + INTERVAL '7 days') 
+      SELECT COALESCE(SUM(remaining_points), 0) as total, MIN(expires_at) as data_proxima_expiracao
+      FROM transactions
+      WHERE customer_id = ${cliente.id}
+        AND tenant_id = ${tenantId}
+        AND status = 'active'
+        AND available_at <= ${now}
+        AND expires_at > ${now}
+        AND expires_at <= (${now}::timestamp + INTERVAL '7 days')
         AND remaining_points > 0
     `);
     const expirando = resultExpirando.rows[0] as any;
@@ -321,7 +324,8 @@ export class ClientesService {
     const historicoTransacoes = await db.query.transactions.findMany({
       where: (t, { eq, and }) => and(
         eq(t.customerId, cliente.id),
-        eq(t.tenantId, tenantId)
+        eq(t.tenantId, tenantId),
+        eq(t.status, "active")
       )
     });
 

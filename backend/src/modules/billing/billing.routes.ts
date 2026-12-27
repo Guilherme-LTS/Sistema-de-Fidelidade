@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { requireAuth } from "../../shared/security/require-auth.js";
 import { requireRole } from "../../shared/security/require-role.js";
+import { requireSubscription } from "../../shared/security/require-subscription.js";
 import { successResponse } from "../../shared/http/response.js";
 import { stripeService } from "./stripe.service.js";
 import { db } from "../../infra/database/db.js";
@@ -331,56 +332,67 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post(
     "/feature-trials/pdv",
     {
-      preHandler: [requireAuth, requireRole(["admin"])],
+      preHandler: [requireAuth, requireSubscription, requireRole(["admin"])],
     },
     async (request: FastifyRequest, _reply: FastifyReply) => {
       const user = request.user!;
       const now = new Date();
       const endsAt = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
 
-      const trial = await db.transaction(async (tx) => {
-        const existing = await tx.query.tenantFeatureTrials.findFirst({
-          where: and(
-            eq(tenantFeatureTrials.tenantId, user.tenantId),
-            eq(tenantFeatureTrials.featureCode, "pdv")
-          ),
-        });
+      let trial;
+      try {
+        trial = await db.transaction(async (tx) => {
+          const existing = await tx.query.tenantFeatureTrials.findFirst({
+            where: and(
+              eq(tenantFeatureTrials.tenantId, user.tenantId),
+              eq(tenantFeatureTrials.featureCode, "pdv")
+            ),
+          });
 
-        if (existing) {
-          throw new ConflictError("O período de teste do módulo PDV já foi utilizado neste estabelecimento.");
-        }
+          if (existing) {
+            throw new ConflictError("O período de teste do módulo PDV já foi utilizado neste estabelecimento.");
+          }
 
-        const [created] = await tx
-          .insert(tenantFeatureTrials)
-          .values({
+          const [created] = await tx
+            .insert(tenantFeatureTrials)
+            .values({
+              tenantId: user.tenantId,
+              featureCode: "pdv",
+              startsAt: now.toISOString(),
+              endsAt: endsAt.toISOString(),
+            })
+            .returning();
+
+          await tx
+            .update(tenants)
+            .set({
+              pdvEnabled: true,
+              updatedAt: now.toISOString(),
+            })
+            .where(eq(tenants.id, user.tenantId));
+
+          await logAuditEvent({
             tenantId: user.tenantId,
-            featureCode: "pdv",
-            startsAt: now.toISOString(),
-            endsAt: endsAt.toISOString(),
-          })
-          .returning();
+            operatorId: user.authUserId,
+            action: "START_FEATURE_TRIAL",
+            entityType: "FEATURE_TRIAL",
+            entityId: created.id,
+            metadata: { featureCode: "pdv", endsAt: created.endsAt },
+            ipAddress: request.ip,
+            tx,
+          });
 
-        await tx
-          .update(tenants)
-          .set({
-            pdvEnabled: true,
-            updatedAt: now.toISOString(),
-          })
-          .where(eq(tenants.id, user.tenantId));
-
-        await logAuditEvent({
-          tenantId: user.tenantId,
-          operatorId: user.authUserId,
-          action: "START_FEATURE_TRIAL",
-          entityType: "FEATURE_TRIAL",
-          entityId: created.id,
-          metadata: { featureCode: "pdv", endsAt: created.endsAt },
-          ipAddress: request.ip,
-          tx,
+          return created;
         });
-
-        return created;
-      });
+      } catch (err: any) {
+        const pgCode = err?.code ?? err?.cause?.code;
+        if (pgCode === "23505") {
+          throw new ConflictError(
+            "O período de teste do módulo PDV já foi utilizado neste estabelecimento."
+          );
+        }
+        throw err;
+      }
 
       return successResponse(
         {

@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
-import { routes } from "@/config/routes"
+import { getDefaultHomeRoute, routes } from "@/config/routes"
 
 const passwordSchema = z.object({
   password: z.string()
@@ -64,11 +64,7 @@ export function AlterarSenhaForm() {
       toast.success("Senha atualizada com sucesso!")
       
       // Se o usuário estiver totalmente carregado e tiver uma role
-      if (user?.role === "novato") {
-        router.push(routes.admin.fidelidade)
-      } else {
-        router.push(routes.admin.dashboard)
-      }
+      router.push(getDefaultHomeRoute(user?.role, user?.pdv_enabled))
     } catch (err: any) {
       toast.error(err.message || "Erro ao atualizar a senha.")
     } finally {

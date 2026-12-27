@@ -31,3 +31,16 @@ export const routes = {
     perfil: "/admin/perfil",
   },
 } as const
+
+export function getDefaultHomeRoute(role?: string | null, _pdvEnabled?: boolean): string {
+  switch (role) {
+    case "cozinha":
+      return routes.pdv.kds
+    case "garcom":
+      return routes.pdv.mesas
+    case "novato":
+      return routes.admin.fidelidade
+    default:
+      return routes.admin.dashboard
+  }
+}

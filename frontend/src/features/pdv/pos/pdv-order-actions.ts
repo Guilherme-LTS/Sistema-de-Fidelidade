@@ -148,11 +148,13 @@ export async function removeOrderItemExact(
   const qs = new URLSearchParams()
   if (options?.reason) qs.set("reason", options.reason)
   if (options?.wasProduced !== undefined) qs.set("wasProduced", String(options.wasProduced))
-  if (options?.supervisorPin) qs.set("supervisorPin", options.supervisorPin)
   const suffix = qs.toString() ? `?${qs.toString()}` : ""
   const res = await api.delete<PdvEnvelope<PdvOrder>>(
     `/pdv/orders/${orderId}/items/${itemId}${suffix}`,
-    { skipAuthRedirect: true }
+    {
+      skipAuthRedirect: true,
+      supervisorPin: options?.supervisorPin,
+    }
   )
   return res.data
 }

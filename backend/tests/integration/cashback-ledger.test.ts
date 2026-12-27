@@ -317,7 +317,7 @@ describe("Cashback Closed-Loop Ledger & Concurrency Integration", () => {
     expect(updatedSoon.remainingCents).toBe(0);
   }, 25000);
 
-  it("estorna crédito intacto e parcialmente consumido sem saldo negativo + restaura resgate de lote expirado (+7 dias)", async () => {
+  it("estorna crédito parcialmente consumido sem saldo negativo e não ressuscita lote reversed ao estornar resgate", async () => {
     await seedTenant(TENANT_A, false, true);
     await cashbackService.updateSettings(TENANT_A, {
       ...DEFAULT_CASHBACK_SETTINGS,
@@ -357,18 +357,63 @@ describe("Cashback Closed-Loop Ledger & Concurrency Integration", () => {
     expect(revLot.unrecoveredCents).toBe(400);
     expect(revLot.balanceAfterCents).toBe(0);
 
-    // Força expiração do Lote 1 no passado antes de estornar o resgate
-    const pastIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
-    await db
-      .update(cashbackLots)
-      .set({ expiresAt: pastIso })
-      .where(eq(cashbackLots.id, earn1.lotId!));
-
-    // Estorna o resgate de 400 centavos -> deve restaurar o lote como 'active' e prorrogar +7 dias
+    // P0-10: Estornar o resgate que consumiu um lote já REVERSED NÃO pode ressuscitar o lote (dinheiro grátis)
     const revRedeem = await cashbackService.reverseRedemption(
       TENANT_A,
       redeem.redemptionId!,
       "Devolução do pedido no caixa",
+      OPERATOR_A
+    );
+    expect(revRedeem.restoredCents).toBe(0);
+
+    const [lotAfter] = await db
+      .select()
+      .from(cashbackLots)
+      .where(eq(cashbackLots.id, earn1.lotId!));
+    expect(lotAfter.status).toBe("reversed");
+    expect(lotAfter.remainingCents).toBe(0);
+
+    const wallet = await cashbackService.getCustomerWallet(TENANT_A, CPF_TEST);
+    expect(wallet.availableCents).toBe(0);
+  }, 25000);
+
+  it("restaura resgate de lote expirado (não estornado) prorrogando +7 dias", async () => {
+    await seedTenant(TENANT_A, false, true);
+    await cashbackService.updateSettings(TENANT_A, {
+      ...DEFAULT_CASHBACK_SETTINGS,
+      rateBps: 1000,
+      maxRedemptionPercentBps: 10000,
+      earnOnRedemptionOrder: "none",
+    });
+
+    const earn = await cashbackService.processOrder({
+      tenantId: TENANT_A,
+      operatorId: OPERATOR_A,
+      authUserId: OPERATOR_A,
+      document: CPF_TEST,
+      grossOrderCents: 10000,
+      lgpdConsentimento: true,
+    });
+
+    const redeem = await cashbackService.processOrder({
+      tenantId: TENANT_A,
+      operatorId: OPERATOR_A,
+      authUserId: OPERATOR_A,
+      document: CPF_TEST,
+      grossOrderCents: 5000,
+      redeemCents: 400,
+    });
+
+    const pastIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    await db
+      .update(cashbackLots)
+      .set({ expiresAt: pastIso, status: "expired" })
+      .where(eq(cashbackLots.id, earn.lotId!));
+
+    const revRedeem = await cashbackService.reverseRedemption(
+      TENANT_A,
+      redeem.redemptionId!,
+      "Devolução de pedido com lote expirado",
       OPERATOR_A
     );
     expect(revRedeem.restoredCents).toBe(400);
@@ -377,15 +422,12 @@ describe("Cashback Closed-Loop Ledger & Concurrency Integration", () => {
     const [restoredLot] = await db
       .select()
       .from(cashbackLots)
-      .where(eq(cashbackLots.id, earn1.lotId!));
+      .where(eq(cashbackLots.id, earn.lotId!));
     expect(restoredLot.status).toBe("active");
-    expect(restoredLot.remainingCents).toBe(400);
+    expect(restoredLot.remainingCents).toBe(1000);
     expect(new Date(restoredLot.expiresAt).getTime()).toBeGreaterThan(
       Date.now() + 5 * 24 * 60 * 60 * 1000
     );
-
-    const wallet = await cashbackService.getCustomerWallet(TENANT_A, CPF_TEST);
-    expect(wallet.availableCents).toBe(400);
   }, 25000);
 
   it("expira lotes vencidos via cron e preserva isolamento multi-tenant", async () => {

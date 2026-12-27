@@ -427,9 +427,13 @@ export function CounterPosView() {
     if (!activeOrder) return
     setSendingToKds(true)
     try {
-      const ord = await pdvApi.fireOrder(activeOrder.id, { skipAuthRedirect: true })
-      setActiveOrder(ord)
-      toast.success("Itens enviados para a cozinha (KDS)!")
+      const res = await pdvApi.fireOrder(activeOrder.id, { skipAuthRedirect: true })
+      setActiveOrder(res.order)
+      if (res.firedCount === 0) {
+        toast.info("Nenhum item pendente para enviar à cozinha.")
+      } else {
+        toast.success("Itens enviados para a cozinha (KDS)!")
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao enviar para cozinha.")
     } finally {

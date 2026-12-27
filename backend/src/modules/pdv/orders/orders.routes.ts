@@ -1,7 +1,9 @@
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { AppError } from "../../../shared/errors/app-error.js";
 import { successResponse } from "../../../shared/http/response.js";
 import { requireAuth } from "../../../shared/security/require-auth.js";
+import { requireRole } from "../../../shared/security/require-role.js";
 import { requirePdvEnabled } from "../../../shared/security/require-entitlement.js";
 import {
   requireSubscription,
@@ -145,21 +147,33 @@ export async function ordersRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
   app.addHook("preHandler", requirePdvEnabled);
 
-  app.get("/orders", async (request, reply) => {
-    const query = listOrdersQuerySchema.parse(request.query);
-    const data = await pdvOrdersService.listOrders(request.user!.tenantId, query);
-    return reply.send(successResponse(data));
-  });
+  const canReadOrders = requireRole(["admin", "gerente", "operador", "garcom", "cozinha"]);
+  const canOperateOrders = requireRole(["admin", "gerente", "operador", "garcom"]);
+  const canCloseOrders = requireRole(["admin", "gerente", "operador"]);
 
-  app.get("/orders/:id", async (request, reply) => {
-    const { id } = uuidParamSchema.parse(request.params);
-    const data = await pdvOrdersService.getOrderById(request.user!.tenantId, id);
-    return reply.send(successResponse(data));
-  });
+  app.get(
+    "/orders",
+    { preHandler: [canReadOrders] },
+    async (request, reply) => {
+      const query = listOrdersQuerySchema.parse(request.query);
+      const data = await pdvOrdersService.listOrders(request.user!.tenantId, query);
+      return reply.send(successResponse(data));
+    }
+  );
+
+  app.get(
+    "/orders/:id",
+    { preHandler: [canReadOrders] },
+    async (request, reply) => {
+      const { id } = uuidParamSchema.parse(request.params);
+      const data = await pdvOrdersService.getOrderById(request.user!.tenantId, id);
+      return reply.send(successResponse(data));
+    }
+  );
 
   app.post(
     "/orders",
-    { preHandler: [requireSubscription] },
+    { preHandler: [canOperateOrders, requireSubscription] },
     async (request, reply) => {
       const body = createOrderBodySchema.parse(request.body);
       const idempotencyKey = getIdempotencyKeyHeader(request.headers);
@@ -175,84 +189,139 @@ export async function ordersRoutes(app: FastifyInstance) {
     }
   );
 
-  app.post("/orders/:id/items", async (request, reply) => {
-    const { id } = uuidParamSchema.parse(request.params);
-    const body = addItemBodySchema.parse(request.body);
-    const idempotencyKey = getIdempotencyKeyHeader(request.headers);
-    const result = await pdvOrdersService.addItem(request.user!, id, {
-      ...body,
-      idempotencyKey,
-    });
-    if (result.replayed) {
-      reply.header("Idempotent-Replay", "true");
-      return reply.status(200).send(successResponse(result.order));
+  app.post(
+    "/orders/:id/items",
+    { preHandler: [canOperateOrders] },
+    async (request, reply) => {
+      const { id } = uuidParamSchema.parse(request.params);
+      const body = addItemBodySchema.parse(request.body);
+      const idempotencyKey = getIdempotencyKeyHeader(request.headers);
+      const result = await pdvOrdersService.addItem(request.user!, id, {
+        ...body,
+        idempotencyKey,
+      });
+      if (result.replayed) {
+        reply.header("Idempotent-Replay", "true");
+        return reply.status(200).send(successResponse(result.order));
+      }
+      return reply.status(201).send(successResponse(result.order));
     }
-    return reply.status(201).send(successResponse(result.order));
-  });
+  );
 
-  app.patch("/orders/:id/items/:itemId", async (request, reply) => {
-    const { id, itemId } = itemParamSchema.parse(request.params);
-    const body = updateItemBodySchema.parse(request.body);
-    const data = await pdvOrdersService.updateItem(request.user!, id, itemId, body);
-    return reply.send(successResponse(data));
-  });
+  app.patch(
+    "/orders/:id/items/:itemId",
+    { preHandler: [canOperateOrders] },
+    async (request, reply) => {
+      const { id, itemId } = itemParamSchema.parse(request.params);
+      const body = updateItemBodySchema.parse(request.body);
+      const data = await pdvOrdersService.updateItem(request.user!, id, itemId, body);
+      return reply.send(successResponse(data));
+    }
+  );
 
-  app.delete("/orders/:id/items/:itemId", async (request, reply) => {
-    const { id, itemId } = itemParamSchema.parse(request.params);
-    const rawBody =
-      request.body && typeof request.body === "object" ? request.body : {};
-    const rawQuery =
-      request.query && typeof request.query === "object" ? request.query : {};
-    const parsed = removeItemSchema.parse({ ...rawQuery, ...rawBody });
-    const data = await pdvOrdersService.removeItem(
-      request.user!,
-      id,
-      itemId,
-      parsed,
-      request.ip
-    );
-    return reply.send(successResponse(data));
-  });
+  app.delete(
+    "/orders/:id/items/:itemId",
+    { preHandler: [canOperateOrders] },
+    async (request, reply) => {
+      const { id, itemId } = itemParamSchema.parse(request.params);
+      const rawBody =
+        request.body && typeof request.body === "object"
+          ? (request.body as Record<string, unknown>)
+          : {};
+      const rawQuery =
+        request.query && typeof request.query === "object"
+          ? (request.query as Record<string, unknown>)
+          : {};
 
-  app.post("/orders/:id/fire", async (request, reply) => {
-    const { id } = uuidParamSchema.parse(request.params);
-    const data = await pdvOrdersService.fireOrderToKds(request.user!, id);
-    return reply.send(successResponse(data));
-  });
+      if (
+        rawQuery.supervisorPin !== undefined &&
+        rawQuery.supervisorPin !== null &&
+        String(rawQuery.supervisorPin).trim() !== ""
+      ) {
+        throw new AppError(
+          "Envie o PIN de supervisor no cabeçalho X-Supervisor-Pin ou corpo JSON, nunca na URL.",
+          400,
+          "PIN_IN_QUERY_FORBIDDEN"
+        );
+      }
 
-  app.patch("/orders/:id/discount", async (request, reply) => {
-    const { id } = uuidParamSchema.parse(request.params);
-    const body = discountBodySchema.parse(request.body);
-    const data = await pdvOrdersService.updateDiscount(
-      request.user!,
-      id,
-      body,
-      request.ip
-    );
-    return reply.send(successResponse(data));
-  });
+      const headerPinRaw = request.headers["x-supervisor-pin"];
+      const headerPin =
+        typeof headerPinRaw === "string" && headerPinRaw.trim().length > 0
+          ? headerPinRaw.trim()
+          : undefined;
+      const { supervisorPin: _ignoredQueryPin, ...safeQuery } = rawQuery;
+      const parsed = removeItemSchema.parse({
+        ...safeQuery,
+        ...rawBody,
+        ...(headerPin !== undefined ? { supervisorPin: headerPin } : {}),
+      });
+      const data = await pdvOrdersService.removeItem(
+        request.user!,
+        id,
+        itemId,
+        parsed,
+        request.ip
+      );
+      return reply.send(successResponse(data));
+    }
+  );
 
-  app.patch("/orders/:id/service-fee", async (request, reply) => {
-    const { id } = uuidParamSchema.parse(request.params);
-    const body = serviceFeeBodySchema.parse(request.body);
-    const data = await pdvOrdersService.updateServiceFee(request.user!, id, body);
-    return reply.send(successResponse(data));
-  });
+  app.post(
+    "/orders/:id/fire",
+    { preHandler: [canOperateOrders] },
+    async (request, reply) => {
+      const { id } = uuidParamSchema.parse(request.params);
+      const data = await pdvOrdersService.fireOrderToKds(request.user!, id);
+      return reply.send(successResponse(data));
+    }
+  );
 
-  app.patch("/orders/:id/delivery-status", async (request, reply) => {
-    const { id } = uuidParamSchema.parse(request.params);
-    const body = deliveryStatusBodySchema.parse(request.body);
-    const data = await pdvOrdersService.updateDeliveryStatus(
-      request.user!,
-      id,
-      body
-    );
-    return reply.send(successResponse(data));
-  });
+  app.patch(
+    "/orders/:id/discount",
+    { preHandler: [canCloseOrders] },
+    async (request, reply) => {
+      const { id } = uuidParamSchema.parse(request.params);
+      const body = discountBodySchema.parse(request.body);
+      const data = await pdvOrdersService.updateDiscount(
+        request.user!,
+        id,
+        body,
+        request.ip
+      );
+      return reply.send(successResponse(data));
+    }
+  );
+
+  app.patch(
+    "/orders/:id/service-fee",
+    { preHandler: [canOperateOrders] },
+    async (request, reply) => {
+      const { id } = uuidParamSchema.parse(request.params);
+      const body = serviceFeeBodySchema.parse(request.body);
+      const data = await pdvOrdersService.updateServiceFee(request.user!, id, body);
+      return reply.send(successResponse(data));
+    }
+  );
+
+  app.patch(
+    "/orders/:id/delivery-status",
+    { preHandler: [canOperateOrders] },
+    async (request, reply) => {
+      const { id } = uuidParamSchema.parse(request.params);
+      const body = deliveryStatusBodySchema.parse(request.body);
+      const data = await pdvOrdersService.updateDeliveryStatus(
+        request.user!,
+        id,
+        body
+      );
+      return reply.send(successResponse(data));
+    }
+  );
 
   app.post(
     "/orders/:id/checkout",
-    { preHandler: [requireSubscriptionOrClosingOnly] },
+    { preHandler: [canCloseOrders, requireSubscriptionOrClosingOnly] },
     async (request, reply) => {
       const { id } = uuidParamSchema.parse(request.params);
       const body = checkoutBodySchema.parse(request.body);
@@ -271,24 +340,32 @@ export async function ordersRoutes(app: FastifyInstance) {
     }
   );
 
-  app.post("/orders/:id/cancel", async (request, reply) => {
-    const { id } = uuidParamSchema.parse(request.params);
-    const body = cancelOrderBodySchema.parse(request.body);
-    const data = await pdvOrdersService.cancelOrder(
-      request.user!,
-      id,
-      body,
-      request.ip
-    );
-    return reply.send(successResponse(data));
-  });
+  app.post(
+    "/orders/:id/cancel",
+    { preHandler: [canCloseOrders] },
+    async (request, reply) => {
+      const { id } = uuidParamSchema.parse(request.params);
+      const body = cancelOrderBodySchema.parse(request.body);
+      const data = await pdvOrdersService.cancelOrder(
+        request.user!,
+        id,
+        body,
+        request.ip
+      );
+      return reply.send(successResponse(data));
+    }
+  );
 
-  app.get("/sync/delta", async (request, reply) => {
-    const query = syncDeltaQuerySchema.parse(request.query);
-    const data = await pdvOrdersService.getSyncDelta(
-      request.user!.tenantId,
-      query.since
-    );
-    return reply.send(successResponse(data));
-  });
+  app.get(
+    "/sync/delta",
+    { preHandler: [canReadOrders] },
+    async (request, reply) => {
+      const query = syncDeltaQuerySchema.parse(request.query);
+      const data = await pdvOrdersService.getSyncDelta(
+        request.user!.tenantId,
+        query.since
+      );
+      return reply.send(successResponse(data));
+    }
+  );
 }

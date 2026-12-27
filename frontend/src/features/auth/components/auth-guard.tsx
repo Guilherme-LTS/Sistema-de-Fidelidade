@@ -3,7 +3,8 @@
 import { useAuth } from "@/lib/auth/auth-context"
 import { useRouter } from "next/navigation"
 import { useEffect, ReactNode } from "react"
-import { routes } from "@/config/routes"
+import { getDefaultHomeRoute, routes } from "@/config/routes"
+import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 
 interface AuthGuardProps {
@@ -12,7 +13,7 @@ interface AuthGuardProps {
 }
 
 export function AuthGuard({ children, allowedRoles }: AuthGuardProps) {
-  const { user, loading } = useAuth()
+  const { user, loading, logout } = useAuth()
   const router = useRouter()
 
   useEffect(() => {
@@ -43,6 +44,14 @@ export function AuthGuard({ children, allowedRoles }: AuthGuardProps) {
           <p className="text-muted-foreground max-w-sm">
             Seu perfil ({user.role}) não possui permissão para acessar esta página.
           </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            <Button onClick={() => router.push(getDefaultHomeRoute(user.role, user.pdv_enabled))}>
+              Ir para minha área inicial
+            </Button>
+            <Button variant="outline" onClick={() => void logout()}>
+              Sair da conta
+            </Button>
+          </div>
         </div>
       </div>
     )

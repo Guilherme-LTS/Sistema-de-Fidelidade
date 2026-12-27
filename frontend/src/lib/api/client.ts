@@ -7,6 +7,7 @@ export type RequestOptions = RequestInit & {
   authToken?: string | null
   idempotencyKey?: string
   terminalId?: string
+  supervisorPin?: string
   skipAuthRedirect?: boolean
 }
 
@@ -22,7 +23,7 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}, _retried = false): Promise<T> {
-  const { authToken, idempotencyKey, terminalId, skipAuthRedirect, headers, ...requestInit } = options
+  const { authToken, idempotencyKey, terminalId, supervisorPin, skipAuthRedirect, headers, ...requestInit } = options
 
   // Obtém o token mantido atualizado pelo respectivo AuthContext
   let token = authToken
@@ -42,6 +43,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}, 
     ...(activeTenantId ? { "x-tenant-id": activeTenantId } : {}),
     ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
     ...(terminalId ? { "X-Terminal-Id": terminalId } : {}),
+    ...(supervisorPin ? { "X-Supervisor-Pin": supervisorPin } : {}),
     ...headers,
   }
 

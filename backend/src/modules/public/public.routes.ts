@@ -129,7 +129,7 @@ export async function publicRoutes(app: FastifyInstance) {
             END), 0)::int AS pontos_expirando
           FROM customers c
           INNER JOIN tenants t ON c.tenant_id = t.id
-          LEFT JOIN transactions tr ON tr.customer_id = c.id
+          LEFT JOIN transactions tr ON tr.customer_id = c.id AND tr.status = 'active'
           WHERE c.consumer_profile_id = ${profile.id}
             AND c.deleted_at IS NULL
             AND t.is_active = true
@@ -370,6 +370,7 @@ export async function publicRoutes(app: FastifyInstance) {
         FROM transactions
         WHERE customer_id = ${customer.id}
           AND tenant_id = ${tenant.id}
+          AND status = 'active'
       `);
       const pontos_disponiveis = rowsDisponiveis[0]?.pontos_disponiveis || 0;
 

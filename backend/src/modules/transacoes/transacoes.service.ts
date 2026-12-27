@@ -197,6 +197,23 @@ export class TransacoesService {
       throw new AppError("Informe um motivo válido para o estorno dos pontos.", 400);
     }
 
+    const [txMeta] = await tx
+      .select({ id: transactions.id, customerId: transactions.customerId })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.id, params.transactionId),
+          eq(transactions.tenantId, params.tenantId)
+        )
+      )
+      .limit(1);
+
+    if (!txMeta) {
+      throw new NotFoundError("Transação de pontos não encontrada neste estabelecimento.");
+    }
+
+    await tx.execute(sql`SELECT id FROM customers WHERE id = ${txMeta.customerId} FOR UPDATE`);
+
     const [txRow] = await tx
       .select()
       .from(transactions)

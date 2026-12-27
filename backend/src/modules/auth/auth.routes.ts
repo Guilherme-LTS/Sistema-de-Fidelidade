@@ -404,11 +404,11 @@ export async function authRoutes(app: FastifyInstance) {
       });
 
       const { pin } = bodySchema.parse(request.body);
-      const { hashPin } = await import("../../shared/security/pin.js");
+      const { hashPinAsync } = await import("../../shared/security/pin.js");
       const { eq, and } = await import("drizzle-orm");
       const { tenantUsers } = await import("../../infra/database/schema.js");
 
-      const pinHash = hashPin(pin);
+      const pinHash = await hashPinAsync(pin);
 
       await db
         .update(tenantUsers)
@@ -434,6 +434,12 @@ export async function authRoutes(app: FastifyInstance) {
     "/verify-pin",
     {
       preHandler: [requireAuth],
+      config: {
+        rateLimit: {
+          max: 5,
+          timeWindow: "1 minute",
+        },
+      },
     },
     async (request, _reply) => {
       const user = request.user!;

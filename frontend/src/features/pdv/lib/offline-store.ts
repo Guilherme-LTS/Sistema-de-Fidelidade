@@ -1,4 +1,6 @@
 import { api } from "@/lib/api/client"
+import { setStoredAdminToken } from "@/lib/auth/session"
+import { supabaseAdminClient } from "@/lib/supabase-clients"
 import { pdvApi } from "../pdv.api"
 import type {
   PdvCatalogSnapshot,
@@ -62,10 +64,13 @@ export interface PendingOp {
   status: PendingOpStatus
   attempts: number
   lastError: string | null
+  nextRetryAt?: string | null
   createdAt: string
   updatedAt: string
   syncedOrderNumber?: number | null
 }
+
+export type PendingOfflineOp = PendingOp
 
 export interface StoredCatalogSnapshot {
   key: string
@@ -243,6 +248,48 @@ export async function removePendingOp(opId: string): Promise<void> {
   await runTx(STORE_PENDING, "readwrite", (store) => store.delete(opId))
 }
 
+export async function listFailedOps(tenantId: string): Promise<PendingOp[]> {
+  const all = await listPendingOps(tenantId)
+  return all.filter((op) => op.status === "failed")
+}
+
+export async function retryFailedOp(
+  opId: string,
+  options?: { cashShiftId?: string | null }
+): Promise<void> {
+  if (!isIndexedDbAvailable()) return
+  const existing = await runTx<PendingOp | undefined>(STORE_PENDING, "readonly", (store) =>
+    store.get(opId)
+  )
+  if (!existing) return
+
+  let nextPayload = existing.payload
+  if (
+    options?.cashShiftId &&
+    (existing.type === "COUNTER_SALE_COMMIT" || existing.type === "CASH_MOVEMENT")
+  ) {
+    nextPayload = {
+      ...existing.payload,
+      cashShiftId: options.cashShiftId,
+    }
+  }
+
+  const next: PendingOp = {
+    ...existing,
+    payload: nextPayload,
+    status: "pending",
+    attempts: 0,
+    nextRetryAt: null,
+    lastError: null,
+    updatedAt: new Date().toISOString(),
+  }
+  await runTx(STORE_PENDING, "readwrite", (store) => store.put(next))
+}
+
+export async function discardFailedOp(opId: string): Promise<void> {
+  return removePendingOp(opId)
+}
+
 export async function saveTerminalContext(
   tenantId: string,
   ctx: Omit<StoredTerminalContext, "key" | "tenantId" | "updatedAt">
@@ -296,8 +343,14 @@ function getHttpStatus(err: unknown): number | null {
   return null
 }
 
-let activeDrainPromise: Promise<{ synced: number; failed: number; remaining: number }> | null =
-  null
+export interface DrainPendingOpsResult {
+  synced: number
+  failed: number
+  remaining: number
+  authRequired?: boolean
+}
+
+let activeDrainPromise: Promise<DrainPendingOpsResult> | null = null
 
 export async function drainPendingOps(
   tenantId: string,
@@ -305,13 +358,15 @@ export async function drainPendingOps(
     activeShiftId?: string | null
     onProgress?: (remaining: number) => void
   }
-): Promise<{ synced: number; failed: number; remaining: number }> {
+): Promise<DrainPendingOpsResult> {
   if (activeDrainPromise) return activeDrainPromise
 
-  activeDrainPromise = (async () => {
+  activeDrainPromise = (async (): Promise<DrainPendingOpsResult> => {
     const ops = (await listPendingOps(tenantId)).filter((op) => op.status !== "failed")
     let synced = 0
     let failed = 0
+    let authRequired = false
+    let attemptedAuthRefresh = false
 
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i]
@@ -319,16 +374,47 @@ export async function drainPendingOps(
         break
       }
 
-      await updatePendingOp(op.opId, { status: "syncing", attempts: op.attempts + 1 })
+      if (op.nextRetryAt && new Date(op.nextRetryAt).getTime() > Date.now()) {
+        continue
+      }
+
+      if (op.type === "COUNTER_SALE_COMMIT") {
+        const payload = op.payload as OfflineCounterSalePayload
+        const resolvedShiftId = payload.cashShiftId ?? options?.activeShiftId ?? null
+        if (!resolvedShiftId) {
+          await updatePendingOp(op.opId, {
+            status: "pending",
+            lastError: "Abra um turno de caixa para sincronizar esta venda.",
+            nextRetryAt: new Date(Date.now() + 10_000).toISOString(),
+          })
+          continue
+        }
+      }
+
+      await updatePendingOp(op.opId, {
+        status: "syncing",
+        attempts: op.attempts + 1,
+        nextRetryAt: null,
+      })
 
       try {
         if (op.type === "COUNTER_SALE_COMMIT") {
           const payload = op.payload as OfflineCounterSalePayload
+          const shiftId = payload.cashShiftId ?? options?.activeShiftId ?? null
+          if (!shiftId) {
+            await updatePendingOp(op.opId, {
+              status: "pending",
+              lastError: "Abra um turno de caixa para sincronizar esta venda.",
+              nextRetryAt: new Date(Date.now() + 10_000).toISOString(),
+            })
+            continue
+          }
+
           const order = await pdvApi.createOrder(
             {
               channel: payload.channel,
               terminalId: payload.terminalId,
-              cashShiftId: payload.cashShiftId ?? options?.activeShiftId ?? null,
+              cashShiftId: shiftId,
               notes: payload.notes ?? "[OFFLINE_SYNC]",
             },
             {
@@ -370,29 +456,65 @@ export async function drainPendingOps(
             )
           }
 
-          const shiftId = payload.cashShiftId ?? options?.activeShiftId
-          if (!shiftId) {
-            throw new Error("Sem turno de caixa vinculado para sincronizar a venda.")
-          }
-
           // Offline sales NEVER redeem cashback/points; CPF is kept solely for deferred earn
-          await api.post(
-            `/pdv/orders/${order.id}/checkout`,
-            {
-              cashShiftId: shiftId,
-              customerDocument: payload.customerDocument ?? null,
-              customerName: payload.customerName ?? null,
-              lgpdConsent: payload.lgpdConsent ?? false,
-              cashbackRedeemCents: 0,
-              firePendingToKds: true,
-              payments: payload.payments,
-            },
-            {
-              idempotencyKey: op.opId,
-              terminalId: payload.terminalId ?? undefined,
-              skipAuthRedirect: true,
+          try {
+            await api.post(
+              `/pdv/orders/${order.id}/checkout`,
+              {
+                cashShiftId: shiftId,
+                customerDocument: payload.customerDocument ?? null,
+                customerName: payload.customerName ?? null,
+                lgpdConsent: payload.lgpdConsent ?? false,
+                cashbackRedeemCents: 0,
+                firePendingToKds: true,
+                payments: payload.payments,
+              },
+              {
+                idempotencyKey: op.opId,
+                terminalId: payload.terminalId ?? undefined,
+                skipAuthRedirect: true,
+              }
+            )
+          } catch (checkoutErr) {
+            const checkoutStatus = getHttpStatus(checkoutErr)
+            const fallbackShiftId = options?.activeShiftId
+            if (
+              checkoutStatus === 409 &&
+              fallbackShiftId &&
+              fallbackShiftId !== shiftId
+            ) {
+              const baseNotes = payload.notes ?? "[OFFLINE_SYNC]"
+              const reassignedNotes = baseNotes.includes("[OFFLINE_SHIFT_REASSIGNED]")
+                ? baseNotes
+                : `${baseNotes} [OFFLINE_SHIFT_REASSIGNED]`.trim()
+              await updatePendingOp(op.opId, {
+                payload: {
+                  ...payload,
+                  cashShiftId: fallbackShiftId,
+                  notes: reassignedNotes,
+                },
+              })
+              await api.post(
+                `/pdv/orders/${order.id}/checkout`,
+                {
+                  cashShiftId: fallbackShiftId,
+                  customerDocument: payload.customerDocument ?? null,
+                  customerName: payload.customerName ?? null,
+                  lgpdConsent: payload.lgpdConsent ?? false,
+                  cashbackRedeemCents: 0,
+                  firePendingToKds: true,
+                  payments: payload.payments,
+                },
+                {
+                  idempotencyKey: `${op.opId}:shift:${fallbackShiftId}`,
+                  terminalId: payload.terminalId ?? undefined,
+                  skipAuthRedirect: true,
+                }
+              )
+            } else {
+              throw checkoutErr
             }
-          )
+          }
 
           await removePendingOp(op.opId)
           synced += 1
@@ -423,24 +545,66 @@ export async function drainPendingOps(
         const status = getHttpStatus(err)
         const message = err instanceof Error ? err.message : "Erro ao sincronizar operação."
 
-        if (isNetworkError(err) || status === 502 || status === 503 || status === 504) {
-          await updatePendingOp(op.opId, { status: "pending", lastError: message })
+        if (status === 401) {
+          if (!attemptedAuthRefresh) {
+            attemptedAuthRefresh = true
+            try {
+              const { data } = await supabaseAdminClient.auth.refreshSession()
+              const newToken = data.session?.access_token
+              if (newToken) {
+                setStoredAdminToken(newToken)
+                await updatePendingOp(op.opId, {
+                  status: "pending",
+                  lastError: message,
+                  nextRetryAt: new Date(Date.now() + 2000).toISOString(),
+                })
+                continue
+              }
+            } catch {
+              // Segue para pausa por authRequired abaixo
+            }
+          }
+          await updatePendingOp(op.opId, {
+            status: "pending",
+            lastError: "Sessão expirada. Faça login novamente para sincronizar.",
+            nextRetryAt: new Date(Date.now() + 30_000).toISOString(),
+          })
+          authRequired = true
           break
         }
 
-        if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) {
-          await updatePendingOp(op.opId, { status: "failed", lastError: message })
-          failed += 1
-        } else {
-          await updatePendingOp(op.opId, { status: "pending", lastError: message })
+        if (
+          isNetworkError(err) ||
+          status === 408 ||
+          status === 429 ||
+          status === 500 ||
+          status === 502 ||
+          status === 503 ||
+          status === 504 ||
+          !status
+        ) {
+          const delayMs = Math.min(60_000, 2000 * 2 ** Math.min(op.attempts, 5))
+          await updatePendingOp(op.opId, {
+            status: "pending",
+            lastError: message,
+            nextRetryAt: new Date(Date.now() + delayMs).toISOString(),
+          })
+          break
         }
+
+        await updatePendingOp(op.opId, {
+          status: "failed",
+          lastError: message,
+          nextRetryAt: null,
+        })
+        failed += 1
       }
     }
 
     const remaining = (await listPendingOps(tenantId)).filter(
       (item) => item.status !== "failed"
     ).length
-    return { synced, failed, remaining }
+    return { synced, failed, remaining, ...(authRequired ? { authRequired: true } : {}) }
   })().finally(() => {
     activeDrainPromise = null
   })

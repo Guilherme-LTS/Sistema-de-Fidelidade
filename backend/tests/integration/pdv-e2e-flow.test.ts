@@ -950,65 +950,79 @@ describe("PDV End-to-End Integration Flow", () => {
     const summary = summaryRes.json().data;
     expect(summary.varianceCents).toBe(0);
     expect(summary.cashbackCents).toBe(1000);
+    expect(summary.totalCashbackRedeemedCents).toBe(1000);
     expect(summary.grossSalesWithoutCashbackCents).toBe(4000);
+    // P0-09: estorno em dinheiro no mesmo turno NÃO pode ser subtraído duas vezes!
+    expect(summary.totalsByMethod.cash).toBe(9000);
+    expect(summary.refundsByMethod.cash).toBe(5000);
+    expect(summary.netTotalsByMethod.cash).toBe(4000);
+    // P0-14: agregados de pedidos presentes no resumo e no fechamento
+    expect(summary.ordersCount).toBe(1);
+    expect(summary.canceledOrdersCount).toBeGreaterThanOrEqual(1);
+    expect(summary.totalSalesCents).toBe(5000);
+    expect(closeRes.json().data.netTotalsByMethod.cash).toBe(4000);
+    expect(closeRes.json().data.ordersCount).toBe(1);
+    expect(closeRes.json().data.totalSalesCents).toBe(5000);
   }, 25000);
 
   it("9. respeita grace period (5d) em past_due e permite Closing-Only após expiração", async () => {
-    // past_due há 2 dias -> dentro do grace period (5d) -> mutação permitida
-    const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString();
-    await db
-      .update(tenants)
-      .set({ subscriptionStatus: "past_due", pastDueSince: twoDaysAgo })
-      .where(eq(tenants.id, TENANT_MAIN));
+    try {
+      // past_due há 2 dias -> dentro do grace period (5d) -> mutação permitida
+      const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString();
+      await db
+        .update(tenants)
+        .set({ subscriptionStatus: "past_due", pastDueSince: twoDaysAgo })
+        .where(eq(tenants.id, TENANT_MAIN));
 
-    const graceOrderRes = await app.inject({
-      method: "POST",
-      url: "/pdv/orders",
-      headers: authHeader(OPERATOR_TOKEN, TENANT_MAIN),
-      payload: { channel: "counter", terminalId },
-    });
-    expect(graceOrderRes.statusCode).toBe(201);
+      const graceOrderRes = await app.inject({
+        method: "POST",
+        url: "/pdv/orders",
+        headers: authHeader(OPERATOR_TOKEN, TENANT_MAIN),
+        payload: { channel: "counter", terminalId },
+      });
+      expect(graceOrderRes.statusCode).toBe(201);
 
-    // Abre um turno enquanto ainda está dentro do grace period para testar closing-only depois
-    const openGraceShiftRes = await app.inject({
-      method: "POST",
-      url: "/pdv/cash-shifts/open",
-      headers: authHeader(OPERATOR_TOKEN, TENANT_MAIN),
-      payload: { terminalId, openingFloatCents: 10000 },
-    });
-    expect(openGraceShiftRes.statusCode).toBe(201);
-    const closingOnlyShiftId = openGraceShiftRes.json().data.id;
+      // Abre um turno enquanto ainda está dentro do grace period para testar closing-only depois
+      const openGraceShiftRes = await app.inject({
+        method: "POST",
+        url: "/pdv/cash-shifts/open",
+        headers: authHeader(OPERATOR_TOKEN, TENANT_MAIN),
+        payload: { terminalId, openingFloatCents: 10000 },
+      });
+      expect(openGraceShiftRes.statusCode).toBe(201);
+      const closingOnlyShiftId = openGraceShiftRes.json().data.id;
 
-    // past_due há 10 dias -> fora do grace period -> criar pedido retorna 402
-    const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
-    await db
-      .update(tenants)
-      .set({ subscriptionStatus: "past_due", pastDueSince: tenDaysAgo })
-      .where(eq(tenants.id, TENANT_MAIN));
+      // past_due há 10 dias -> fora do grace period -> criar pedido retorna 402
+      const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
+      await db
+        .update(tenants)
+        .set({ subscriptionStatus: "past_due", pastDueSince: tenDaysAgo })
+        .where(eq(tenants.id, TENANT_MAIN));
 
-    const blockedOrderRes = await app.inject({
-      method: "POST",
-      url: "/pdv/orders",
-      headers: authHeader(OPERATOR_TOKEN, TENANT_MAIN),
-      payload: { channel: "counter", terminalId },
-    });
-    expect(blockedOrderRes.statusCode).toBe(402);
+      const blockedOrderRes = await app.inject({
+        method: "POST",
+        url: "/pdv/orders",
+        headers: authHeader(OPERATOR_TOKEN, TENANT_MAIN),
+        payload: { channel: "counter", terminalId },
+      });
+      expect(blockedOrderRes.statusCode).toBe(402);
 
-    // Closing-Only Mode: fechar turno aberto ainda deve retornar 200
-    const closeGraceShiftRes = await app.inject({
-      method: "POST",
-      url: `/pdv/cash-shifts/${closingOnlyShiftId}/close`,
-      headers: authHeader(OPERATOR_TOKEN, TENANT_MAIN),
-      payload: { countedCashCents: 10000 },
-    });
-    expect(closeGraceShiftRes.statusCode).toBe(200);
-    expect(closeGraceShiftRes.json().data.varianceCents).toBe(0);
-
-    // Restaura assinatura para active
-    await db
-      .update(tenants)
-      .set({ subscriptionStatus: "active", pastDueSince: null })
-      .where(eq(tenants.id, TENANT_MAIN));
+      // Closing-Only Mode: fechar turno aberto ainda deve retornar 200
+      const closeGraceShiftRes = await app.inject({
+        method: "POST",
+        url: `/pdv/cash-shifts/${closingOnlyShiftId}/close`,
+        headers: authHeader(OPERATOR_TOKEN, TENANT_MAIN),
+        payload: { countedCashCents: 10000 },
+      });
+      expect(closeGraceShiftRes.statusCode).toBe(200);
+      expect(closeGraceShiftRes.json().data.varianceCents).toBe(0);
+    } finally {
+      // Restaura assinatura para active
+      await db
+        .update(tenants)
+        .set({ subscriptionStatus: "active", pastDueSince: null })
+        .where(eq(tenants.id, TENANT_MAIN));
+    }
   }, 25000);
 
   it("10. consolida relatórios PDV (summary, sales-by-hour, loyalty-comparison, abc-products, exceptions)", async () => {

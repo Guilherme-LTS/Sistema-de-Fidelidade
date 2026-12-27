@@ -3,6 +3,7 @@ import { db } from "../../../infra/database/db.js";
 import {
   cashMovements,
   cashShifts,
+  orders,
   posTerminals,
   salePayments,
   saleRefunds,
@@ -358,7 +359,7 @@ export const cashRegisterService = {
       }
     }
 
-    const [payments, refunds, movements] = await Promise.all([
+    const [payments, refunds, movements, shiftOrders] = await Promise.all([
       db
         .select()
         .from(salePayments)
@@ -366,7 +367,7 @@ export const cashRegisterService = {
           and(
             eq(salePayments.tenantId, tenantId),
             eq(salePayments.cashShiftId, shiftId),
-            eq(salePayments.status, "captured")
+            inArray(salePayments.status, ["captured", "refunded"])
           )
         ),
       db
@@ -384,6 +385,14 @@ export const cashRegisterService = {
         .from(cashMovements)
         .where(and(eq(cashMovements.tenantId, tenantId), eq(cashMovements.cashShiftId, shiftId)))
         .orderBy(asc(cashMovements.createdAt)),
+      db
+        .select({
+          status: orders.status,
+          totalCents: orders.totalCents,
+          discountCents: orders.discountCents,
+        })
+        .from(orders)
+        .where(and(eq(orders.tenantId, tenantId), eq(orders.cashShiftId, shiftId))),
     ]);
 
     const totalsByMethod: Record<string, number> = {};
@@ -392,7 +401,7 @@ export const cashRegisterService = {
 
     for (const payment of payments) {
       totalsByMethod[payment.method] = (totalsByMethod[payment.method] ?? 0) + payment.amountCents;
-      if (payment.method === "cashback") {
+      if (payment.method === "cashback" && payment.status === "captured") {
         cashbackTotalCents += payment.amountCents;
       }
       if (payment.method === "cash") {
@@ -461,11 +470,25 @@ export const cashRegisterService = {
       netTotalsByMethod[method] = (netTotalsByMethod[method] ?? 0) - refunded;
     }
 
-    const grossSalesCents = Object.entries(totalsByMethod)
+    const grossSalesCents = Object.entries(netTotalsByMethod)
       .filter(([method]) => method !== "cashback")
       .reduce((acc, [, val]) => acc + val, 0);
 
     const totalRefundsCents = Object.values(refundsByMethod).reduce((acc, val) => acc + val, 0);
+
+    let ordersCount = 0;
+    let canceledOrdersCount = 0;
+    let totalSalesCents = 0;
+    let totalDiscountsCents = 0;
+    for (const order of shiftOrders) {
+      if (order.status === "paid") {
+        ordersCount += 1;
+        totalSalesCents += order.totalCents;
+        totalDiscountsCents += order.discountCents;
+      } else if (order.status === "canceled" || order.status === "refunded") {
+        canceledOrdersCount += 1;
+      }
+    }
 
     return {
       shift,
@@ -475,6 +498,11 @@ export const cashRegisterService = {
       cashbackCents: cashbackTotalCents,
       grossSalesWithoutCashbackCents: grossSalesCents,
       totalRefundsCents,
+      ordersCount,
+      canceledOrdersCount,
+      totalSalesCents,
+      totalDiscountsCents,
+      totalCashbackRedeemedCents: cashbackTotalCents,
       movementsSummary: {
         openingFloatCents: shift.openingFloatCents,
         suppliesCents,
@@ -668,6 +696,11 @@ export const cashRegisterService = {
       type: result.movement.type,
     });
 
+    if (!isSupervisor(operatorRole)) {
+      const { balanceAfterCents: _hidden, ...safeMovement } = result.movement;
+      return safeMovement;
+    }
+
     return result.movement;
   },
 
@@ -680,7 +713,7 @@ export const cashRegisterService = {
     const reconciliation = await db.transaction(async (tx) => {
       const shift = await this.assertOpenShiftAndLockInTx(tx, tenantId, shiftId);
 
-      const [payments, refunds, movements] = await Promise.all([
+      const [payments, refunds, movements, shiftOrders] = await Promise.all([
         tx
           .select()
           .from(salePayments)
@@ -688,7 +721,7 @@ export const cashRegisterService = {
             and(
               eq(salePayments.tenantId, tenantId),
               eq(salePayments.cashShiftId, shiftId),
-              eq(salePayments.status, "captured")
+              inArray(salePayments.status, ["captured", "refunded"])
             )
           ),
         tx
@@ -705,14 +738,26 @@ export const cashRegisterService = {
           .select()
           .from(cashMovements)
           .where(and(eq(cashMovements.tenantId, tenantId), eq(cashMovements.cashShiftId, shiftId))),
+        tx
+          .select({
+            status: orders.status,
+            totalCents: orders.totalCents,
+            discountCents: orders.discountCents,
+          })
+          .from(orders)
+          .where(and(eq(orders.tenantId, tenantId), eq(orders.cashShiftId, shiftId))),
       ]);
 
       const totalsByMethod: Record<string, number> = {};
       let cashSalesFromPaymentsCents = 0;
+      let cashbackCents = 0;
 
       for (const payment of payments) {
         totalsByMethod[payment.method] =
           (totalsByMethod[payment.method] ?? 0) + payment.amountCents;
+        if (payment.method === "cashback" && payment.status === "captured") {
+          cashbackCents += payment.amountCents;
+        }
         if (payment.method === "cash") {
           cashSalesFromPaymentsCents += payment.amountCents;
         }
@@ -828,12 +873,31 @@ export const cashRegisterService = {
         tx,
       });
 
+      let ordersCount = 0;
+      let canceledOrdersCount = 0;
+      let totalSalesCents = 0;
+      let totalDiscountsCents = 0;
+      for (const order of shiftOrders) {
+        if (order.status === "paid") {
+          ordersCount += 1;
+          totalSalesCents += order.totalCents;
+          totalDiscountsCents += order.discountCents;
+        } else if (order.status === "canceled" || order.status === "refunded") {
+          canceledOrdersCount += 1;
+        }
+      }
+
       return {
         shift: closedShift,
         totalsByMethod,
         netTotalsByMethod,
         refundsByMethod,
-        cashbackCents: totalsByMethod["cashback"] ?? 0,
+        cashbackCents,
+        ordersCount,
+        canceledOrdersCount,
+        totalSalesCents,
+        totalDiscountsCents,
+        totalCashbackRedeemedCents: cashbackCents,
         expectedCashCents,
         countedCashCents,
         varianceCents,

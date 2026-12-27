@@ -149,18 +149,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient])
 
   const isAlterarSenhaPage = typeof window !== "undefined" && window.location.pathname.includes("/alterar-senha")
+  const isPdvRoute =
+    typeof window !== "undefined" &&
+    (window.location.pathname.startsWith("/pdv") || window.location.pathname.startsWith("/kds"))
 
   // O React Query gerencia o cache e o ciclo de vida dos dados do usuário
   const { 
     data: userProfile = null, 
     isLoading: isQueryLoading,
-    isError
+    isError,
+    error,
   } = useQuery({
     queryKey: ["auth-profile"],
     queryFn: carregarPerfilAtual,
     enabled: hasToken && !isInitializing && !isAlterarSenhaPage,
     retry: false,
     staleTime: 1000 * 30, // 30 segundos de cache para sincronizar status de cobrança rapidamente
+    refetchOnWindowFocus: !isPdvRoute,
+    networkMode: isPdvRoute ? "offlineFirst" : "online",
   })
 
   // Carrega a lista de tenants quando o perfil do usuário for retornado
@@ -173,6 +179,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Se a query falhar (ex: token inválido ou usuário inativo no BD), limpamos a sessão
   useEffect(() => {
     if (isError) {
+      const currentIsPdvRoute =
+        typeof window !== "undefined" &&
+        (window.location.pathname.startsWith("/pdv") || window.location.pathname.startsWith("/kds"))
+      if (currentIsPdvRoute) {
+        const status = (error as { status?: number } | null)?.status
+        const offline = typeof navigator !== "undefined" && !navigator.onLine
+        if (offline || (status !== 401 && status !== 403)) {
+          return
+        }
+      }
       clearStoredAccessToken()
       setHasToken(false)
       setTenants([])
@@ -186,7 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.warn("[Auth Context] Erro ao deslogar após falha de perfil:", e)
       })
     }
-  }, [isError, queryClient])
+  }, [isError, error, queryClient])
 
   const login = async (email: string, password: string): Promise<UsuarioPerfil> => {
     try {

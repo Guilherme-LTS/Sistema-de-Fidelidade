@@ -114,6 +114,11 @@ class PlanLimitService {
         (pdvTrial.convertedAt ||
           new Date(pdvTrial.endsAt).getTime() > nowMs)
     );
+    const isTrialExpired = Boolean(
+      pdvTrial &&
+        !pdvTrial.convertedAt &&
+        new Date(pdvTrial.endsAt).getTime() <= nowMs
+    );
 
     const byKey = new Map<string, typeof tenantEntitlements.$inferSelect>();
     for (const row of entitlementRows) {
@@ -128,9 +133,14 @@ class PlanLimitService {
       return true;
     };
 
-    const pdvCore = hasActiveBasePlan || isTrialActive || isEntitlementActive("pdv_core");
+    const pdvCore =
+      isEntitlementActive("pdv_core") ||
+      isTrialActive ||
+      (hasActiveBasePlan && !isTrialExpired);
     const pdvTablesKds =
-      hasActiveBasePlan || isTrialActive || isEntitlementActive("pdv_tables_kds");
+      isEntitlementActive("pdv_tables_kds") ||
+      isTrialActive ||
+      (hasActiveBasePlan && !isTrialExpired);
     const pdvFiscalNfce = isEntitlementActive("pdv_fiscal_nfce");
 
     const pdvQuota = (byKey.get("pdv_core")?.quotaJson as Record<string, unknown> | undefined) || {};

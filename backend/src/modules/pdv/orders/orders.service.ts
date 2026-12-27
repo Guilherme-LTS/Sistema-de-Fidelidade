@@ -43,6 +43,7 @@ import {
   calculateLineTotalCents,
   calculateOrderTotals,
 } from "../pdv.calculator.js";
+import { nextDailyOrderNumberInTx } from "../pdv.sequences.js";
 import { pdvBroadcaster } from "../realtime.broadcaster.js";
 
 export type OrderChannel = "counter" | "table" | "comanda" | "takeout" | "delivery";
@@ -148,17 +149,6 @@ export interface CancelOrderInput {
   refundCashShiftId?: string | null;
 }
 
-function getDailySeqKey(): string {
-  // Data local BRT (America/Sao_Paulo) para virada diária coerente com operação de restaurante
-  const brtDate = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-  return `order_daily:${brtDate}`;
-}
-
 function sha256Hex(payload: unknown): string {
   return crypto
     .createHash("sha256")
@@ -176,6 +166,18 @@ function assertOrderMutable(status: string): void {
   if (status !== "open" && status !== "partially_paid") {
     throw new ConflictError(
       `O pedido está com status '${status}' e não permite alterações.`
+    );
+  }
+}
+
+function assertOrderNoLoyaltyApplied(orderRow: typeof orders.$inferSelect): void {
+  if (
+    orderRow.cashbackLotId ||
+    orderRow.cashbackRedemptionId ||
+    orderRow.loyaltyPointsTxId
+  ) {
+    throw new ConflictError(
+      "O pedido já possui benefícios de fidelidade aplicados e não permite alterações."
     );
   }
 }
@@ -214,6 +216,12 @@ export class PdvOrdersService {
       serviceFeeBps: overrides?.serviceFeeBps ?? orderRow.serviceFeeBps,
       deliveryFeeCents: overrides?.deliveryFeeCents ?? orderRow.deliveryFeeCents,
     });
+
+    if (orderRow.paidCents > 0 && totals.totalCents < orderRow.paidCents) {
+      throw new ConflictError(
+        "Não é possível reduzir o total de um pedido parcialmente pago abaixo do valor já recebido."
+      );
+    }
 
     const nowIso = new Date().toISOString();
     const [updated] = await tx
@@ -709,15 +717,7 @@ export class PdvOrdersService {
             ? (tenant?.defaultServiceFeeBps ?? 1000)
             : 0;
 
-      const seqKey = getDailySeqKey();
-      const seqRes = await tx.execute<{ current_value: string | number }>(sql`
-        INSERT INTO tenant_sequences (tenant_id, seq_key, current_value)
-        VALUES (${tenantId}, ${seqKey}, 1)
-        ON CONFLICT (tenant_id, seq_key)
-        DO UPDATE SET current_value = tenant_sequences.current_value + 1
-        RETURNING current_value
-      `);
-      const orderNumber = Number(seqRes.rows[0]?.current_value || 1);
+      const orderNumber = await nextDailyOrderNumberInTx(tx, tenantId);
 
       const deliveryFeeCents = Math.max(
         0,
@@ -848,6 +848,7 @@ export class PdvOrdersService {
         throw new NotFoundError("Pedido não encontrado.");
       }
       assertOrderMutable(orderRow.status);
+      assertOrderNoLoyaltyApplied(orderRow);
 
       const [product] = await tx
         .select()
@@ -1073,6 +1074,7 @@ export class PdvOrdersService {
         throw new NotFoundError("Pedido não encontrado.");
       }
       assertOrderMutable(orderRow.status);
+      assertOrderNoLoyaltyApplied(orderRow);
 
       const [item] = await tx
         .select()
@@ -1209,6 +1211,7 @@ export class PdvOrdersService {
         throw new NotFoundError("Pedido não encontrado.");
       }
       assertOrderMutable(orderRow.status);
+      assertOrderNoLoyaltyApplied(orderRow);
 
       const [item] = await tx
         .select()
@@ -1260,19 +1263,36 @@ export class PdvOrdersService {
 
       const nowIso = new Date().toISOString();
 
-      await tx
-        .update(orderItems)
-        .set({
-          kdsStatus: "canceled",
-          wasProduced: isPostKitchen ? wasProduced : false,
-          canceledBy: supervisorId ?? user.tenantUserId,
-          cancelReason: cleanReason || "Removido antes do envio à cozinha",
-          canceledAt: nowIso,
-        })
-        .where(eq(orderItems.id, item.id));
-
-      // Se já enviado ao KDS, cancela item no ticket KDS
+      // Ordem canônica: kds_tickets (ORDER BY id ASC) -> kds_ticket_items -> order_items -> catalog_products
+      let lockedTicketIds: string[] = [];
       if (isPostKitchen) {
+        const relatedTicketRows = await tx
+          .select({ ticketId: kdsTicketItems.ticketId })
+          .from(kdsTicketItems)
+          .where(
+            and(
+              eq(kdsTicketItems.tenantId, tenantId),
+              eq(kdsTicketItems.orderItemId, item.id)
+            )
+          );
+        const candidateTicketIds = Array.from(
+          new Set(relatedTicketRows.map((r) => r.ticketId))
+        ).sort();
+        if (candidateTicketIds.length > 0) {
+          const lockedTickets = await tx
+            .select({ id: kdsTickets.id })
+            .from(kdsTickets)
+            .where(
+              and(
+                eq(kdsTickets.tenantId, tenantId),
+                inArray(kdsTickets.id, candidateTicketIds)
+              )
+            )
+            .orderBy(asc(kdsTickets.id))
+            .for("update");
+          lockedTicketIds = lockedTickets.map((t) => t.id);
+        }
+
         const updatedTicketItems = await tx
           .update(kdsTicketItems)
           .set({ status: "canceled" })
@@ -1284,9 +1304,10 @@ export class PdvOrdersService {
           )
           .returning({ ticketId: kdsTicketItems.ticketId });
 
-        const affectedTicketIds = Array.from(
-          new Set(updatedTicketItems.map((ti) => ti.ticketId))
-        );
+        const affectedTicketIds =
+          lockedTicketIds.length > 0
+            ? lockedTicketIds
+            : Array.from(new Set(updatedTicketItems.map((ti) => ti.ticketId))).sort();
 
         for (const tId of affectedTicketIds) {
           const remaining = await tx
@@ -1322,6 +1343,17 @@ export class PdvOrdersService {
           wasProduced,
         };
       }
+
+      await tx
+        .update(orderItems)
+        .set({
+          kdsStatus: "canceled",
+          wasProduced: isPostKitchen ? wasProduced : false,
+          canceledBy: supervisorId ?? user.tenantUserId,
+          cancelReason: cleanReason || "Removido antes do envio à cozinha",
+          canceledAt: nowIso,
+        })
+        .where(eq(orderItems.id, item.id));
 
       // Restaura estoque somente se o item NÃO foi produzido
       if (!wasProduced && item.productId) {
@@ -1484,6 +1516,7 @@ export class PdvOrdersService {
         throw new NotFoundError("Pedido não encontrado.");
       }
       assertOrderMutable(orderRow.status);
+      assertOrderNoLoyaltyApplied(orderRow);
 
       if (
         input.expectedVersion !== undefined &&
@@ -1598,6 +1631,7 @@ export class PdvOrdersService {
         throw new NotFoundError("Pedido não encontrado.");
       }
       assertOrderMutable(orderRow.status);
+      assertOrderNoLoyaltyApplied(orderRow);
 
       let nextBps = 0;
       if (input.enabled) {
@@ -1751,7 +1785,7 @@ export class PdvOrdersService {
         orderNumber: number;
         itemCount: number;
       }>;
-      shiftUpdated: { terminalId: string; shiftId: string; expectedCashCents: number } | null;
+      shiftUpdated: { terminalId: string; shiftId: string; updatedAt: string } | null;
       deferredNotifications: PdvDeferredNotification[];
       responseBody: Record<string, unknown>;
     };
@@ -1837,6 +1871,10 @@ export class PdvOrdersService {
           deliveryFeeCents: lockedOrder.deliveryFeeCents,
         });
 
+        if (totals.totalCents < lockedOrder.paidCents) {
+          throw new ConflictError("Total do pedido inferior ao valor já pago.");
+        }
+
         const remainingDueCents = Math.max(0, totals.totalCents - lockedOrder.paidCents);
         const cashbackRedeemCents = Math.max(
           0,
@@ -1870,12 +1908,26 @@ export class PdvOrdersService {
 
         const isFullPayment = totalAppliedCents === remainingDueCents;
 
+        if (cashbackRedeemCents > 0 && !isFullPayment) {
+          throw new AppError(
+            "Resgate de cashback exige quitação integral do pedido.",
+            400,
+            "CASHBACK_REQUIRES_FULL_PAYMENT"
+          );
+        }
+        if (cashbackRedeemCents > 0 && lockedOrder.cashbackRedemptionId) {
+          throw new ConflictError(
+            "Este pedido já possui um resgate de cashback aplicado."
+          );
+        }
+
         // 4. catalog_products já foi baixado na adição dos itens; lock apenas se houvesse reserva aqui.
         // 5. LOCK customers (inside pdvLoyaltyBridge.applyAtCheckoutInTx)
         const shouldInvokeBridge =
           !lockedOrder.cashbackLotId &&
           !lockedOrder.loyaltyPointsTxId &&
-          (isFullPayment || cashbackRedeemCents > 0);
+          !lockedOrder.cashbackRedemptionId &&
+          isFullPayment;
 
         const loyaltyRes = shouldInvokeBridge
           ? await pdvLoyaltyBridge.applyAtCheckoutInTx(tx, {
@@ -1983,6 +2035,13 @@ export class PdvOrdersService {
 
         // Inserir linha de cashback como desconto (fiscalTreatment = 'discount')
         if (cashbackRedeemCents > 0) {
+          if (loyaltyRes.cashbackRedeemedCents !== cashbackRedeemCents) {
+            throw new AppError(
+              "Falha ao debitar o valor solicitado de cashback.",
+              400,
+              "CASHBACK_DEBIT_MISMATCH"
+            );
+          }
           const [cbPaymentRow] = await tx
             .insert(salePayments)
             .values({
@@ -1991,8 +2050,8 @@ export class PdvOrdersService {
               cashShiftId: shift.id,
               method: "cashback",
               status: "captured",
-              amountCents: cashbackRedeemCents,
-              tenderedCents: cashbackRedeemCents,
+              amountCents: loyaltyRes.cashbackRedeemedCents,
+              tenderedCents: loyaltyRes.cashbackRedeemedCents,
               changeCents: 0,
               fiscalTreatment: "discount",
               cashbackRedemptionId: loyaltyRes.cashbackRedemptionId,
@@ -2171,7 +2230,7 @@ export class PdvOrdersService {
             ? {
                 terminalId: shift.terminalId,
                 shiftId: shift.id,
-                expectedCashCents: runningExpectedCashCents,
+                updatedAt: nowIso,
               }
             : null,
           deferredNotifications: loyaltyRes.deferredNotifications,
@@ -2230,7 +2289,8 @@ export class PdvOrdersService {
         "shift.updated",
         {
           shiftId: postCommit.shiftUpdated.shiftId,
-          expectedCashCents: postCommit.shiftUpdated.expectedCashCents,
+          eventType: "sale",
+          updatedAt: postCommit.shiftUpdated.updatedAt,
         }
       );
     }
@@ -2361,7 +2421,42 @@ export class PdvOrdersService {
 
       const nowIso = new Date().toISOString();
 
-      // 4. LOCK catalog_products (ordenados ASC para evitar deadlocks)
+      // 4. Ordem canônica: LOCK kds_tickets (ORDER BY id ASC) -> kds_ticket_items -> kds_tickets
+      const activeTickets = await tx
+        .select({ id: kdsTickets.id })
+        .from(kdsTickets)
+        .where(
+          and(
+            eq(kdsTickets.tenantId, tenantId),
+            eq(kdsTickets.orderId, lockedOrder.id),
+            sql`${kdsTickets.status} NOT IN ('bumped', 'canceled')`
+          )
+        )
+        .orderBy(asc(kdsTickets.id))
+        .for("update");
+      const canceledTicketIds = activeTickets.map((t) => t.id);
+
+      if (canceledTicketIds.length > 0) {
+        await tx
+          .update(kdsTicketItems)
+          .set({ status: "canceled" })
+          .where(
+            and(
+              eq(kdsTicketItems.tenantId, tenantId),
+              inArray(kdsTicketItems.ticketId, canceledTicketIds),
+              sql`${kdsTicketItems.status} NOT IN ('bumped', 'canceled')`
+            )
+          );
+        await tx
+          .update(kdsTickets)
+          .set({
+            status: "canceled",
+            version: sql`${kdsTickets.version} + 1`,
+          })
+          .where(inArray(kdsTickets.id, canceledTicketIds));
+      }
+
+      // 5. LOCK catalog_products (ordenados ASC para evitar deadlocks)
       const orderItemsList = await tx
         .select()
         .from(orderItems)
@@ -2423,39 +2518,6 @@ export class PdvOrdersService {
           });
           restockedCount += 1;
         }
-      }
-
-      // Cancelar KDS tickets e itens ainda ativos
-      const activeTickets = await tx
-        .select({ id: kdsTickets.id })
-        .from(kdsTickets)
-        .where(
-          and(
-            eq(kdsTickets.tenantId, tenantId),
-            eq(kdsTickets.orderId, lockedOrder.id),
-            sql`${kdsTickets.status} NOT IN ('bumped', 'canceled')`
-          )
-        );
-      const canceledTicketIds = activeTickets.map((t) => t.id);
-
-      if (canceledTicketIds.length > 0) {
-        await tx
-          .update(kdsTicketItems)
-          .set({ status: "canceled" })
-          .where(
-            and(
-              eq(kdsTicketItems.tenantId, tenantId),
-              inArray(kdsTicketItems.ticketId, canceledTicketIds),
-              sql`${kdsTicketItems.status} NOT IN ('bumped', 'canceled')`
-            )
-          );
-        await tx
-          .update(kdsTickets)
-          .set({
-            status: "canceled",
-            version: sql`${kdsTickets.version} + 1`,
-          })
-          .where(inArray(kdsTickets.id, canceledTicketIds));
       }
 
       // Estorno financeiro (sale_payments capturados -> sale_refunds)
@@ -2635,7 +2697,7 @@ export class PdvOrdersService {
             ? {
                 terminalId: openRefundShift.terminalId,
                 shiftId: openRefundShift.id,
-                expectedCashCents: runningExpectedCash,
+                updatedAt: nowIso,
               }
             : null,
         refunds: createdRefunds,
@@ -2664,7 +2726,8 @@ export class PdvOrdersService {
         "shift.updated",
         {
           shiftId: postCommit.shiftUpdated.shiftId,
-          expectedCashCents: postCommit.shiftUpdated.expectedCashCents,
+          eventType: "refund",
+          updatedAt: postCommit.shiftUpdated.updatedAt,
         }
       );
     }

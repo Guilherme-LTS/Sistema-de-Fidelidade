@@ -1,13 +1,18 @@
 import { db } from "../../infra/database/db.js";
 import { tenantUsers, invitations, tenants } from "../../infra/database/schema.js";
 import { eq, and, isNull, sql } from "drizzle-orm";
-import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
+import { AppError, ForbiddenError, NotFoundError } from "../../shared/errors/app-error.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
 import { EmailService } from "../../infra/email/email.service.js";
 import { planLimitService } from "../billing/plan-limit.service.js";
 import { OPERATIONAL_ROLES, type TeamRole } from "../../shared/security/roles.js";
-import { hashPin } from "../../shared/security/pin.js";
+import { hashPinAsync } from "../../shared/security/pin.js";
+
+function sanitizeTenantUser<T extends { pinHash?: string | null }>(u: T) {
+  const { pinHash, ...safe } = u;
+  return { ...safe, hasPin: Boolean(pinHash) };
+}
 
 interface CriarUsuarioDTO {
   name?: string;
@@ -49,8 +54,8 @@ export class UsuariosService {
       }
     }
 
-    const mappedUsuarios = usuarios.map(u => ({
-      ...u,
+    const mappedUsuarios = usuarios.map((u) => ({
+      ...sanitizeTenantUser(u),
       email: u.userId ? emailMap.get(u.userId) : null,
     }));
 
@@ -172,7 +177,7 @@ export class UsuariosService {
       metadata: { alteracoes: data },
     });
 
-    return usuarioAtualizado;
+    return sanitizeTenantUser(usuarioAtualizado);
   }
 
   async alterarStatus(tenantId: string, operatorId: string, id: string, isActive: boolean) {
@@ -206,7 +211,7 @@ export class UsuariosService {
       metadata: {},
     });
 
-    return usuarioAtualizado;
+    return sanitizeTenantUser(usuarioAtualizado);
   }
 
   async excluir(tenantId: string, operatorId: string, id: string) {
@@ -256,7 +261,13 @@ export class UsuariosService {
     throw new NotFoundError("Usuário ou convite não encontrado.");
   }
 
-  async definirPin(tenantId: string, operatorId: string, id: string, pin: string) {
+  async definirPin(
+    tenantId: string,
+    operatorId: string,
+    callerRole: TeamRole,
+    id: string,
+    pin: string
+  ) {
     const usuario = await db.query.tenantUsers.findFirst({
       where: and(eq(tenantUsers.id, id), eq(tenantUsers.tenantId, tenantId), isNull(tenantUsers.deletedAt)),
     });
@@ -265,7 +276,16 @@ export class UsuariosService {
       throw new NotFoundError("Usuário não encontrado.");
     }
 
-    const pinHash = hashPin(pin);
+    if (
+      callerRole === "gerente" &&
+      (usuario.role === "admin" || (usuario.role === "gerente" && usuario.id !== operatorId))
+    ) {
+      throw new ForbiddenError(
+        "Gerentes não podem alterar o PIN de administradores ou de outros gerentes."
+      );
+    }
+
+    const pinHash = await hashPinAsync(pin);
 
     await db
       .update(tenantUsers)
