@@ -7,6 +7,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { useClientes, useClienteComExtrato } from "../hooks/use-clientes"
 import { Cliente, limparCpf } from "../clientes.api"
 import { ClienteModal } from "./cliente-modal"
+import { ConfirmarAcessoModal } from "./confirmar-acesso-modal"
 import { ResgateModal } from "@/features/resgates/components/resgate-modal"
 
 import {
@@ -73,6 +74,7 @@ export function ClientesView() {
   
   // Modal de edição
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [isAcessoOpen, setIsAcessoOpen] = useState(false)
   
   // Resetar página quando a busca mudar
   useEffect(() => {
@@ -149,7 +151,11 @@ export function ClientesView() {
           <span className="text-sm font-semibold text-foreground">Pesquisa e Filtros</span>
         </div>
         
-        <div className="flex items-center gap-3 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full sm:w-auto">
+          <Button variant="outline" size="sm" className="h-9" onClick={() => setIsAcessoOpen(true)}>
+            Confirmar acesso do cliente
+          </Button>
+          <ConfirmarAcessoModal open={isAcessoOpen} onOpenChange={setIsAcessoOpen} />
           <div className="relative w-full sm:w-80">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input

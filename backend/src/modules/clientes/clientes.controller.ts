@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from "fastify";
 import { z } from "zod";
 import { clientesService } from "./clientes.service.js";
+import { consumerSignupService } from "../public/consumer-signup.service.js";
 import { successResponse } from "../../shared/http/response.js";
 
 const listarQuerySchema = z.object({
@@ -17,7 +18,27 @@ const cadastrarBodySchema = z.object({
   }),
 });
 
+const confirmarAcessoBodySchema = z.object({
+  document: z.string().min(11),
+  code: z.string().trim().regex(/^\d{6}$/, "O código deve ter 6 dígitos."),
+  identidadeConferida: z.literal(true, {
+    errorMap: () => ({ message: "Confira um documento com foto do cliente antes de confirmar." }),
+  }),
+});
+
 export class ClientesController {
+  async confirmarAcesso(request: FastifyRequest, _reply: FastifyReply) {
+    const body = confirmarAcessoBodySchema.parse(request.body);
+    const result = await consumerSignupService.confirmAtCounter({
+      tenantId: request.user!.tenantId,
+      operatorId: request.user!.authUserId,
+      document: body.document,
+      code: body.code,
+      ipAddress: request.ip,
+    });
+    return successResponse(result, "Acesso do cliente confirmado.");
+  }
+
   async listar(request: FastifyRequest, reply: FastifyReply) {
     const query = listarQuerySchema.parse(request.query);
     const tenantId = request.user!.tenantId;

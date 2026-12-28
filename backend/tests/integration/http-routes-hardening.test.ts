@@ -183,7 +183,7 @@ describe("HTTP Routes Hardening & LGPD Privacy Integration", () => {
     expect(profile.emailOptIn).toBe(false);
   }, 15000);
 
-  it("omits maskedEmail/maskedPhone PII from public quick-check and recognizes authUserId email verification", async () => {
+  it("omits maskedEmail/maskedPhone PII from public quick-check and does not disclose account/e-mail status", async () => {
     const res = await app.inject({
       method: "GET",
       url: `/public/consumer/quick-check/${TEST_CPF}`,
@@ -192,28 +192,47 @@ describe("HTTP Routes Hardening & LGPD Privacy Integration", () => {
     expect(res.statusCode).toBe(200);
     const json = res.json();
     expect(json.data.contactStatus).toEqual({
-      hasVerifiedEmail: true,
       hasPhone: true,
       whatsappOptIn: true,
-      hasAuthAccount: true,
     });
     expect(json.data.contactStatus.maskedEmail).toBeUndefined();
     expect(json.data.contactStatus.maskedPhone).toBeUndefined();
   }, 15000);
 
-  it("blocks signup account takeover against OTP-verified CPF with a different email", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/public/consumer/signup",
-      payload: {
-        name: "Atacante Teste",
-        cpf: OTP_LEAD_CPF,
-        email: "atacante@evil.com",
-        password: "Password123!",
-      },
-    });
-    expect(res.statusCode).toBe(409);
-    expect(res.json().error?.code).toBe("CONFLICT");
+  it("recuperação de senha responde igual com conta, só com pontos e sem cadastro, sem mostrar o e-mail", async () => {
+    const getUser = vi.spyOn(supabaseAuthGateway.admin, "getUserById").mockResolvedValue({
+      data: { user: { id: AUTH_USER_ID, email: "lucas.privado@example.com" } },
+      error: null,
+    } as never);
+    const reset = vi.spyOn(supabaseAuthGateway, "resetPasswordForEmail").mockResolvedValue(undefined as never);
+    const recover = (identifier: string) =>
+      app.inject({
+        method: "POST",
+        url: "/public/consumer/recover-password",
+        payload: { identifier },
+        remoteAddress: "10.9.0.1",
+      });
+
+    const withAccount = await recover(TEST_CPF);
+    await vi.waitFor(() => expect(reset).toHaveBeenCalledWith("lucas.privado@example.com", expect.any(String)));
+    const pointsOnly = await recover(OTP_LEAD_CPF);
+    const unknown = await recover(buildValidCpf("987123456"));
+    expect(withAccount.statusCode).toBe(200);
+    expect(withAccount.body).not.toContain("@");
+    expect(pointsOnly.body).toBe(withAccount.body);
+    expect(unknown.body).toBe(withAccount.body);
+
+    // Falha do Supabase não pode desfazer o vínculo do login
+    getUser.mockResolvedValue({ data: { user: null }, error: { status: 500, message: "fora do ar" } } as never);
+    const calls = getUser.mock.calls.length;
+    expect((await recover(TEST_CPF)).body).toBe(withAccount.body);
+    await vi.waitFor(() => expect(getUser.mock.calls.length).toBe(calls + 1));
+    const [profile] = await db.select().from(consumerProfiles).where(eq(consumerProfiles.id, PROFILE_ID));
+    expect(profile.authUserId).toBe(AUTH_USER_ID);
+    expect(reset).toHaveBeenCalledTimes(1);
+
+    getUser.mockRestore();
+    reset.mockRestore();
   }, 15000);
 
   it("rejects inactive tenant in tenant quick-check with 403", async () => {

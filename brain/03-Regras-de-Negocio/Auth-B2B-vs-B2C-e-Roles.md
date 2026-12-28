@@ -7,7 +7,7 @@ tags:
   - roles
   - b2b
   - b2c
-updated: 2026-11-23
+updated: 2026-12-28
 summary: Separação entre autenticação de lojistas (B2B) e consumidores (B2C), papéis de equipe e regras de bloqueio por assinatura.
 ---
 
@@ -30,6 +30,23 @@ Tanto os usuários de restaurantes (B2B) quanto os consumidores finais (B2C) aut
 > **⚠️ Regra Crítica de Sessão no Frontend (registrada em `task.md`)**:
 > - O `AuthProvider` B2B **não** deve envolver rotas globais fora do escopo administrativo, para não deslogar sessões de consumidor.
 > - No login do consumidor (`consumer-auth-form.tsx`), sempre executar `supabase.auth.signOut()` explícito antes de injetar a nova sessão (`setSession`) e limpar o cache do React Query (`removeQueries`) para evitar *race conditions* entre sessões antigas e novas.
+
+### Cadastro do consumidor (CPF → login)
+O vínculo entre CPF e login é feito **só pelo backend** (`consumer-signup.service.ts`), nunca pelo gatilho de `auth.users`:
+1. `POST /public/consumer/signup/request-code`: envia código de 6 dígitos ao e-mail (15 min, 5 tentativas). Não informa nada sobre o CPF.
+2. `POST /public/consumer/signup/verify-email`: prova o e-mail. Se o CPF já é cliente de alguma loja, devolve um código para mostrar no caixa (7 dias, 5 tentativas) e o nome da loja.
+3. `POST /clientes/confirmar-acesso` (admin/operador, tela Clientes): o operador confere documento com foto e digita o código. Gera auditoria `CONFIRM_CONSUMER_ACCESS`.
+4. `POST /public/consumer/signup`: cria o login com a senha e vincula o perfil. `POST .../status` informa a etapa.
+
+- **Quem pode confirmar**: só a loja ativa **mais antiga** no histórico do CPF.
+- E-mail verificado pela captação **não** dispensa o caixa.
+- Loja com assinatura vencida não consegue confirmar (`402`), como qualquer outra escrita.
+
+### Privacidade por CPF e consentimento
+- **Loja sem vínculo não vê dados do perfil global**: `GET /clientes/documento/:cpf` e a carteira de cashback devolvem `nome: null` (e nenhum e-mail) enquanto o CPF não for cliente daquela loja. PIN de resgate só é enviado para clientes da loja.
+- **Primeiro vínculo exige `lgpdConsentimento: true`** em pontos e cashback, mesmo que o CPF já exista em outra loja. Depois do vínculo, não se pede de novo.
+- **Consulta pública (`quick-check`) não informa** se o CPF tem conta ou e-mail verificado (`hasAuthAccount` e `hasVerifiedEmail` foram removidos).
+- **Opt-in por canal**: autorizar WhatsApp não autoriza SMS. `sms_opt_in` só muda quando `smsOptIn` vem explícito.
 
 ---
 

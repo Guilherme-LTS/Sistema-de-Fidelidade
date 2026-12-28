@@ -18,7 +18,14 @@ import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatCPF, isValidCPF, getPasswordStrength } from "@/lib/masks"
 import { QuickCheckPanel } from "./quick-check-panel"
-import { Eye, EyeOff, MailCheck, Lock } from "lucide-react"
+import { ConsumerSignupVerification } from "./consumer-signup-verification"
+import {
+  loadPendingSignup,
+  requestConsumerSignupCode,
+  savePendingSignup,
+  type PendingConsumerSignup,
+} from "../consumer-signup.api"
+import { Eye, EyeOff, MailCheck } from "lucide-react"
 import { Checkbox } from "@/components/ui/checkbox"
 
 function extractErrorMessage(err: any): string {
@@ -133,13 +140,15 @@ export function ConsumerAuthForm({ tenantName, tenantSlug }: ConsumerAuthFormPro
 
   const [loading, setLoading] = useState(false)
   const [forgotMode, setForgotMode] = useState(false)
-  const [forgotStatus, setForgotStatus] = useState<"IDLE" | "SUCCESS_EMAIL_SENT" | "POINTS_ONLY">("IDLE")
-  const [forgotMaskedEmail, setForgotMaskedEmail] = useState<string>("")
+  const [forgotStatus, setForgotStatus] = useState<"IDLE" | "SENT">("IDLE")
   const [passwordScore, setPasswordScore] = useState(0)
   const [showPassword, setShowPassword] = useState(false)
   const [showSignupPassword, setShowSignupPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const queryClient = useQueryClient()
+  // Cadastro em andamento: sobrevive a recarregar a página enquanto a pessoa vai ao caixa
+  const [pendingSignup, setPendingSignup] = useState<PendingConsumerSignup | null>(null)
+  useEffect(() => setPendingSignup(loadPendingSignup()), [])
 
   const loginForm = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -193,29 +202,21 @@ export function ConsumerAuthForm({ tenantName, tenantSlug }: ConsumerAuthFormPro
     }
   }
 
+  const updatePendingSignup = (pending: PendingConsumerSignup | null) => {
+    setPendingSignup(pending)
+    savePendingSignup(pending)
+  }
+
   const onSignupSubmit = async (values: SignupFormValues) => {
     setLoading(true)
     try {
-      const res = await api.post<{ success: boolean; data: { session: any } }>("/public/consumer/signup", {
+      const res = await requestConsumerSignupCode({
         name: values.name,
         cpf: values.cpf.replace(/\D/g, ''),
         email: values.email,
-        password: values.password,
+        termsConsent: values.termsConsent,
       })
-
-      if (res.data?.session) {
-        // [FIX] Força a limpeza de qualquer sessão residual antes de injetar a nova
-        await supabase.auth.signOut()
-        await supabase.auth.setSession(res.data.session)
-        // [FIX] Injetamos o token sincronicamente para evitar Race Condition
-        setStoredAccessToken(res.data.session.access_token)
-        queryClient.removeQueries({ queryKey: ["consumer-dashboard"] })
-      } else {
-        throw new Error("Sessão não retornada pelo servidor.")
-      }
-
-      toast.success("Conta criada! Você já pode acessar seu painel.")
-      router.push("/painel")
+      updatePendingSignup({ requestId: res.requestId, maskedEmail: res.maskedEmail, step: "email" })
     } catch (err: any) {
       toast.error(extractErrorMessage(err))
     } finally {
@@ -223,29 +224,23 @@ export function ConsumerAuthForm({ tenantName, tenantSlug }: ConsumerAuthFormPro
     }
   }
 
+  const onSignupSession = async (session: any) => {
+    // [FIX] Força a limpeza de qualquer sessão residual antes de injetar a nova
+    await supabase.auth.signOut()
+    await supabase.auth.setSession(session)
+    // [FIX] Injetamos o token sincronicamente para evitar Race Condition
+    setStoredAccessToken(session.access_token)
+    queryClient.removeQueries({ queryKey: ["consumer-dashboard"] })
+    updatePendingSignup(null)
+    toast.success("Conta criada! Você já pode acessar seu painel.")
+    router.push("/painel")
+  }
+
   const onForgotSubmit = async (values: ForgotFormValues) => {
     setLoading(true)
     try {
-      const res = await api.post<{
-        success: boolean;
-        message?: string;
-        data: {
-          status: "SUCCESS_EMAIL_SENT" | "POINTS_ONLY";
-          message: string;
-          maskedEmail?: string;
-        }
-      }>("/public/consumer/recover-password", {
-        identifier: values.identifier
-      })
-      
-      const payload = res.data;
-      if (payload.status === "POINTS_ONLY") {
-        setForgotStatus("POINTS_ONLY")
-      } else {
-        setForgotStatus("SUCCESS_EMAIL_SENT")
-        setForgotMaskedEmail(payload.maskedEmail || "")
-        toast.success(payload.message || "Link enviado com sucesso!")
-      }
+      await api.post("/public/consumer/recover-password", { identifier: values.identifier })
+      setForgotStatus("SENT")
     } catch (err: any) {
       toast.error(extractErrorMessage(err))
     } finally {
@@ -259,39 +254,24 @@ export function ConsumerAuthForm({ tenantName, tenantSlug }: ConsumerAuthFormPro
         <div className="space-y-4 text-center py-4">
           <div className="flex justify-center mb-4">
             <div className="h-14 w-14 bg-primary/10 rounded-2xl flex items-center justify-center border border-primary/20">
-              {forgotStatus === "SUCCESS_EMAIL_SENT" ? (
-                <MailCheck className="h-7 w-7 text-primary" />
-              ) : (
-                <Lock className="h-7 w-7 text-amber-500" />
-              )}
+              <MailCheck className="h-7 w-7 text-primary" />
             </div>
           </div>
           <h3 className="font-bold text-lg text-foreground">
-            {forgotStatus === "SUCCESS_EMAIL_SENT" ? "E-mail de Recuperação Enviado" : "Senha Não Cadastrada"}
+            Confira seu e-mail
           </h3>
-          {forgotStatus === "SUCCESS_EMAIL_SENT" ? (
-            <p className="text-sm text-muted-foreground leading-relaxed px-2">
-              Enviamos um link para redefinição de senha para o e-mail <strong className="text-foreground font-semibold">{forgotMaskedEmail}</strong>. Verifique sua caixa de entrada e pasta de spam.
-            </p>
-          ) : (
-            <p className="text-sm text-muted-foreground leading-relaxed px-2">
-              Seu CPF possui pontos cadastrados no restaurante, mas você ainda não criou uma senha de acesso. Vá na aba <strong className="text-foreground font-semibold">&quot;Criar Conta&quot;</strong> para cadastrar sua senha.
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground leading-relaxed px-2">
+            Se houver uma conta com esses dados, o link para redefinir a senha chega em alguns minutos. Olhe também a pasta de spam. Se você só tem pontos e ainda não criou uma senha, use a aba <strong className="text-foreground font-semibold">Criar Conta</strong>.
+          </p>
           <Button 
             type="button" 
             className="w-full mt-6" 
             onClick={() => {
               setForgotMode(false)
-              const oldStatus = forgotStatus
               setForgotStatus("IDLE")
-              setForgotMaskedEmail("")
-              if (oldStatus === "POINTS_ONLY") {
-                handleTabChange("signup")
-              }
             }}
           >
-            {forgotStatus === "POINTS_ONLY" ? "Ir para Criar Conta" : "Voltar para o login"}
+            Voltar para o login
           </Button>
         </div>
       )
@@ -414,7 +394,16 @@ export function ConsumerAuthForm({ tenantName, tenantSlug }: ConsumerAuthFormPro
       </TabsContent>
 
       <TabsContent value="signup" className="space-y-4 mt-0">
-        <form onSubmit={signupForm.handleSubmit(onSignupSubmit)} className="space-y-4">
+        {pendingSignup && (
+          <ConsumerSignupVerification
+            pending={pendingSignup}
+            password={signupForm.getValues("password")}
+            onChange={updatePendingSignup}
+            onCancel={() => updatePendingSignup(null)}
+            onSession={onSignupSession}
+          />
+        )}
+        <form onSubmit={signupForm.handleSubmit(onSignupSubmit)} className={pendingSignup ? "hidden" : "space-y-4"}>
           <div className="space-y-2">
             <Label htmlFor="signup-cpf">CPF</Label>
             <Input

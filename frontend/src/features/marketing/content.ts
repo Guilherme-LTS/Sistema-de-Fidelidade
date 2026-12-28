@@ -107,6 +107,6 @@ export const FAQ_COBRANCA_EXTRA: Pergunta[] = [
 export const FAQ_DADOS: Pergunta[] = [
   {
     q: "Como ficam os dados dos meus clientes?",
-    a: "No primeiro cadastro do CPF, sua equipe confirma o consentimento do cliente. Ele pode parar de receber promoções quando quiser.",
+    a: "No primeiro cadastro de cada cliente, sua equipe confirma o consentimento do cliente. Ele pode parar de receber promoções quando quiser.",
   },
 ]

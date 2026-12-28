@@ -12,6 +12,11 @@ export async function clientesRoutes(app: FastifyInstance) {
 
   app.get("/", clientesController.listar);
   app.post("/", clientesController.cadastrar);
+  app.post(
+    "/confirmar-acesso",
+    { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
+    clientesController.confirmarAcesso
+  );
   app.get("/:document/saldo", clientesController.saldo);
   app.get("/documento/:document", clientesController.buscarPorCpf);
 }

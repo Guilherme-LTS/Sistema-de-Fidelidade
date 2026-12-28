@@ -3,6 +3,7 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import { corsConfig } from "./config/cors.js";
+import { AppError } from "./shared/errors/app-error.js";
 import { setupErrorHandler } from "./shared/errors/error-handler.js";
 import { successResponse } from "./shared/http/response.js";
 
@@ -50,12 +51,12 @@ await app.register(rateLimit, {
     );
   },
   errorResponseBuilder: (_req, context) => {
-    return {
-      error: {
-        code: "TOO_MANY_REQUESTS",
-        message: `Muitas requisições enviadas. Limite de ${context.max} requisições por minuto excedido. Tente novamente em ${context.after}.`,
-      },
-    };
+    // O plugin lança este valor: sem ser AppError, o handler global responderia 500
+    return new AppError(
+      `Muitas requisições enviadas. Limite de ${context.max} requisições por minuto excedido. Tente novamente em ${context.after}.`,
+      429,
+      "TOO_MANY_REQUESTS"
+    );
   },
 });
 

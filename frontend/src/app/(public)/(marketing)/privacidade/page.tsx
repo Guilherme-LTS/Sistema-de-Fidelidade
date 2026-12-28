@@ -79,7 +79,7 @@ const secoes: LegalSection[] = [
           <strong>O que nos permite usar seus dados em cada caso:</strong>
         </p>
         <ul>
-          <li>Primeiro cadastro do seu CPF no Pontus: seu consentimento.</li>
+          <li>Seu primeiro cadastro em cada estabelecimento: seu consentimento.</li>
           <li>Sua conta, a assinatura e os avisos do programa: o contrato com você.</li>
           <li>Campanhas por e-mail: legítimo interesse do estabelecimento em falar com quem já é cliente dele.</li>
           <li>Contato por WhatsApp: sua autorização.</li>
@@ -100,8 +100,8 @@ const secoes: LegalSection[] = [
           estabelecimentos em que a pessoa participa, os saldos e os prêmios disponíveis.
         </p>
         <p>
-          A consulta também informa se há e-mail, telefone, conta criada e autorização para WhatsApp, mas não mostra o contato nem o nome
-          completo. Na recuperação de senha, aparece só uma parte do e-mail. O número de tentativas é limitado.
+          A consulta também informa se há telefone cadastrado e autorização para WhatsApp, mas não mostra o contato, o nome completo nem se existe
+          uma conta. O número de tentativas é limitado.
         </p>
       </>
     ),
@@ -112,8 +112,8 @@ const secoes: LegalSection[] = [
     conteudo: (
       <>
         <p>
-          Cada estabelecimento vê os dados dos clientes do programa dele. Se você já tem cadastro no Pontus, um estabelecimento novo que digitar
-          seu CPF vê seu nome e pode incluir você no programa dele.
+          Cada estabelecimento vê os dados dos clientes do programa dele. Um estabelecimento novo só vê seu nome depois que você
+          aceita entrar no programa dele.
         </p>
         <p>Também usamos fornecedores que tratam dados para manter o serviço funcionando:</p>
         <ul>

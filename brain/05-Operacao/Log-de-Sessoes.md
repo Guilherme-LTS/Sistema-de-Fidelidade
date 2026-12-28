@@ -16,10 +16,24 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-28 — Novo cadastro do consumidor em etapas
+- Cadastro em etapas com código por e-mail e, para CPF com histórico, confirmação no caixa da loja mais antiga (`consumer-signup.service.ts`, tabela `consumer_signup_requests`, modal em Clientes).
+- Gatilho `handle_new_user` deixa de criar ou vincular perfil de consumidor (`0013`). **Migrations 0012 e 0013 aplicadas em produção**; ver [[05-Operacao/Dividas-Tecnicas-e-Auditorias]].
+- Limite de requisições (`@fastify/rate-limit`) voltou a responder `429`; respondia `500`.
+- Recuperação de senha passou a responder sempre a mesma mensagem e não altera mais o vínculo do login.
+- Testes: `consumer-signup-takeover.test.ts`. Página de Privacidade do site ajustada ao novo comportamento.
+
+## 2026-12-28 — Privacidade por CPF, consentimento no vínculo e opt-in de SMS
+- Consulta pública por CPF sem `hasAuthAccount`/`hasVerifiedEmail`; loja sem vínculo não recebe nome nem e-mail (`clientes.service.ts`, `cashback.service.ts`); PIN de resgate só para clientes da loja.
+- Consentimento LGPD obrigatório no primeiro vínculo em `transacoes.service.ts` e `cashback.service.ts`, com ajuste nas telas de lançamento e de cashback.
+- `captacao.service.ts` não grava mais `sms_opt_in` quando só WhatsApp foi autorizado.
+- `ON CONFLICT` de `customers` passou a citar o predicado do índice parcial (falhava em banco criado por `drizzle-kit push`; em produção há também um índice único não parcial).
+- Testes: `cpf-privacy-and-consent.test.ts`.
+
 ## 2026-12-28 — Proposta do Site V2 (`feat/site-institucional`)
 - **Feedback do fundador**: textos confusos e longos, poucos elementos visuais, planos extensos e navegação que mistura páginas com rolagem.
 - **Entregue**: diagnóstico medido, estudo de referências e protótipo navegável em [[04-Produto-e-Design/Site-V2-Proposta-UI-UX]]. Aprovado pelo fundador.
-- **Implementado**: sete páginas (novas: `/recursos`, `/simulador`, `/duvidas`), menu só com páginas, planos em dois cartões, ilustrações próprias e nova imagem de compartilhamento. Rotas, sitemap e middleware atualizados. Regressão em [[05-Operacao/QA-Site-Institucional]]. Sem commit.
+- **Implementado**: sete páginas (novas: `/recursos`, `/simulador`, `/duvidas`), menu só com páginas, planos em dois cartões, ilustrações próprias e nova imagem de compartilhamento. Rotas, sitemap e middleware atualizados. Regressão em [[05-Operacao/QA-Site-Institucional]].
 
 ## 2026-12-28 — Fechamento do QA do site (`feat/site-institucional`)
 - **Decisões do fundador**: lançar só o site a partir da `main`; Termos e Privacidade redigidos pela IA; e-mail e WhatsApp pessoais como contato provisório; Vercel no plano grátis por enquanto.
