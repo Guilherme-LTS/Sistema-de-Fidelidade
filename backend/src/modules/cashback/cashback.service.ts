@@ -359,6 +359,14 @@ export class CashbackService {
       .limit(1);
 
     if (!customer) {
+      // O aceite dado a outra loja não vale para esta: o primeiro vínculo sempre exige consentimento.
+      if (params.lgpdConsentimento !== true) {
+        throw new AppError(
+          "Cliente ainda não vinculado a este estabelecimento. Para continuar, é necessário o aceite da LGPD.",
+          400
+        );
+      }
+
       const [createdCustomer] = await tx
         .insert(customers)
         .values({
@@ -481,21 +489,17 @@ export class CashbackService {
       )
       .limit(1);
 
-    const verifiedEmail =
-      (profile.contactEmail && profile.emailVerifiedAt) || profile.authUserId
-        ? await this.resolveConsumerEmail(profile)
-        : null;
-
     if (!customer) {
+      // Sem vínculo com esta loja: não expor nome nem e-mail do perfil global.
       return {
         status: "global_only" as const,
         customer: {
           id: null,
-          nome: profile.name,
+          nome: null,
           document: profile.document,
         },
-        hasVerifiedEmail: Boolean(verifiedEmail),
-        maskedEmail: verifiedEmail ? maskEmail(verifiedEmail) : null,
+        hasVerifiedEmail: false,
+        maskedEmail: null,
         availableCents: 0,
         pendingCents: 0,
         expiringSoonCents: 0,
@@ -507,6 +511,11 @@ export class CashbackService {
         settings,
       };
     }
+
+    const verifiedEmail =
+      (profile.contactEmail && profile.emailVerifiedAt) || profile.authUserId
+        ? await this.resolveConsumerEmail(profile)
+        : null;
 
     const nowIso = new Date().toISOString();
     const reminderDays = settings.expiringReminderDays || 7;
@@ -624,7 +633,18 @@ export class CashbackService {
       }),
     ]);
 
-    if (!tenant || !profile) {
+    const customer =
+      profile &&
+      (await db.query.customers.findFirst({
+        where: and(
+          eq(customers.tenantId, tenantId),
+          eq(customers.consumerProfileId, profile.id),
+          isNull(customers.deletedAt)
+        ),
+        columns: { id: true },
+      }));
+
+    if (!tenant || !profile || !customer) {
       throw new NotFoundError("Cliente ou estabelecimento não encontrado.");
     }
 

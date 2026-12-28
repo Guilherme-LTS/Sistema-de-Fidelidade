@@ -67,6 +67,14 @@ export async function cadastrarCliente(input: { nome?: string; document: string;
   return response.data
 }
 
+export async function confirmarAcessoCliente(input: { document: string; code: string; identidadeConferida: boolean }) {
+  const response = await api.post<{ success: boolean; data: { nome: string | null; maskedEmail: string } }>(
+    "/clientes/confirmar-acesso",
+    input
+  )
+  return response.data
+}
+
 export async function buscarClientePorCpf(cpf: string): Promise<Cliente | null> {
   const cpfLimpo = limparCpf(cpf)
   if (cpfLimpo.length !== 11) return null

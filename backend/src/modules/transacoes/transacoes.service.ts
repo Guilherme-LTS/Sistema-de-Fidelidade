@@ -68,17 +68,17 @@ export class TransacoesService {
     let cliente: any = await clientesService.buscarPorCpf(input.tenantId, cleanedDoc);
 
     if (!cliente) {
-      // 1. Tenta buscar na base global de clientes (já aceitou LGPD na plataforma)
+      // O aceite dado a outra loja não vale para esta: o primeiro vínculo sempre exige consentimento.
+      if (input.lgpdConsentimento !== true) {
+        throw new AppError("Cliente ainda não vinculado a este estabelecimento. Para continuar, é necessário o aceite da LGPD.");
+      }
+
       const perfilGlobal = await clientesService.buscarPerfilGlobalPorCpf(cleanedDoc);
 
       if (perfilGlobal) {
-        // Se existe globalmente, vincula o cliente ao restaurante automaticamente
+        // Se existe globalmente, vincula o cliente ao restaurante
         cliente = await clientesService.vincularPerfilExistente(input.tenantId, perfilGlobal, input.authUserId);
       } else {
-        // 2. Não existe globalmente, precisamos do aceite da LGPD para criar o perfil
-        if (input.lgpdConsentimento !== true) {
-          throw new AppError("Cliente não encontrado na base. Para cadastrá-lo, é necessário o aceite da LGPD.");
-        }
         cliente = await clientesService.cadastrarCliente(input.tenantId, input.authUserId || "SISTEMA", {
           document: cleanedDoc,
           nome: input.nome, // O nome agora é 100% opcional, o próprio cliente preencherá no portal

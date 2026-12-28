@@ -238,7 +238,7 @@ export function CashbackAdminView() {
       toast.error("Informe o valor total da compra.")
       return
     }
-    if (wallet.status === "not_found" && !lgpdAccepted) {
+    if (wallet.status !== "local" && !lgpdAccepted) {
       toast.error("Confirme o aceite da LGPD para cadastrar o novo cliente.")
       return
     }
@@ -268,10 +268,8 @@ export function CashbackAdminView() {
         idempotencyKey,
         pinCode: requiresPin ? pinCode.trim() : undefined,
         nome:
-          wallet.status === "not_found" || (wallet.status === "global_only" && !wallet.customer?.nome)
-            ? newCustomerName.trim() || undefined
-            : undefined,
-        lgpdConsentimento: wallet.status === "not_found" ? lgpdAccepted : undefined,
+          wallet.status !== "local" ? newCustomerName.trim() || undefined : undefined,
+        lgpdConsentimento: wallet.status !== "local" ? lgpdAccepted : undefined,
       })
 
       setLastResult(res)
@@ -495,21 +493,9 @@ export function CashbackAdminView() {
                     </div>
                   )}
 
-                  {wallet.status === "global_only" && !wallet.customer?.nome && (
-                    <div className="rounded-lg border border-border bg-background p-3 text-xs space-y-2">
-                      <p className="font-semibold text-foreground">Cliente encontrado na rede Pontus</p>
-                      <Input
-                        placeholder="Nome do cliente (opcional)"
-                        value={newCustomerName}
-                        onChange={(e) => setNewCustomerName(e.target.value)}
-                        className="bg-background h-9 text-xs"
-                      />
-                    </div>
-                  )}
-
-                  {wallet.status === "not_found" && (
+                  {wallet.status !== "local" && (
                     <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 space-y-2">
-                      <p className="font-semibold">CPF novo na base Pontus</p>
+                      <p className="font-semibold">Primeira compra neste estabelecimento</p>
                       <Input
                         placeholder="Nome do cliente (opcional)"
                         value={newCustomerName}

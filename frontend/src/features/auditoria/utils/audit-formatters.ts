@@ -3,6 +3,7 @@ export const actionTranslations: Record<string, string> = {
   LOGOUT: "Logout do Sistema",
   CREATE_CUSTOMER: "Cadastro de Cliente",
   LINK_GLOBAL_CUSTOMER: "Vínculo de Cliente Existente",
+  CONFIRM_CONSUMER_ACCESS: "Acesso do Cliente Confirmado no Caixa",
   UPDATE_CUSTOMER: "Atualização de Cliente",
   DELETE_CUSTOMER: "Exclusão de Cliente",
   ADD_POINTS: "Lançamento de Pontos",

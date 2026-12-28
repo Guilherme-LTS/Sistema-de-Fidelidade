@@ -6,7 +6,17 @@ import { eq, sql, and, desc, inArray } from "drizzle-orm";
 import { successResponse, errorResponse } from "../../shared/http/response.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
-import { maskEmail } from "../captacao/otp.utils.js";
+import { consumerSignupService } from "./consumer-signup.service.js";
+
+const signupRequestSchema = z.object({
+  name: z.string().trim().min(3).max(255),
+  cpf: z.string().min(11).max(20),
+  email: z.string().trim().email().max(255),
+  termsConsent: z.literal(true),
+});
+const signupStatusSchema = z.object({ requestId: z.string().uuid() });
+const signupVerifySchema = signupStatusSchema.extend({ code: z.string().trim().regex(/^\d{6}$/) });
+const signupCompleteSchema = signupStatusSchema.extend({ password: z.string().min(6) });
 
 export async function publicRoutes(app: FastifyInstance) {
   app.get("/tenants/:slug", async (request, reply) => {
@@ -80,12 +90,8 @@ export async function publicRoutes(app: FastifyInstance) {
       const [profile] = await db
         .select({
           id: consumerProfiles.id,
-          authUserId: consumerProfiles.authUserId,
           name: consumerProfiles.name,
-          contactEmail: consumerProfiles.contactEmail,
-          emailVerifiedAt: consumerProfiles.emailVerifiedAt,
           phone: consumerProfiles.phone,
-          phoneVerifiedAt: consumerProfiles.phoneVerifiedAt,
           whatsappOptIn: consumerProfiles.whatsappOptIn,
         })
         .from(consumerProfiles)
@@ -242,12 +248,8 @@ export async function publicRoutes(app: FastifyInstance) {
       return successResponse({
         firstName,
         contactStatus: {
-          hasVerifiedEmail: Boolean(
-            (profile.contactEmail && profile.emailVerifiedAt) || profile.authUserId
-          ),
           hasPhone: Boolean(profile.phone && profile.phone.trim() !== ""),
           whatsappOptIn: Boolean(profile.whatsappOptIn),
-          hasAuthAccount: Boolean(profile.authUserId),
         },
         memberships: membershipsWithOffers,
       });
@@ -309,12 +311,8 @@ export async function publicRoutes(app: FastifyInstance) {
       const [profile] = await db
         .select({
           id: consumerProfiles.id,
-          authUserId: consumerProfiles.authUserId,
           name: consumerProfiles.name,
-          contactEmail: consumerProfiles.contactEmail,
-          emailVerifiedAt: consumerProfiles.emailVerifiedAt,
           phone: consumerProfiles.phone,
-          phoneVerifiedAt: consumerProfiles.phoneVerifiedAt,
           whatsappOptIn: consumerProfiles.whatsappOptIn,
         })
         .from(consumerProfiles)
@@ -450,12 +448,8 @@ export async function publicRoutes(app: FastifyInstance) {
         },
         rewards: activeRewards,
         contactStatus: {
-          hasVerifiedEmail: Boolean(
-            (profile.contactEmail && profile.emailVerifiedAt) || profile.authUserId
-          ),
           hasPhone: Boolean(profile.phone && profile.phone.trim() !== ""),
           whatsappOptIn: Boolean(profile.whatsappOptIn),
-          hasAuthAccount: Boolean(profile.authUserId),
         },
         bonusOffers: bonusSettingsRow
           ? {
@@ -547,136 +541,35 @@ export async function publicRoutes(app: FastifyInstance) {
     }
   });
 
-  app.post("/consumer/signup", {
-    config: {
-      rateLimit: {
-        max: 10,
-        timeWindow: "1 minute",
-      },
-    },
-  }, async (request, reply) => {
-    const signupSchema = z.object({
-      name: z.string().min(3),
-      cpf: z.string().min(11),
-      email: z.string().email(),
-      password: z.string().min(6),
-    });
+  // Cadastro do consumidor em etapas: código por e-mail -> (se o CPF tem histórico) confirmação no caixa -> senha.
+  const signupRateLimit = (max: number) => ({ config: { rateLimit: { max, timeWindow: "1 minute" } } });
 
-    const parsed = signupSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.status(400).send(errorResponse("Dados inválidos.", "VALIDATION_ERROR"));
-    }
+  app.post("/consumer/signup/request-code", signupRateLimit(5), async (request) => {
+    const body = signupRequestSchema.parse(request.body);
+    return successResponse(
+      await consumerSignupService.requestCode({
+        name: body.name,
+        cpf: body.cpf,
+        email: body.email,
+        ipAddress: request.ip,
+        userAgent: request.headers["user-agent"],
+      })
+    );
+  });
 
-    const { name, cpf, email, password } = parsed.data;
-    const cpfValidation = validateAndCleanCPF(cpf);
-    if (!cpfValidation.isValid) {
-      return reply.status(400).send(errorResponse(cpfValidation.error || "CPF inválido.", "VALIDATION_ERROR"));
-    }
-    const document = cpfValidation.cleaned;
+  app.post("/consumer/signup/verify-email", signupRateLimit(10), async (request) => {
+    const body = signupVerifySchema.parse(request.body);
+    return successResponse(await consumerSignupService.verifyEmail(body));
+  });
 
-    let createdUserId: string | undefined;
+  app.post("/consumer/signup/status", signupRateLimit(20), async (request) => {
+    const { requestId } = signupStatusSchema.parse(request.body);
+    return successResponse(await consumerSignupService.getStatus(requestId));
+  });
 
-    try {
-      // 0. Preventiva: Verificar se o CPF já existe E JÁ TEM LOGIN ATIVO ou E-MAIL VERIFICADO por OTP
-      const normalizedEmail = email.trim().toLowerCase();
-      const [existingProfile] = await db
-        .select({
-          id: consumerProfiles.id,
-          authUserId: consumerProfiles.authUserId,
-          contactEmail: consumerProfiles.contactEmail,
-          emailVerifiedAt: consumerProfiles.emailVerifiedAt,
-        })
-        .from(consumerProfiles)
-        .where(eq(consumerProfiles.document, document))
-        .limit(1);
-
-      if (existingProfile && existingProfile.authUserId) {
-        const { data: { user: existingAuthUser }, error: checkAuthErr } = await supabaseAuthGateway.admin.getUserById(existingProfile.authUserId);
-        if (!checkAuthErr && existingAuthUser) {
-          return reply.status(409).send(errorResponse("Já existe uma conta vinculada a este CPF.", "CONFLICT"));
-        }
-        // Se o usuário do Supabase Auth não existe mais (ID órfão), limpa a referência para permitir o novo vínculo
-        await db.update(consumerProfiles)
-          .set({ authUserId: null, updatedAt: new Date().toISOString() })
-          .where(eq(consumerProfiles.id, existingProfile.id));
-      }
-
-      if (
-        existingProfile &&
-        existingProfile.contactEmail &&
-        existingProfile.emailVerifiedAt &&
-        existingProfile.contactEmail.toLowerCase() !== normalizedEmail
-      ) {
-        return reply.status(409).send(
-          errorResponse(
-            "Este CPF já possui um e-mail verificado cadastrado. Utilize o mesmo e-mail para criar sua senha ou entre em contato com o suporte.",
-            "CONFLICT"
-          )
-        );
-      }
-
-      // 1. Create user via Supabase Admin (bypassing email confirmation)
-      const { data: { user }, error: createError } = await supabaseAuthGateway.admin.createUser({
-        email,
-        password,
-        email_confirm: true,
-        user_metadata: {
-          isConsumer: 'true',
-          name,
-          document,
-        }
-      });
-
-      if (createError) {
-        const msg = createError.message?.toLowerCase() || "";
-        if (
-          msg.includes("already registered") ||
-          msg.includes("already exists") ||
-          msg.includes("already been registered")
-        ) {
-          return reply.status(409).send(errorResponse("O e-mail informado já está em uso.", "CONFLICT"));
-        }
-        throw createError;
-      }
-
-      if (user) {
-        createdUserId = user.id;
-
-        // Update the consumer profile created by the trigger to store LGPD consent & contact_email
-        const nowIso = new Date().toISOString();
-        await db.update(consumerProfiles)
-          .set({
-            contactEmail: email.trim().toLowerCase(),
-            emailVerifiedAt: nowIso,
-            emailOptIn: true,
-            lgpdConsent: true,
-            consentDate: nowIso,
-            consentIp: request.ip,
-            consentUserAgent: request.headers['user-agent'] || null,
-            updatedAt: nowIso,
-          })
-          .where(eq(consumerProfiles.authUserId, user.id));
-      }
-
-      // 2. The DB Trigger (handle_new_user) will create the consumer_profiles entry automatically.
-      
-      // 3. Sign in to generate a session to return to the frontend
-      const sessionData = await supabaseAuthGateway.signIn(email, password);
-      
-      return successResponse(sessionData);
-    } catch (error: any) {
-      request.log.error(error);
-      // Clean up user se ocorreu alguma falha logo após a criação (ex: Trigger falhou por outro motivo)
-      if (createdUserId) {
-        await supabaseAuthGateway.admin.deleteUser(createdUserId).catch(() => {});
-      }
-      
-      if (error.code === '23505' && error.constraint === 'consumer_profiles_document_unique') {
-         return reply.status(409).send(errorResponse("Já existe uma conta vinculada a este CPF.", "CONFLICT"));
-      }
-      
-      return reply.status(500).send(errorResponse("Erro interno ao processar o cadastro.", "INTERNAL_ERROR"));
-    }
+  app.post("/consumer/signup", signupRateLimit(10), async (request) => {
+    const body = signupCompleteSchema.parse(request.body);
+    return successResponse(await consumerSignupService.complete(body));
   });
 
   app.post("/consumer/recover-password", {
@@ -696,89 +589,49 @@ export async function publicRoutes(app: FastifyInstance) {
       return reply.status(400).send(errorResponse("Dados inválidos.", "VALIDATION_ERROR"));
     }
 
+    // Resposta única: quem digita um CPF ou e-mail não descobre se há conta, pontos ou qual é o e-mail.
     const { identifier } = parsed.data;
-    let email = identifier.includes("@") ? identifier : null;
-    let hasPointsOnly = false;
-    let hasAccount = false;
-
-    const numericIdentifier = identifier.replace(/\D/g, "");
-    if (numericIdentifier.length === 11 || (!identifier.includes("@") && numericIdentifier.length > 0)) {
-      const cpfValidation = validateAndCleanCPF(numericIdentifier);
+    const isEmail = identifier.includes("@");
+    let document = "";
+    if (!isEmail) {
+      const cpfValidation = validateAndCleanCPF(identifier);
       if (!cpfValidation.isValid) {
         return reply.status(400).send(errorResponse(cpfValidation.error || "CPF inválido.", "VALIDATION_ERROR"));
       }
-
-      try {
-        const [profile] = await db
-          .select({ id: consumerProfiles.id, authUserId: consumerProfiles.authUserId })
-          .from(consumerProfiles)
-          .where(eq(consumerProfiles.document, cpfValidation.cleaned))
-          .limit(1);
-
-        if (profile) {
-          if (profile.authUserId) {
-            const { data: { user }, error: adminError } = await supabaseAuthGateway.admin.getUserById(profile.authUserId);
-            if (!adminError && user && user.email) {
-              email = user.email;
-              hasAccount = true;
-            } else {
-              // Se o authUserId for um registro órfão (usuário deletado do Supabase), auto-corrige e trata como POINTS_ONLY
-              await db.update(consumerProfiles)
-                .set({ authUserId: null, updatedAt: new Date().toISOString() })
-                .where(eq(consumerProfiles.id, profile.id));
-              hasPointsOnly = true;
-            }
-          } else {
-            hasPointsOnly = true;
-          }
-        }
-      } catch (error) {
-        request.log.error(error);
-      }
-    } else if (email) {
-      // Consulta direta parametrizada em auth.users (evita listUsers() sem paginação)
-      try {
-        const result = await db.execute<{ email: string }>(
-          sql`SELECT email FROM auth.users WHERE lower(email) = lower(${email}) LIMIT 1`
-        );
-        if (result.rows && result.rows.length > 0 && result.rows[0].email) {
-          email = result.rows[0].email;
-          hasAccount = true;
-        }
-      } catch (error) {
-        request.log.error(error);
-      }
+      document = cpfValidation.cleaned;
     }
 
-    // Se temos um e-mail válido e o perfil existe, disparamos a recuperação real
-    if (hasAccount && email && email.includes("@")) {
-      try {
+    const sendRecoveryLink = async () => {
+      let email: string | undefined;
+      if (isEmail) {
+        // Consulta direta parametrizada em auth.users (evita listUsers() sem paginação)
+        const result = await db.execute<{ email: string }>(
+          sql`SELECT email FROM auth.users WHERE lower(email) = lower(${identifier.trim()}) LIMIT 1`
+        );
+        email = result.rows[0]?.email;
+      } else {
+        const [profile] = await db
+          .select({ authUserId: consumerProfiles.authUserId })
+          .from(consumerProfiles)
+          .where(eq(consumerProfiles.document, document))
+          .limit(1);
+        if (profile?.authUserId) {
+          const { data, error } = await supabaseAuthGateway.admin.getUserById(profile.authUserId);
+          if (error && error.status !== 404) throw error;
+          email = data?.user?.email;
+        }
+      }
+      if (email) {
         const redirectTo = `${process.env.FRONTEND_URL || "http://localhost:3000"}/alterar-senha`;
         await supabaseAuthGateway.resetPasswordForEmail(email, redirectTo);
-        
-        return successResponse({
-          status: "SUCCESS_EMAIL_SENT",
-          message: "Link de redefinição de senha enviado com sucesso.",
-          maskedEmail: maskEmail(email),
-        });
-      } catch (e) {
-        request.log.error(e);
-        return reply.status(500).send(errorResponse("Erro ao enviar e-mail de recuperação.", "INTERNAL_ERROR"));
       }
-    }
+    };
+    // Sem await: o tempo de resposta também não revela se a conta existe.
+    void sendRecoveryLink().catch((error) => request.log.error(error));
 
-    if (hasPointsOnly) {
-      return successResponse({
-        status: "POINTS_ONLY",
-        message: "Seu CPF possui pontos cadastrados, mas você ainda não criou uma senha de acesso. Vá na aba 'Criar Conta' para cadastrar sua senha.",
-      });
-    }
-
-    // Como a verificação por CPF já é pública por design na aplicação (aba "Pontos"),
-    // podemos retornar 404 de forma amigável se não encontrarmos nada
-    return reply.status(404).send(errorResponse(
-      "Nenhuma conta ou pontos encontrados para este CPF/E-mail. Verifique os dados ou crie uma conta.",
-      "NOT_FOUND"
-    ));
+    return successResponse({
+      status: "SUCCESS_EMAIL_SENT",
+      message: "Se houver uma conta com esses dados, enviaremos um link para redefinir a senha.",
+    });
   });
 }

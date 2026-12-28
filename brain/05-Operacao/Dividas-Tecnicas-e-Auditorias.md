@@ -5,7 +5,7 @@ tags:
   - operacao
   - auditoria
   - divida-tecnica
-updated: 2026-11-24
+updated: 2026-12-28
 summary: Estado real e atualizado das dívidas técnicas após a revisão de regressão de 2026-11-24.
 ---
 
@@ -25,6 +25,10 @@ Relacionado: [[00-INDEX]] | [[02-Infra-e-Integracoes/Supabase-DB-RLS-Storage]] |
 ---
 
 ## 🔴 Pendências Reais em Aberto
+
+### 0. Publicação do novo cadastro do consumidor
+- **Ordem obrigatória**: (1) aplicar `0012_add_consumer_signup_requests.sql`; (2) publicar backend e frontend; (3) aplicar `0013_consumer_signup_no_cpf_autolink.sql`. Aplicar a `0013` antes quebra o cadastro antigo.
+- Demais achados ficam fora deste repositório, que é público. Não descrever aqui falhas ainda sem correção.
 
 ### 1. Defesa em Profundidade com RLS Real (`APP_DATABASE_URL`) — *P1*
 - Hoje o isolamento multi-tenant funciona 100% via filtros `WHERE tenant_id = ...` no código, mas a conexão `DATABASE_URL` usa o role `postgres` (`rolbypassrls = true`) e `withTenantTransaction` (`appDb`) não é chamado nas rotas.
