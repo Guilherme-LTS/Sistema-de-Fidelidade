@@ -887,7 +887,8 @@ export class CaptacaoService {
           phone: normalizedPhone.e164,
           whatsappOptIn: true,
           whatsappOptInAt: nowIso,
-          smsOptIn: input.smsOptIn ?? true,
+          // Autorizar WhatsApp não autoriza SMS: só grava o que foi informado explicitamente.
+          ...(typeof input.smsOptIn === "boolean" ? { smsOptIn: input.smsOptIn } : {}),
           lgpdConsent: true,
           consentDate: profile.consentDate || nowIso,
           updatedAt: nowIso,
@@ -1022,7 +1023,6 @@ export class CaptacaoService {
               phone: normalizedPhoneE164,
               whatsappOptIn: true,
               whatsappOptInAt: nowIso,
-              smsOptIn: true,
               updatedAt: nowIso,
             })
             .where(eq(consumerProfiles.id, profile.id));

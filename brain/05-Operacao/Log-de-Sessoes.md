@@ -4,7 +4,7 @@ tags:
   - pontus
   - operacao
   - changelog
-updated: 2026-12-26
+updated: 2026-12-28
 summary: Registro cronológico enxuto do que foi feito em cada sessão de desenvolvimento com IA.
 ---
 
@@ -15,6 +15,20 @@ Relacionado: [[00-INDEX]]
 > **Instrução para IA:** Ao finalizar uma implementação relevante, adicione uma entrada curta no topo desta lista com data, resumo do que mudou e arquivos principais afetados.
 
 ---
+
+## 2026-12-28 — Novo cadastro do consumidor em etapas
+- Cadastro em etapas com código por e-mail e, para CPF com histórico, confirmação no caixa da loja mais antiga (`consumer-signup.service.ts`, tabela `consumer_signup_requests`, modal em Clientes).
+- Gatilho `handle_new_user` deixa de criar ou vincular perfil de consumidor (`0013`). **Migrations 0012 e 0013 escritas, não aplicadas**; ordem em [[05-Operacao/Dividas-Tecnicas-e-Auditorias]].
+- Limite de requisições (`@fastify/rate-limit`) voltou a responder `429`; respondia `500`.
+- Recuperação de senha passou a responder sempre a mesma mensagem e não altera mais o vínculo do login.
+- Testes: `consumer-signup-takeover.test.ts`.
+
+## 2026-12-28 — Privacidade por CPF, consentimento no vínculo e opt-in de SMS
+- Consulta pública por CPF sem `hasAuthAccount`/`hasVerifiedEmail`; loja sem vínculo não recebe nome nem e-mail (`clientes.service.ts`, `cashback.service.ts`); PIN de resgate só para clientes da loja.
+- Consentimento LGPD obrigatório no primeiro vínculo em `transacoes.service.ts` e `cashback.service.ts`, com ajuste nas telas de lançamento e de cashback.
+- `captacao.service.ts` não grava mais `sms_opt_in` quando só WhatsApp foi autorizado.
+- `ON CONFLICT` de `customers` passou a citar o predicado do índice parcial (falhava em banco criado por `drizzle-kit push`; em produção há também um índice único não parcial).
+- Testes: `cpf-privacy-and-consent.test.ts`.
 
 ## 2026-12-26 — Implementação Completa do Sistema de Cashback Closed-Loop (`feat/sistema-cashback`)
 - **Banco & RLS (`backend/drizzle/0011_add_cashback_module.sql`)**:

@@ -136,6 +136,7 @@ export class ClientesService {
         consumerProfileId: profile.id,
       }).onConflictDoUpdate({
         target: [customers.tenantId, customers.consumerProfileId],
+        targetWhere: sql`deleted_at IS NULL`,
         set: {
           updatedAt: new Date().toISOString(),
         }
@@ -208,13 +209,12 @@ export class ClientesService {
 
     const globalProfile = await this.buscarPerfilGlobalPorCpf(cpfValidation.cleaned);
     if (globalProfile) {
+      // Sem vínculo com esta loja: não expor nome nem dados do perfil global.
       return {
         id: null,
         document: globalProfile.document,
-        nome: globalProfile.nome,
-        consumerProfileId: globalProfile.consumerProfileId,
+        nome: null,
         existsGlobally: true,
-        hasActiveAccount: !!globalProfile.authUserId,
         isGlobalOnly: true,
       };
     }
@@ -246,6 +246,7 @@ export class ClientesService {
         consumerProfileId: profile.consumerProfileId,
       }).onConflictDoUpdate({
         target: [customers.tenantId, customers.consumerProfileId],
+        targetWhere: sql`deleted_at IS NULL`,
         set: {
           updatedAt: new Date().toISOString(),
         }

@@ -516,6 +516,29 @@ export const contactVerifications = pgTable("contact_verifications", {
   idxContactVerifTarget: index("idx_contact_verifications_target").on(t.consumerProfileId, t.targetValue, t.createdAt),
 }));
 
+export const consumerSignupRequests = pgTable("consumer_signup_requests", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  document: varchar("document", { length: 14 }).notNull(),
+  name: varchar("name", { length: 255 }).notNull(),
+  email: varchar("email", { length: 255 }).notNull(),
+  emailCodeHash: varchar("email_code_hash", { length: 128 }).notNull(),
+  emailAttempts: integer("email_attempts").default(0).notNull(),
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true, mode: "string" }),
+  counterCodeHash: varchar("counter_code_hash", { length: 128 }),
+  counterAttempts: integer("counter_attempts").default(0).notNull(),
+  counterConfirmedAt: timestamp("counter_confirmed_at", { withTimezone: true, mode: "string" }),
+  counterConfirmedTenantId: uuid("counter_confirmed_tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+  counterConfirmedBy: uuid("counter_confirmed_by"),
+  consentIp: varchar("consent_ip", { length: 45 }),
+  consentUserAgent: text("consent_user_agent"),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true, mode: "string" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+}, (t) => ({
+  idxSignupRequestsDocument: index("idx_consumer_signup_requests_document").on(t.document, t.createdAt),
+  idxSignupRequestsEmail: index("idx_consumer_signup_requests_email").on(t.email, t.createdAt),
+}));
+
 export const tenantReviews = pgTable("tenant_reviews", {
   id: uuid("id").defaultRandom().primaryKey(),
   tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),

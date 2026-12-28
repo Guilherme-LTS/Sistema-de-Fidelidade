@@ -96,7 +96,8 @@ export function LancamentoPontosForm() {
         setIsSearching(true)
         const cliente = await buscarClientePorCpf(clean)
         setIsSearching(false)
-        if (cliente) {
+        // Sem vínculo com esta loja, o primeiro lançamento exige consentimento (mesmo se já usa a Pontus)
+        if (cliente && !cliente.isGlobalOnly) {
           setFoundCustomer(cliente)
           form.setValue("isNewCustomer", false)
           form.clearErrors(["lgpdConsentimento"])
@@ -210,11 +211,7 @@ export function LancamentoPontosForm() {
                     <div>
                       <p className="font-semibold text-foreground">{foundCustomer.nome || "Cliente cadastrado"}</p>
                       <p className="text-sm text-muted-foreground">
-                        {foundCustomer.isGlobalOnly
-                          ? (foundCustomer.hasActiveAccount 
-                              ? "Conta ativa na plataforma (vínculo ao estabelecimento ao lançar)" 
-                              : "Pré-cadastro na plataforma (vínculo estabelecimento ao lançar)")
-                          : "Cliente já cadastrado neste restaurante"}
+                        Cliente já cadastrado neste restaurante
                       </p>
                     </div>
                   </div>
