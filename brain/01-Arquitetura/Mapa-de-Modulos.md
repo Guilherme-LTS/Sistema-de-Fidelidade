@@ -56,7 +56,7 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 ## 2. Frontend (`frontend/src/`)
 
 ### Grupos de Rotas (`frontend/src/app/`)
-- `(public)/`: Landing page (`www.usepontus.com.br`), página pública do estabelecimento (`/fidelidade/[slug]`) e avaliação QR/NFC na mesa (`/fidelidade/[slug]/avaliar`).
+- `(public)/`: Site institucional em `(marketing)/` (`/`, `/como-funciona`, `/recursos`, `/planos`, `/simulador`, `/duvidas`, `/sobre`, `/termos`, `/privacidade`; componentes em `frontend/src/features/marketing/`), página pública do estabelecimento (`/fidelidade/[slug]`) e avaliação QR/NFC na mesa (`/fidelidade/[slug]/avaliar`).
 - `(auth)/`: Telas de autenticação B2B (`/login`, `/cadastro`, `/alterar-senha`, `/confirmacao-pendente`, `/convites`).
 - `(admin)/admin/`: Painel B2B do restaurante (`dashboard`, `clientes`, `fidelidade`, `cashback`, `recompensas`, `notificacoes`, `configuracoes`, `assinatura`, `auditoria`, `equipe`, `perfil`).
 - `(consumer)/`: Portal B2C do consumidor final (`/acesso`, `/painel`, `/perfil`).

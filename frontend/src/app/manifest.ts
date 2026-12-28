@@ -2,9 +2,9 @@ import { MetadataRoute } from 'next'
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Pontus | Fidelidade de Resultados',
+    name: 'Pontus | Programa de fidelidade e cashback',
     short_name: 'Pontus',
-    description: 'A plataforma de fidelidade feita para quem tem estabelecimento comercial, não para quem tem TI.',
+    description: 'Pontos, cashback e avaliações para bares, cafés, lanchonetes e restaurantes.',
     start_url: '/',
     display: 'standalone',
     background_color: '#ffffff',

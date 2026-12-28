@@ -48,6 +48,7 @@ O mesmo projeto Next.js atende `www.usepontus.com.br` e `app.usepontus.com.br`. 
    - `/login`, `/cadastro`, `/alterar-senha`, `/confirmacao-pendente`, `/convites/*`
 2. **Rotas B2C (`isConsumerB2CRoute` → forçadas para `www.usepontus.com.br`)**:
    - `/` (Landing Page institucional)
+   - `/como-funciona`, `/recursos`, `/planos`, `/simulador`, `/duvidas`, `/sobre`, `/termos` e `/privacidade` (páginas institucionais; as duas últimas só em produção após aprovação)
    - `/painel/*` (Portal logado do consumidor final)
    - `/acesso` (Login/cadastro do consumidor final)
    - `/perfil` (Perfil do consumidor)

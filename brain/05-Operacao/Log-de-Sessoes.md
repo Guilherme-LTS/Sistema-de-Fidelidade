@@ -4,7 +4,7 @@ tags:
   - pontus
   - operacao
   - changelog
-updated: 2026-12-26
+updated: 2026-12-28
 summary: Registro cronológico enxuto do que foi feito em cada sessão de desenvolvimento com IA.
 ---
 
@@ -15,6 +15,47 @@ Relacionado: [[00-INDEX]]
 > **Instrução para IA:** Ao finalizar uma implementação relevante, adicione uma entrada curta no topo desta lista com data, resumo do que mudou e arquivos principais afetados.
 
 ---
+
+## 2026-12-28 — Proposta do Site V2 (`feat/site-institucional`)
+- **Feedback do fundador**: textos confusos e longos, poucos elementos visuais, planos extensos e navegação que mistura páginas com rolagem.
+- **Entregue**: diagnóstico medido, estudo de referências e protótipo navegável em [[04-Produto-e-Design/Site-V2-Proposta-UI-UX]]. Aprovado pelo fundador.
+- **Implementado**: sete páginas (novas: `/recursos`, `/simulador`, `/duvidas`), menu só com páginas, planos em dois cartões, ilustrações próprias e nova imagem de compartilhamento. Rotas, sitemap e middleware atualizados. Regressão em [[05-Operacao/QA-Site-Institucional]]. Sem commit.
+
+## 2026-12-28 — Fechamento do QA do site (`feat/site-institucional`)
+- **Decisões do fundador**: lançar só o site a partir da `main`; Termos e Privacidade redigidos pela IA; e-mail e WhatsApp pessoais como contato provisório; Vercel no plano grátis por enquanto.
+- **Últimos ajustes**: foco visível em todos os links, botões e controles; tabela acessível pelo teclado; simulador que sempre fecha a conta; cabeçalho sem sobra em 320px.
+- **Regressão na versão de produção local aprovada.** Problemas, causas e soluções em [[05-Operacao/QA-Site-Institucional]].
+- **Pendente**: razão social, CNPJ e endereço; revisão por advogado; plano da Vercel (Hobby não permite uso comercial); achados do sistema registrados fora do repositório.
+
+## 2026-12-28 — Auditoria do site institucional, rodada 3 (`feat/site-institucional`)
+- **Privacidade**: textos alinhados ao que o sistema faz. Bases legais em lista.
+- **Visual**: foco escuro nos botões da regra de pontos, botão da demonstração fixo também com barra de rolagem e lista do plano sem corte em 360px com letra de 32px.
+- **Trava legal**: `TEXTO_LEGAL_APROVADO` já é `true`. Preencher os dados da empresa publica Termos e Privacidade sem esperar o advogado. O fundador decide se volta para `false`.
+- **Pendente no sistema**: achados registrados fora do repositório.
+
+## 2026-12-28 — Auditoria do site institucional, rodada 2 (`feat/site-institucional`)
+- **Letra grande no celular**: sem rolagem lateral nem palavra partida em 320, 375 e 412px com letra de até 24px, e em 375 e 412px com 32px. Só o e-mail quebra; a tabela comparativa rola por dentro. Os ajustes usam `max-[20rem]`, que não muda nada na letra padrão.
+- **Menu do celular** fecha também ao voltar entre âncoras da mesma página. Foco com contorno escuro no seletor de modos e nas perguntas.
+- **Termos e Privacidade**: consentimento só no primeiro cadastro do CPF, SMS não é enviado, exclusão de dados explicada uma vez e base legal de avisos e campanhas.
+- **Pendente**: advogado validar as bases legais (vínculos seguintes ao primeiro cadastro, avisos e campanhas) e confirmar que o SMS está desligado em produção antes de publicar.
+
+## 2026-12-28 — Auditoria do site institucional, rodada 1 (`feat/site-institucional`)
+- **Site**: botão de teste no cabeçalho do celular e após o simulador, simulador mais conservador (ticket R$ 40, retorno 20%), WhatsApp nas dúvidas e em Sobre, menu que fecha ao trocar de página ou perder o foco, foco visível nos botões laranja e suporte a letra maior do navegador.
+- **404 em português** para o app inteiro em `frontend/src/app/not-found.tsx`.
+- **Termos e Privacidade** ajustados ao que o código faz: bases legais, mapas de terceiros, saída só de promoções, desistência em 7 dias, dados dos clientes e suspensão com aviso.
+- **Pendente no sistema**: achados registrados fora do repositório.
+
+## 2026-12-28 — Nova Landing Page (`feat/site-institucional`)
+- **Landing refeita** em `frontend/src/app/(public)/(marketing)/` + `frontend/src/features/marketing/`: demonstração interativa no topo, seletor Pontos/Cashback/Os dois, simulador de retorno, QR/NFC, comparativo, plano único real (R$ 99/mês ou R$ 948/ano) e FAQ. Cabeçalho com menu no celular e rodapé próprios.
+- **PDV oculto por decisão do fundador**: seção pronta, controlada por `MOSTRAR_PDV` em `content.ts`.
+- **`globals.css`**: escopo `.force-light` mantém o site claro mesmo com o painel em modo escuro.
+- **Páginas `/como-funciona` e `/planos`** criadas, com canonical próprio (`lib/page-metadata.ts`), entrada no `sitemap.ts` e no `middleware.ts` (rotas B2C, `app.` redireciona para `www.`). A cobrança descrita segue o código: só cartão, e o limite de 10 pessoas não conta o administrador.
+- **Página `/sobre`** publicada sem história do fundador (texto não fornecido). **`/termos` e `/privacidade`** em rascunho, escritos a partir do que o código faz e travados por `legal.ts` (404 em produção até aprovação).
+- **Cadastro do consumidor**: o link "Termos de Uso" apontava para `/regulamento` (inexistente) e agora vai para `/termos`. Os dois links do aceite só funcionam em produção após a aprovação dos textos.
+- **Pendente no sistema**: achados registrados fora do repositório.
+- **SEO e medição**: canonical removido do layout raiz, JSON-LD com preços reais só na home (antes, preço "0" em todas as páginas), imagem de compartilhamento 1200x630 e cliques medidos no Vercel Analytics. Ver [[02-Infra-e-Integracoes/Tags-SEO-e-Analytics]].
+- **Verificação final**: build, tipos e lint sem erros; nenhum link interno quebrado; axe sem violações nas 4 páginas, nos rascunhos legais e na seção PDV; sem rolagem lateral a partir de 320px. Celular simulado (4G lento, CPU 4x): conteúdo principal em 2,2s na home e até 1,5s nas demais, sem saltos de layout.
+- **Pendente**: dados da empresa e aprovação jurídica dos textos legais; contato comercial; medir cadastro concluído e assinatura. Ver [[04-Produto-e-Design/Landing-Page-Plano-de-Implementacao]].
 
 ## 2026-12-26 — Implementação Completa do Sistema de Cashback Closed-Loop (`feat/sistema-cashback`)
 - **Banco & RLS (`backend/drizzle/0011_add_cashback_module.sql`)**:

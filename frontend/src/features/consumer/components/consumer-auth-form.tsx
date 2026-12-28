@@ -521,9 +521,9 @@ export function ConsumerAuthForm({ tenantName, tenantSlug }: ConsumerAuthFormPro
                 className="text-xs text-muted-foreground font-normal leading-relaxed select-none cursor-pointer"
               >
                 Declaro que li e concordo com os{" "}
-                <Link href="/regulamento" className="text-primary font-medium hover:underline">Termos de Uso</Link>{" "}
+                <Link href="/termos" target="_blank" rel="noopener noreferrer" className="text-primary font-medium hover:underline">Termos de Uso</Link>{" "}
                 e{" "}
-                <Link href="/privacidade" className="text-primary font-medium hover:underline">Política de Privacidade</Link>{" "}
+                <Link href="/privacidade" target="_blank" rel="noopener noreferrer" className="text-primary font-medium hover:underline">Política de Privacidade</Link>{" "}
                 da plataforma.
               </Label>
               {signupForm.formState.errors.termsConsent && (

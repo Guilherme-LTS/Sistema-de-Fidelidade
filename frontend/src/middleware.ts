@@ -39,6 +39,14 @@ export function middleware(request: NextRequest) {
   // Escopo de Rotas B2C (Público / Consumidor / Cliente Final)
   const isConsumerB2CRoute =
     url.pathname === '/' ||
+    url.pathname === '/como-funciona' ||
+    url.pathname === '/recursos' ||
+    url.pathname === '/planos' ||
+    url.pathname === '/simulador' ||
+    url.pathname === '/duvidas' ||
+    url.pathname === '/sobre' ||
+    url.pathname === '/termos' ||
+    url.pathname === '/privacidade' ||
     url.pathname.startsWith('/painel') ||
     url.pathname.startsWith('/acesso') ||
     url.pathname.startsWith('/perfil') ||
@@ -60,6 +68,14 @@ export function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     '/',
+    '/como-funciona',
+    '/recursos',
+    '/planos',
+    '/simulador',
+    '/duvidas',
+    '/sobre',
+    '/termos',
+    '/privacidade',
     '/admin/:path*',
     '/login',
     '/cadastro',
