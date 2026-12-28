@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   Barcode,
   Edit3,
@@ -50,6 +51,7 @@ import { usePdv } from "./pdv-context"
 import { CashClosedGate } from "./cash-register-modal"
 import {
   CustomizationModal,
+  isFractionalUnit,
   type CustomizedCartSelection,
   type SelectedModifierEntry,
 } from "./customization-modal"
@@ -78,6 +80,7 @@ const KDS_ITEM_STATUS_LABEL: Record<string, string> = {
 
 export function CounterPosView() {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const searchParams = useSearchParams()
   const orderIdParam = searchParams.get("orderId")
   const autoCheckoutParam = searchParams.get("checkout") === "1"
@@ -88,6 +91,7 @@ export function CounterPosView() {
     isShiftLoading,
     catalog,
     isCatalogLoading,
+    refreshCatalog,
     isOnline,
     soundMuted,
     cashModalOpen,
@@ -255,6 +259,26 @@ export function CounterPosView() {
     []
   )
 
+  const getAvailableStockMillis = useCallback(
+    (product: PdvProduct, excludeLocalId?: string | null): number | null => {
+      if (!product.trackInventory) return null
+      const usedLocal = localCart
+        .filter((it) => it.productId === product.id && it.localId !== excludeLocalId)
+        .reduce((sum, it) => sum + it.quantityMillis, 0)
+      return Math.max(0, (product.stockQuantityMillis ?? 0) - usedLocal)
+    },
+    [localCart]
+  )
+
+  const formatStockLabel = useCallback((millis: number, unit: string) => {
+    const val = millis / 1000
+    const text =
+      isFractionalUnit(unit) && !Number.isInteger(val)
+        ? val.toFixed(3).replace(".", ",")
+        : String(Math.round(val))
+    return `${text} ${unit}`
+  }, [])
+
   const pushSelectionToCart = useCallback(
     async (
       product: PdvProduct,
@@ -266,6 +290,18 @@ export function CounterPosView() {
       if (!product.isAvailable) {
         toast.error(`${product.name} está ESGOTADO (Modo 86).`)
         return
+      }
+
+      if (product.trackInventory && !activeOrder) {
+        const availableMillis = getAvailableStockMillis(product, replaceLocalId)
+        if (availableMillis !== null && quantityMillis > availableMillis) {
+          toast.error(
+            availableMillis <= 0
+              ? `Estoque esgotado para ${product.name}.`
+              : `Estoque insuficiente para ${product.name}. Disponível: ${formatStockLabel(availableMillis, product.unit)}.`
+          )
+          return
+        }
       }
 
       if (activeOrder) {
@@ -284,6 +320,7 @@ export function CounterPosView() {
             { skipAuthRedirect: true }
           )
           setActiveOrder(updated)
+          void queryClient.invalidateQueries({ queryKey: ["pdv", "tables"] })
           toast.success(`${product.name} adicionado ao pedido #${updated.orderNumber}`)
         } catch (err) {
           toast.error(err instanceof Error ? err.message : "Erro ao lançar item.")
@@ -329,7 +366,7 @@ export function CounterPosView() {
         return [...prev, next]
       })
     },
-    [activeOrder]
+    [activeOrder, getAvailableStockMillis, formatStockLabel, queryClient]
   )
 
   const handleProductTap = useCallback(
@@ -339,14 +376,22 @@ export function CounterPosView() {
         playScannerBeep("error", soundMuted)
         return
       }
-      if (productHasModifiers(product)) {
+      if (product.trackInventory && !activeOrder) {
+        const availableMillis = getAvailableStockMillis(product)
+        if (availableMillis !== null && availableMillis <= 0) {
+          toast.error(`Estoque esgotado para ${product.name}.`)
+          playScannerBeep("error", soundMuted)
+          return
+        }
+      }
+      if (productHasModifiers(product) || isFractionalUnit(product.unit)) {
         setEditingCartItemId(null)
         setCustomizingProduct(product)
         return
       }
       void pushSelectionToCart(product, 1000, [], "")
     },
-    [productHasModifiers, pushSelectionToCart, soundMuted]
+    [productHasModifiers, pushSelectionToCart, soundMuted, activeOrder, getAvailableStockMillis]
   )
 
   const handleCustomizationConfirm = useCallback(
@@ -469,6 +514,18 @@ export function CounterPosView() {
           toast.error(`${catalogProduct.name} está ESGOTADO (Modo 86).`)
           return
         }
+        if (catalogProduct?.trackInventory) {
+          const availableMillis = getAvailableStockMillis(catalogProduct)
+          if (availableMillis !== null && deltaUnits * 1000 > availableMillis) {
+            toast.error(
+              `Estoque insuficiente para ${catalogProduct.name}. Disponível: ${formatStockLabel(
+                Math.max(0, catalogProduct.stockQuantityMillis),
+                catalogProduct.unit
+              )}.`
+            )
+            return
+          }
+        }
       }
       setLocalCart((prev) =>
         prev
@@ -480,7 +537,7 @@ export function CounterPosView() {
           .filter((it) => it.quantityMillis > 0)
       )
     },
-    [localCart, products]
+    [localCart, products, getAvailableStockMillis, formatStockLabel]
   )
 
   const handleConfirmCancelOrderItem = async () => {
@@ -505,6 +562,7 @@ export function CounterPosView() {
         }
       )
       setActiveOrder(ord)
+      void queryClient.invalidateQueries({ queryKey: ["pdv", "tables"] })
       setCancelItemTarget(null)
       setCancelItemReason("")
       setCancelItemProduced(false)
@@ -524,6 +582,7 @@ export function CounterPosView() {
       if (nextMillis <= 0) {
         const ord = await removeOrderItemExact(activeOrder.id, itemId)
         setActiveOrder(ord)
+        void queryClient.invalidateQueries({ queryKey: ["pdv", "tables"] })
       } else {
         const ord = await pdvApi.updateOrderItem(
           activeOrder.id,
@@ -532,6 +591,7 @@ export function CounterPosView() {
           { skipAuthRedirect: true }
         )
         setActiveOrder(ord)
+        void queryClient.invalidateQueries({ queryKey: ["pdv", "tables"] })
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao atualizar item.")
@@ -544,6 +604,7 @@ export function CounterPosView() {
     try {
       const res = await pdvApi.fireOrder(activeOrder.id, { skipAuthRedirect: true })
       setActiveOrder(res.order)
+      void queryClient.invalidateQueries({ queryKey: ["pdv", "tables"] })
       if (res.firedCount === 0) {
         toast.info("Nenhum item pendente para enviar à cozinha.")
       } else {
@@ -947,7 +1008,11 @@ export function CounterPosView() {
                   catInfo?.idx ?? 0
                 )
                 const hasMods = productHasModifiers(product)
-                const unavailable = !product.isAvailable
+                const isOutOfStock =
+                  product.trackInventory &&
+                  !activeOrder &&
+                  (getAvailableStockMillis(product) ?? 1) <= 0
+                const unavailable = !product.isAvailable || isOutOfStock
 
                 return (
                   <button
@@ -994,7 +1059,27 @@ export function CounterPosView() {
                             variant="destructive"
                             className="mt-1 px-1.5 py-0 text-[10px]"
                           >
-                            ESGOTADO
+                            {!product.isAvailable ? "ESGOTADO" : "SEM ESTOQUE"}
+                          </Badge>
+                        )}
+                        {product.trackInventory && !unavailable && (
+                          <Badge
+                            variant="outline"
+                            className={`mt-1 mr-1 px-1.5 py-0 text-[10px] tabular-nums ${
+                              product.stockQuantityMillis <= product.minStockMillis
+                                ? "border-amber-400 text-amber-700 dark:text-amber-300"
+                                : "border-primary/30 text-primary"
+                            }`}
+                          >
+                            Est.: {formatStockLabel(product.stockQuantityMillis, product.unit)}
+                          </Badge>
+                        )}
+                        {isFractionalUnit(product.unit) && !unavailable && (
+                          <Badge
+                            variant="outline"
+                            className="mt-1 mr-1 px-1.5 py-0 text-[10px] text-muted-foreground"
+                          >
+                            {product.unit}
                           </Badge>
                         )}
                         {hasMods && !unavailable && (
@@ -1377,7 +1462,7 @@ export function CounterPosView() {
                         >
                           <Minus className="h-4 w-4" />
                         </button>
-                        <span className="w-8 text-center text-sm font-bold tabular-nums">
+                        <span className="min-w-[3.25rem] whitespace-nowrap px-1 text-center text-sm font-bold tabular-nums">
                           {formatQty(item.quantityMillis)}
                         </span>
                         <button
@@ -1524,14 +1609,22 @@ export function CounterPosView() {
         open={Boolean(customizingProduct)}
         product={customizingProduct}
         allModifierGroups={catalog.modifierGroups ?? []}
+        maxAllowedQuantity={
+          customizingProduct?.trackInventory && !activeOrder
+            ? (() => {
+                const avail = getAvailableStockMillis(customizingProduct, editingCartItemId)
+                return avail !== null ? avail / 1000 : null
+              })()
+            : null
+        }
         initialSelection={
           editingItem
             ? (() => {
                 const editProd = products.find((p) => p.id === editingItem.productId)
-                const isWeighed = editProd?.unit === "KG" || editProd?.unit === "G"
+                const isFrac = isFractionalUnit(editProd?.unit)
                 const rawQty = editingItem.quantityMillis / 1000
                 return {
-                  quantity: isWeighed ? rawQty : Math.max(1, Math.round(rawQty)),
+                  quantity: isFrac ? rawQty : Math.max(1, Math.round(rawQty)),
                   modifiers: editingItem.modifiers,
                   notes: editingItem.notes,
                 }
@@ -1567,16 +1660,24 @@ export function CounterPosView() {
           if (activeOrder) {
             setActiveOrder(null)
             setActiveOrderId(null)
+            void queryClient.invalidateQueries({ queryKey: ["pdv", "tables"] })
             router.push("/pdv")
           }
+          void refreshCatalog()
           const changeMsg =
             info.changeCents > 0
               ? ` • Troco: ${formatCentsBRL(info.changeCents)}`
               : ""
           if (!info.offlineQueued) {
-            toast.success(
-              `Venda #${info.orderNumber} concluída!${changeMsg}`
-            )
+            if (info.isPartial) {
+              toast.success(
+                `Pagamento parcial de ${formatCentsBRL(info.paidCents ?? 0)} registrado no Pedido #${info.orderNumber}!`
+              )
+            } else {
+              toast.success(
+                `Venda #${info.orderNumber} concluída!${changeMsg}`
+              )
+            }
           }
         }}
       />

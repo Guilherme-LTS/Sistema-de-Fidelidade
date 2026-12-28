@@ -103,6 +103,11 @@ export function CardapioAdminView() {
   const [prodCest, setProdCest] = useState("")
   const [prodCfop, setProdCfop] = useState("5102")
   const [prodCsosn, setProdCsosn] = useState("102")
+  const [prodTrackInventory, setProdTrackInventory] = useState(false)
+  const [prodInitialStock, setProdInitialStock] = useState("0")
+  const [prodMinStock, setProdMinStock] = useState("0")
+  const [stockAdjustDelta, setStockAdjustDelta] = useState("")
+  const [stockAdjustReason, setStockAdjustReason] = useState<"restock" | "waste" | "audit_adjust">("restock")
 
   const [groupDialogOpen, setGroupDialogOpen] = useState(false)
   const [editingGroup, setEditingGroup] = useState<PdvModifierGroup | null>(null)
@@ -132,15 +137,17 @@ export function CardapioAdminView() {
     enabled: pdvEnabled,
   })
 
-  const invalidateCatalog = () => {
-    queryClient.invalidateQueries({ queryKey: CATALOG_KEY })
+  const invalidateCatalog = async () => {
+    await queryClient.invalidateQueries({ queryKey: CATALOG_KEY })
   }
 
   const seedMutation = useMutation({
     mutationFn: () => pdvApi.seedDemoCatalog(),
-    onSuccess: () => {
-      invalidateCatalog()
-      queryClient.invalidateQueries({ queryKey: STATIONS_KEY })
+    onSuccess: async () => {
+      await Promise.all([
+        invalidateCatalog(),
+        queryClient.invalidateQueries({ queryKey: STATIONS_KEY }),
+      ])
       toast.success("Cardápio inicial criado com sucesso!")
     },
     onError: (err: Error) => toast.error(err.message || "Erro ao criar cardápio inicial."),
@@ -151,8 +158,8 @@ export function CardapioAdminView() {
       payload.id
         ? pdvApi.updateCategory(payload.id, payload.data)
         : pdvApi.createCategory(payload.data),
-    onSuccess: () => {
-      invalidateCatalog()
+    onSuccess: async () => {
+      await invalidateCatalog()
       setCategoryDialogOpen(false)
       toast.success(editingCategory ? "Categoria atualizada." : "Categoria criada.")
     },
@@ -164,19 +171,38 @@ export function CardapioAdminView() {
       payload.id
         ? pdvApi.updateProduct(payload.id, payload.data)
         : pdvApi.createProduct(payload.data),
-    onSuccess: () => {
-      invalidateCatalog()
+    onSuccess: async () => {
+      await invalidateCatalog()
       setProductDialogOpen(false)
       toast.success(editingProduct ? "Produto atualizado." : "Produto criado.")
     },
     onError: (err: Error) => toast.error(err.message || "Erro ao salvar produto."),
   })
 
+  const adjustStockMutation = useMutation({
+    mutationFn: (payload: {
+      id: string
+      deltaMillis: number
+      reason: "restock" | "waste" | "audit_adjust"
+    }) =>
+      pdvApi.adjustProductStock(payload.id, {
+        deltaMillis: payload.deltaMillis,
+        reason: payload.reason,
+      }),
+    onSuccess: async (updated) => {
+      setEditingProduct(updated)
+      setStockAdjustDelta("")
+      await invalidateCatalog()
+      toast.success(`Estoque atualizado para ${formatStockValue(updated.stockQuantityMillis, updated.unit)}.`)
+    },
+    onError: (err: Error) => toast.error(err.message || "Erro ao ajustar estoque."),
+  })
+
   const toggleAvailabilityMutation = useMutation({
     mutationFn: ({ id, isAvailable }: { id: string; isAvailable: boolean }) =>
       pdvApi.setProductAvailability(id, isAvailable),
-    onSuccess: (updated) => {
-      invalidateCatalog()
+    onSuccess: async (updated) => {
+      await invalidateCatalog()
       toast.success(
         updated.isAvailable
           ? `${updated.name} voltou a ficar disponível.`
@@ -273,26 +299,53 @@ export function CardapioAdminView() {
     })
   }
 
+  const formatStockValue = (millis: number, unit: PdvUnit) => {
+    const val = millis / 1000
+    const isFrac = unit === "KG" || unit === "G" || unit === "L"
+    const formatted = isFrac && !Number.isInteger(val)
+      ? val.toFixed(3).replace(".", ",")
+      : String(Math.round(val))
+    return `${formatted} ${unit}`
+  }
+
+  const parseStockMillis = (raw: string): number | null => {
+    const trimmed = raw.trim()
+    if (!trimmed) return 0
+    const parsed = Number.parseFloat(trimmed.replace(",", "."))
+    if (!Number.isFinite(parsed)) return null
+    return Math.round(parsed * 1000)
+  }
+
   const openProductModal = (prod?: PdvProduct) => {
-    setEditingProduct(prod ?? null)
-    setProdName(prod?.name ?? "")
-    setProdCategoryId(prod?.categoryId ?? (selectedCategoryId !== "all" ? selectedCategoryId : "none"))
-    setProdPrice(prod ? centsToReaisInput(prod.priceCents) : "")
-    setProdCost(centsToReaisInput(prod?.costCents))
-    setProdUnit(prod?.unit ?? "UN")
-    setProdSku(prod?.sku ?? "")
-    setProdBarcode(prod?.barcode ?? "")
-    setProdDescription(prod?.description ?? "")
-    setProdLoyaltyEligible(prod?.loyaltyEligible ?? true)
-    setProdIsAlcoholic(prod?.isAlcoholic ?? false)
-    setProdIsAvailable(prod?.isAvailable ?? true)
+    const latest = prod ? (products.find((p) => p.id === prod.id) ?? prod) : undefined
+    setEditingProduct(latest ?? null)
+    setProdName(latest?.name ?? "")
+    setProdCategoryId(latest?.categoryId ?? (selectedCategoryId !== "all" ? selectedCategoryId : "none"))
+    setProdPrice(latest ? centsToReaisInput(latest.priceCents) : "")
+    setProdCost(centsToReaisInput(latest?.costCents))
+    setProdUnit(latest?.unit ?? "UN")
+    setProdSku(latest?.sku ?? "")
+    setProdBarcode(latest?.barcode ?? "")
+    setProdDescription(latest?.description ?? "")
+    setProdLoyaltyEligible(latest?.loyaltyEligible ?? true)
+    setProdIsAlcoholic(latest?.isAlcoholic ?? false)
+    setProdIsAvailable(latest?.isAvailable ?? true)
     setProdModifierGroupIds(
-      prod?.modifierGroupIds ?? prod?.modifierGroups?.map((g) => g.id) ?? []
+      latest?.modifierGroupIds ?? latest?.modifierGroups?.map((g) => g.id) ?? []
     )
-    setProdNcm(prod?.ncm ?? "")
-    setProdCest(prod?.cest ?? "")
-    setProdCfop(prod?.cfopDefault ?? "5102")
-    setProdCsosn(prod?.csosnCst ?? "102")
+    setProdNcm(latest?.ncm ?? "")
+    setProdCest(latest?.cest ?? "")
+    setProdCfop(latest?.cfopDefault ?? "5102")
+    setProdCsosn(latest?.csosnCst ?? "102")
+    setProdTrackInventory(latest?.trackInventory ?? false)
+    setProdInitialStock(
+      latest ? String((latest.stockQuantityMillis ?? 0) / 1000).replace(".", ",") : "0"
+    )
+    setProdMinStock(
+      latest ? String((latest.minStockMillis ?? 0) / 1000).replace(".", ",") : "0"
+    )
+    setStockAdjustDelta("")
+    setStockAdjustReason("restock")
     setProductDialogOpen(true)
   }
 
@@ -306,6 +359,18 @@ export function CardapioAdminView() {
     if (priceCents <= 0) {
       toast.error("Informe um preço de venda maior que zero.")
       return
+    }
+    const initialStockMillis = parseStockMillis(prodInitialStock)
+    const minStockMillis = parseStockMillis(prodMinStock)
+    if (prodTrackInventory) {
+      if (initialStockMillis === null || initialStockMillis < 0) {
+        toast.error("Informe um estoque inicial válido (zero ou positivo).")
+        return
+      }
+      if (minStockMillis === null || minStockMillis < 0) {
+        toast.error("Informe um estoque mínimo válido (zero ou positivo).")
+        return
+      }
     }
     saveProductMutation.mutate({
       id: editingProduct?.id,
@@ -321,6 +386,11 @@ export function CardapioAdminView() {
         loyaltyEligible: prodLoyaltyEligible,
         isAlcoholic: prodIsAlcoholic,
         isAvailable: prodIsAvailable,
+        trackInventory: prodTrackInventory,
+        ...(!editingProduct && prodTrackInventory
+          ? { stockQuantityMillis: initialStockMillis ?? 0 }
+          : {}),
+        ...(prodTrackInventory ? { minStockMillis: minStockMillis ?? 0 } : {}),
         modifierGroupIds: prodModifierGroupIds,
         ncm: prodNcm.trim() || null,
         cest: prodCest.trim() || null,
@@ -468,7 +538,7 @@ export function CardapioAdminView() {
 
         {/* Tab 1: Produtos & Categorias */}
         <TabsContent value="produtos" className="space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-5">
+          <div className="grid grid-cols-1 xl:grid-cols-[240px_1fr] gap-5">
             {/* Sidebar de Categorias */}
             <Card className="h-fit">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
@@ -600,6 +670,21 @@ export function CardapioAdminView() {
                                     {!product.loyaltyEligible && (
                                       <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-muted-foreground">
                                         Sem pontos
+                                      </Badge>
+                                    )}
+                                    {product.trackInventory && (
+                                      <Badge
+                                        variant="outline"
+                                        className={cn(
+                                          "text-[10px] px-1.5 py-0 tabular-nums",
+                                          product.stockQuantityMillis <= 0
+                                            ? "border-destructive/40 bg-destructive/10 text-destructive"
+                                            : product.stockQuantityMillis <= product.minStockMillis
+                                              ? "border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300"
+                                              : "border-primary/30 text-primary"
+                                        )}
+                                      >
+                                        Est.: {formatStockValue(product.stockQuantityMillis, product.unit)}
                                       </Badge>
                                     )}
                                   </div>
@@ -985,6 +1070,117 @@ export function CardapioAdminView() {
                 <Checkbox checked={prodIsAlcoholic} onCheckedChange={(c) => setProdIsAlcoholic(c === true)} />
                 <span>Bebida alcoólica</span>
               </label>
+            </div>
+
+            <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <Label htmlFor="prod-track-inventory" className="text-sm font-semibold">
+                    Controlar estoque
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Baixa automática a cada venda e trava ao zerar o saldo.
+                  </p>
+                </div>
+                <Switch
+                  id="prod-track-inventory"
+                  checked={prodTrackInventory}
+                  onCheckedChange={setProdTrackInventory}
+                />
+              </div>
+              {prodTrackInventory && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {!editingProduct ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="prod-initial-stock" className="text-xs">
+                        Estoque inicial ({prodUnit})
+                      </Label>
+                      <Input
+                        id="prod-initial-stock"
+                        inputMode="decimal"
+                        value={prodInitialStock}
+                        onChange={(e) => setProdInitialStock(e.target.value)}
+                        placeholder="10"
+                        className="h-9 tabular-nums bg-background"
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Estoque atual</Label>
+                      <div className="flex h-9 items-center rounded-md border bg-muted px-3 text-sm font-bold tabular-nums">
+                        {formatStockValue(editingProduct.stockQuantityMillis, editingProduct.unit)}
+                      </div>
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="prod-min-stock" className="text-xs">
+                      Estoque mínimo (alerta)
+                    </Label>
+                    <Input
+                      id="prod-min-stock"
+                      inputMode="decimal"
+                      value={prodMinStock}
+                      onChange={(e) => setProdMinStock(e.target.value)}
+                      placeholder="2"
+                      className="h-9 tabular-nums bg-background"
+                    />
+                  </div>
+                  {editingProduct && (
+                    <div className="sm:col-span-2 flex flex-wrap items-end gap-2 border-t pt-2.5">
+                      <div className="w-28 space-y-1">
+                        <Label htmlFor="prod-stock-adjust" className="text-xs">
+                          Ajuste (+/-)
+                        </Label>
+                        <Input
+                          id="prod-stock-adjust"
+                          inputMode="decimal"
+                          value={stockAdjustDelta}
+                          onChange={(e) => setStockAdjustDelta(e.target.value)}
+                          placeholder="+5 ou -2"
+                          className="h-9 tabular-nums bg-background"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-[140px] space-y-1">
+                        <Label className="text-xs">Motivo</Label>
+                        <Select
+                          value={stockAdjustReason}
+                          onValueChange={(v) => setStockAdjustReason(v as "restock" | "waste" | "audit_adjust")}
+                        >
+                          <SelectTrigger className="h-9 bg-background">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="restock">Reposição</SelectItem>
+                            <SelectItem value="waste">Perda / Quebra</SelectItem>
+                            <SelectItem value="audit_adjust">Ajuste de inventário</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9"
+                        disabled={adjustStockMutation.isPending}
+                        onClick={() => {
+                          const deltaMillis = parseStockMillis(stockAdjustDelta)
+                          if (deltaMillis === null || deltaMillis === 0) {
+                            toast.error("Informe um valor de ajuste diferente de zero (ex.: 5 ou -2).")
+                            return
+                          }
+                          adjustStockMutation.mutate({
+                            id: editingProduct.id,
+                            deltaMillis,
+                            reason: stockAdjustReason,
+                          })
+                        }}
+                      >
+                        Aplicar ajuste
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {modifierGroups.length > 0 && (

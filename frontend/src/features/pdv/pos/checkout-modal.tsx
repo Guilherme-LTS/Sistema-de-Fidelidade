@@ -85,6 +85,8 @@ interface CheckoutModalProps {
     orderNumber: number
     changeCents: number
     offlineQueued?: boolean
+    isPartial?: boolean
+    paidCents?: number
     loyaltyEarnedPoints?: number
     cashbackEarnedCents?: number
     cashbackRedeemedCents?: number
@@ -771,9 +773,13 @@ export function CheckoutModal({
 
       void refreshShift()
 
+      const isPartialResult = submitPartial || result.order.status === "partially_paid"
+      const paidNowCents = finalPayments.reduce((s, p) => s + p.amountCents, 0)
       onSuccess({
         orderNumber: result.order.orderNumber,
         changeCents: result.changeCents,
+        isPartial: isPartialResult,
+        paidCents: paidNowCents,
         loyaltyEarnedPoints: result.loyalty.pointsEarned,
         cashbackEarnedCents: result.loyalty.cashbackEarnedCents,
         cashbackRedeemedCents: result.loyalty.cashbackRedeemedCents,
@@ -878,7 +884,7 @@ export function CheckoutModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[94dvh] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex max-h-[94dvh] w-[calc(100%-2rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
         <DialogHeader className="border-b px-5 py-3.5">
           <DialogTitle className="flex items-center justify-between font-heading text-lg font-bold">
             <span>
@@ -907,7 +913,8 @@ export function CheckoutModal({
                 ref={cpfInputRef}
                 value={cpf}
                 inputMode="numeric"
-                placeholder="CPF (opcional) — 000.000.000-00"
+                placeholder="000.000.000-00"
+                aria-label="CPF do cliente (opcional)"
                 onChange={(e) => {
                   const formatted = formatCPF(e.target.value)
                   setCpf(formatted)
@@ -915,7 +922,7 @@ export function CheckoutModal({
                     void handleLookupCpf(formatted)
                   }
                 }}
-                className="h-12 flex-1 tabular-nums"
+                className="h-12 min-w-0 flex-1 px-3 text-sm tabular-nums"
               />
               <Button
                 type="button"
@@ -1119,8 +1126,9 @@ export function CheckoutModal({
                 <Input
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Nome do cliente (opcional)"
-                  className="h-11 bg-background"
+                  placeholder="Nome (opcional)"
+                  aria-label="Nome do cliente (opcional)"
+                  className="h-11 bg-background text-sm"
                 />
                 <label className="flex cursor-pointer items-start gap-2.5 text-xs text-foreground">
                   <Checkbox
@@ -1327,7 +1335,7 @@ export function CheckoutModal({
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Restante
                 </p>
-                <p className="font-heading text-2xl font-bold tabular-nums text-foreground">
+                <p className="font-heading text-xl font-bold whitespace-nowrap tabular-nums text-foreground sm:text-2xl">
                   {formatCentsBRL(remainingCents)}
                 </p>
               </div>
@@ -1335,7 +1343,7 @@ export function CheckoutModal({
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Troco
                 </p>
-                <p className="font-heading text-2xl font-bold tabular-nums text-success">
+                <p className="font-heading text-xl font-bold whitespace-nowrap tabular-nums text-success sm:text-2xl">
                   {formatCentsBRL(totalChangeDisplay)}
                 </p>
               </div>

@@ -150,10 +150,43 @@ Para validar o sistema de ponta a ponta **sem tocar na conta real de desenvolvim
 - [x] **`/admin/pdv/relatorios`**: `from > to` bloqueado client-side (`0` `500`s); `Exceções Antifraude` mostrou **`Quebra -R$ 5,00 (1x)`**, **`Sangria R$ 20,00 (1x)`** e **`Pedidos Cancelados: 1`** (`M2` mesclada **excluída**).
 - [x] **Exclusão de praça KDS em uso (`Cozinha`)**: bloqueada com **`409 Conflict`**.
 
-### 3.4 Backlog de Melhorias Futuras (Não Bloqueantes — Próxima Sprint)
-1. **UI de Estoque no Cardápio + Trava no Carrinho**: expor `trackInventory`, `stockQuantityMillis` e `minStockMillis` em `cardapio-admin-view.tsx` + aviso de estoque máximo no `+` do carrinho (`counter-pos-view.tsx`).
-2. **Modal de Entrada de Peso (`KG`)**: ao clicar em produto pesável (`unit = "kg"`), abrir input decimal (`0,350 kg`) em vez de lançar `1x` com stepper inteiro.
-3. **Refresh imediato do card de mesa pós-`fireOrder`** (`tables-view.tsx` — evitar `R$ 0,00` transitório antes de `Juntar`).
-4. **Refino de toast/textos menores**: toast específico para pagamento parcial (`"Pagamento parcial de R$ X registrado"`), pill `"Qualquer"` no Dark Mode em `/pdv/mesas` e truncamento de placeholder de nome/CPF no modal de Checkout.
-5. **Revalidação visual de `PdvTopBar` em `768x1024`**: após alterar `md:flex → lg:flex` no grupo central, fazer smoke visual rápido em tablet na próxima passagem em loja/DEV.
-6. **Smoke manual de Offline (`Network → Offline`) e Impressão 80mm física** antes do piloto em restaurante.
+### 3.4 Backlog de Melhorias Futuras (Pós-Rodada 2)
+*(Todos os gaps de produto abaixo foram **implementados e revalidados na Rodada 3** — ver seção 4.)*
+
+---
+
+## 4. Rodada 3 — Fechamento dos Gaps & Revalidação Integral (2026-12-27)
+
+- **Branch**: `feat/ponto-de-venda` (sobre `82b707a`).
+- **Status**: ✅ **CONCLUÍDA E APROVADA (`0` erros de console, `0` HTTP >= 400 inesperados)**.
+- **Teardown confirmado**: `{"tenants":0,"tenantUsers":0,"orders":0,"createdConsumerProfile":0}` e `AUTH_CLEANUP: 5/5 deleted`.
+
+### 4.1 Gaps Implementados Antes da Rodada 3
+1. **UI de Estoque em `/admin/pdv/cardapio`** (`cardapio-admin-view.tsx`): switch `Controlar estoque`, `Estoque inicial`, `Estoque mínimo (alerta)`, ajuste rápido (`+/-` com motivo `restock`/`waste`/`audit_adjust` via `adjustProductStock`), badges de saldo na tabela e releitura do item atualizado ao abrir `Editar Produto` (pós-Modo 86).
+2. **Modal de Peso Decimal (`KG`/`G`/`L`) & Trava de Estoque no Carrinho** (`customization-modal.tsx`, `counter-pos-view.tsx`): input decimal vírgula pt-BR com chips rápidos (`0,250`, `0,350`, `0,500`, `1,000` / `100g–1000g`), cálculo em `quantityMillis`, bloqueio imediato no card / botão `+` / modal acima de `stockQuantityMillis`, badges de estoque nos cards e `refreshCatalog()` após checkout.
+3. **Flattening de `openOrderSummary` nas Mesas & Pill Dark Mode** (`pdv-order-actions.ts`, `tables-view.tsx`, `counter-pos-view.tsx`): `listTablesLive()` achata `openOrderSummary` para `totalCents`/`itemCount`/`orderNumber`, `counter-pos-view` invalida `["pdv", "tables"]` nas mutações de mesa, e a pill ativa de filtro usa verde Pontus (`bg-primary`).
+4. **Toast de Pagamento Parcial & Larguras de Modais** (`checkout-modal.tsx`, `counter-pos-view.tsx`, `customization-modal.tsx`, `cash-register-modal.tsx`, `history-view.tsx`, `cardapio-admin-view.tsx`):
+   - Toast específico `"Pagamento parcial de R$ X registrado no Pedido #Y!"`.
+   - **Causa raiz corrigida dos modais espremidos em `512px`**: `DialogContent` base do shadcn possui `sm:max-w-lg`, que sobrescrevia `max-w-5xl` e `max-w-2xl`! Alterado para `sm:max-w-5xl` (`CheckoutModal`) e `sm:max-w-2xl` (`CustomizationModal` e `CashRegisterModal`).
+   - `min-w-[3.25rem]` no contador `0,500` do carrinho, `xl:grid-cols-[240px_1fr]` em `/admin/pdv/cardapio` (`1086px`) e `queryClient.setQueriesData` em `/pdv/historico` para atualizar a lista esquerda instantaneamente pós-estorno.
+
+### 4.2 Resultados Verificados ao Vivo na Rodada 3
+| Cenário | Resultado Observado | Status |
+| :--- | :--- | :--- |
+| **`minSelect > maxSelect`** (`Mín=3, Máx=1`, 3 opções) | Bloqueado client-side (`"A seleção máxima não pode ser menor que a seleção mínima."`, `0` POSTs). | ✅ PASS |
+| **UI de Estoque (`Cerveja Artesanal 600ml`)** | Criada pela UI (`Controlar estoque = ON`, inicial `2`, mínimo `1`), badge `Est.: 2 UN`, ajuste rápido visível no modal. | ✅ PASS |
+| **Modo 86 + `Editar Produto`** | Pausado → `"Disponível no PDV"` desmarcado; despausado → marcado. | ✅ PASS |
+| **Pesável `Buffet por Quilo` (`0,350 → 0,500 kg`)** | Abriu direto no input decimal `KG` (`R$ 24,47` → `R$ 34,95`), `<kbd>ENTER</kbd>` dentro do botão. | ✅ PASS |
+| **`CustomizationModal` (`Hambúrguer Artesanal`)** | Obrigatória `1. Ponto da Carne *` apareceu antes de `2. Extras (0/2)`; `+` desabilitado visualmente em `2/2`. | ✅ PASS |
+| **Trava de Estoque (`2 → 0`)** | 3ª unidade bloqueada no carrinho; após venda (`201`/`200`), card virou `SEM ESTOQUE` e bloqueou novos cliques. | ✅ PASS |
+| **Blind Close (`R$ 207,85`)** | `Esperado: R$ 207,85` · `Informado: R$ 207,85` · `Diferença: R$ 0,00`. | ✅ PASS |
+| **Dark Mode pill `"Qualquer"`** | Pill ativa exibiu verde Pontus (`bg-primary text-primary-foreground`). | ✅ PASS |
+| **`openOrderSummary` (`M2` & `Juntar`)** | Card `M2` e modal `"Juntar em M1"` exibiram **`R$ 8,25`** (`1 item`) — zero `R$ 0,00`; merge `M2→M1` = `R$ 44,44`. | ✅ PASS |
+| **Tablet `768x1024` `PdvTopBar`** | **ZERO overlap / `[occluded]`** em `/pdv/mesas` e `/pdv` (grupo central oculto abaixo de `lg`). | ✅ PASS |
+| **Toast Pagamento Parcial** | Exact text: **`"Pagamento parcial de R$ 22,22 registrado no Pedido #2!"`**. | ✅ PASS |
+| **`/pdv/historico` Refresh Instantâneo** | Estorno `#1` (`2580`, `200`, após `Suprimento R$ 50,00`) atualizou o painel de detalhes imediatamente para `Cancelado` sem re-clicar/recarregar. | ✅ PASS |
+| **RBAC URL Guessing (3 papéis)** | `garcom` bloqueado em `/pdv/historico` e `/kds`; `gerente` bloqueado em `/admin/configuracoes`; `cozinha` bloqueado em `/pdv` e `/pdv/mesas`. | ✅ PASS |
+
+### 4.3 Únicos Itens Manuais Restantes (Antes do 1º Piloto em Loja)
+- Smoke manual no Chrome DevTools → **Network → Offline** (emulação offline indisponível no navegador automatizado).
+- Teste físico de **impressão térmica 80mm** (evitando diálogo nativo bloqueante no ambiente automatizado).

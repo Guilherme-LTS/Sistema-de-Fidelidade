@@ -159,6 +159,13 @@ export function HistoryView() {
 
       if (result?.order) {
         queryClient.setQueryData(["pdv", "order", selectedOrder.id], result.order)
+        queryClient.setQueriesData<PdvOrder[]>(
+          { queryKey: ["pdv", "orders", "history"] },
+          (prev) =>
+            Array.isArray(prev)
+              ? prev.map((ord) => (ord.id === result.order!.id ? result.order! : ord))
+              : prev
+        )
       }
       setCancelOpen(false)
       setCancelReason("")

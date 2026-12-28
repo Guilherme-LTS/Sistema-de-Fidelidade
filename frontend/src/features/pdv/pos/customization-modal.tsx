@@ -28,10 +28,27 @@ export interface CustomizedCartSelection {
   notes: string
 }
 
+export function isFractionalUnit(unit?: string | null): boolean {
+  const u = (unit ?? "").toUpperCase()
+  return u === "KG" || u === "G" || u === "L"
+}
+
+function parseDecimalPtBr(raw: string): number {
+  const cleaned = raw.replace(/[^\d.,]/g, "").replace(",", ".")
+  const n = Number.parseFloat(cleaned)
+  if (!Number.isFinite(n) || n < 0) return 0
+  return Math.round(n * 1000) / 1000
+}
+
+function formatDecimalPtBr(value: number): string {
+  return value.toFixed(3).replace(".", ",")
+}
+
 interface CustomizationModalProps {
   open: boolean
   product: PdvProduct | null
   allModifierGroups: PdvModifierGroup[]
+  maxAllowedQuantity?: number | null
   initialSelection?: {
     quantity: number
     modifiers: SelectedModifierEntry[]
@@ -45,6 +62,7 @@ export function CustomizationModal({
   open,
   product,
   allModifierGroups,
+  maxAllowedQuantity,
   initialSelection,
   onClose,
   onConfirm,
@@ -67,8 +85,10 @@ export function CustomizationModal({
   }, [product, allModifierGroups])
 
   // Step index: 0..groups.length-1 are modifier groups, groups.length is Observations
+  const isFractional = isFractionalUnit(product?.unit)
   const [stepIdx, setStepIdx] = useState(0)
   const [quantity, setQuantity] = useState(1)
+  const [weightInput, setWeightInput] = useState("1,000")
   const [selectedByGroup, setSelectedByGroup] = useState<
     Record<string, Record<string, number>>
   >({})
@@ -77,8 +97,11 @@ export function CustomizationModal({
 
   useEffect(() => {
     if (!open || !product) return
+    const nextFractional = isFractionalUnit(product.unit)
+    const initialQty = initialSelection?.quantity ?? (nextFractional ? (product.unit === "G" ? 250 : 0.5) : 1)
     setStepIdx(0)
-    setQuantity(initialSelection?.quantity ?? 1)
+    setQuantity(initialQty)
+    setWeightInput(nextFractional ? formatDecimalPtBr(initialQty) : String(Math.round(initialQty)))
     setNotes(initialSelection?.notes ?? "")
 
     const initialMap: Record<string, Record<string, number>> = {}
@@ -144,7 +167,11 @@ export function CustomizationModal({
     return product.priceCents + modSum
   }, [product, selectedModifiers])
 
-  const lineTotalCents = unitTotalCents * quantity
+  const lineTotalCents = Math.round(unitTotalCents * quantity)
+  const exceedsStock =
+    maxAllowedQuantity !== null &&
+    maxAllowedQuantity !== undefined &&
+    quantity > maxAllowedQuantity + 1e-6
 
   const handleSelectSingle = (group: PdvModifierGroup, optionId: string) => {
     setSelectedByGroup((prev) => ({
@@ -207,6 +234,8 @@ export function CustomizationModal({
 
   const handleConfirm = useCallback(() => {
     if (!product) return
+    if (quantity <= 0) return
+    if (exceedsStock) return
     if (!allRequiredComplete) {
       const firstIncomplete = groups.findIndex((g) => !isGroupComplete(g))
       if (firstIncomplete >= 0) setStepIdx(firstIncomplete)
@@ -219,7 +248,7 @@ export function CustomizationModal({
       notes: notes.trim(),
     })
     onClose()
-  }, [product, allRequiredComplete, groups, isGroupComplete, onConfirm, quantity, selectedModifiers, notes, onClose])
+  }, [product, quantity, exceedsStock, allRequiredComplete, groups, isGroupComplete, onConfirm, selectedModifiers, notes, onClose])
 
   // Enter submits when ready
   useEffect(() => {
@@ -245,7 +274,7 @@ export function CustomizationModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="flex max-h-[90dvh] max-w-2xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle className="font-heading text-lg font-bold">
             PERSONALIZAR: {product.name}{" "}
@@ -427,6 +456,81 @@ export function CustomizationModal({
 
           {isObsStep && (
             <div className="space-y-4">
+              {isFractional && (
+                <div className="space-y-2.5 rounded-xl border border-primary/30 bg-primary/5 p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-bold text-foreground">
+                      Informe o peso / quantidade ({product.unit})
+                    </p>
+                    <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+                      {formatCentsBRL(product.priceCents)} / {product.unit}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const step = product.unit === "G" ? 50 : 0.1
+                        const next = Math.max(0.001, Math.round((quantity - step) * 1000) / 1000)
+                        setQuantity(next)
+                        setWeightInput(formatDecimalPtBr(next))
+                      }}
+                      className="flex h-11 w-14 shrink-0 items-center justify-center rounded-xl border bg-background text-xs font-bold hover:bg-muted"
+                    >
+                      {product.unit === "G" ? "-50g" : "-0,1"}
+                    </button>
+                    <Input
+                      inputMode="decimal"
+                      aria-label={`Peso ou quantidade em ${product.unit}`}
+                      value={weightInput}
+                      onChange={(e) => {
+                        setWeightInput(e.target.value)
+                        setQuantity(parseDecimalPtBr(e.target.value))
+                      }}
+                      onBlur={() => {
+                        if (quantity > 0) setWeightInput(formatDecimalPtBr(quantity))
+                      }}
+                      placeholder={product.unit === "G" ? "250" : "0,350"}
+                      className="h-12 flex-1 bg-background text-center font-heading text-xl font-bold tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const step = product.unit === "G" ? 50 : 0.1
+                        const next = Math.round((quantity + step) * 1000) / 1000
+                        setQuantity(next)
+                        setWeightInput(formatDecimalPtBr(next))
+                      }}
+                      className="flex h-11 w-14 shrink-0 items-center justify-center rounded-xl border bg-background text-xs font-bold hover:bg-muted"
+                    >
+                      {product.unit === "G" ? "+50g" : "+0,1"}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(product.unit === "G" ? [100, 250, 500, 1000] : [0.25, 0.35, 0.5, 1]).map(
+                      (preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            setQuantity(preset)
+                            setWeightInput(formatDecimalPtBr(preset))
+                          }}
+                          className={`rounded-full border px-3 py-1 text-xs font-semibold tabular-nums transition-colors ${
+                            Math.abs(quantity - preset) < 0.0005
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "bg-background hover:bg-muted"
+                          }`}
+                        >
+                          {product.unit === "G"
+                            ? `${preset}g`
+                            : `${formatDecimalPtBr(preset)} ${product.unit}`}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Observações rápidas (1 toque)
@@ -474,37 +578,60 @@ export function CustomizationModal({
         </div>
 
         {/* Fixed Footer */}
-        <div className="flex flex-col gap-3 border-t bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-muted-foreground">Qtd:</span>
-            <button
-              type="button"
-              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              aria-label="Diminuir quantidade"
-              className="flex h-12 w-12 items-center justify-center rounded-xl border bg-background hover:bg-muted"
-            >
-              <Minus className="h-4 w-4" />
-            </button>
-            <span className="w-8 text-center font-heading text-lg font-bold tabular-nums">
-              {quantity}
-            </span>
-            <button
-              type="button"
-              onClick={() => setQuantity((q) => q + 1)}
-              aria-label="Aumentar quantidade"
-              className="flex h-12 w-12 items-center justify-center rounded-xl border bg-background hover:bg-muted"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-          </div>
+        <div className="flex flex-col gap-2 border-t bg-card px-5 py-4">
+          {exceedsStock && (
+            <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive">
+              Estoque insuficiente. Disponível:{" "}
+              {isFractional
+                ? `${formatDecimalPtBr(maxAllowedQuantity ?? 0)} ${product.unit}`
+                : `${Math.floor(maxAllowedQuantity ?? 0)} ${product.unit}`}
+            </p>
+          )}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          {isFractional ? (
+            <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground tabular-nums">
+              <span>Qtd:</span>
+              <span className="font-heading text-lg font-bold text-foreground">
+                {formatDecimalPtBr(quantity)} {product.unit}
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium text-muted-foreground">Qtd:</span>
+              <button
+                type="button"
+                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                aria-label="Diminuir quantidade"
+                className="flex h-12 w-12 items-center justify-center rounded-xl border bg-background hover:bg-muted"
+              >
+                <Minus className="h-4 w-4" />
+              </button>
+              <span className="w-8 text-center font-heading text-lg font-bold tabular-nums">
+                {quantity}
+              </span>
+              <button
+                type="button"
+                disabled={
+                  maxAllowedQuantity !== null &&
+                  maxAllowedQuantity !== undefined &&
+                  quantity + 1 > maxAllowedQuantity + 1e-6
+                }
+                onClick={() => setQuantity((q) => q + 1)}
+                aria-label="Aumentar quantidade"
+                className="flex h-12 w-12 items-center justify-center rounded-xl border bg-background hover:bg-muted disabled:opacity-40"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          )}
 
           <Button
             type="button"
-            disabled={!allRequiredComplete}
+            disabled={!allRequiredComplete || quantity <= 0 || exceedsStock}
             onClick={handleConfirm}
-            className="h-14 flex-1 text-base font-bold sm:max-w-sm"
+            className="h-14 flex-1 overflow-hidden text-base font-bold sm:max-w-sm"
           >
-            <span className="tabular-nums">
+            <span className="truncate tabular-nums">
               {initialSelection ? "SALVAR ALTERAÇÕES" : "ADICIONAR"} •{" "}
               {formatCentsBRL(lineTotalCents)}
             </span>
@@ -512,6 +639,7 @@ export function CustomizationModal({
               ENTER
             </kbd>
           </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

@@ -440,7 +440,7 @@ export function CashRegisterModal() {
 
   return (
     <Dialog open={cashModalOpen} onOpenChange={setCashModalOpen}>
-      <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-heading text-xl">
             <Wallet className="h-5 w-5 text-primary" />

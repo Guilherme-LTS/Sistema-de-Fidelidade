@@ -235,7 +235,20 @@ export async function listTablesLive(): Promise<PdvDiningTableLive[]> {
   const res = await api.get<PdvEnvelope<PdvDiningTableLive[]>>("/pdv/tables", {
     skipAuthRedirect: true,
   })
-  return res.data
+  return (res.data ?? []).map((t) => {
+    const summary = t.openOrderSummary
+    if (!summary) return t
+    return {
+      ...t,
+      orderNumber: t.orderNumber ?? summary.orderNumber,
+      totalCents: t.totalCents ?? summary.totalCents,
+      openedAt: t.openedAt ?? summary.openedAt,
+      idleMinutes: t.idleMinutes ?? summary.idleMinutes,
+      guestCount: t.guestCount ?? summary.guestCount,
+      itemCount: t.itemCount ?? summary.itemCount,
+      preBillPrintCount: t.preBillPrintCount ?? summary.preBillPrintCount,
+    }
+  })
 }
 
 export async function listKdsTicketsLive(params?: {

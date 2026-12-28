@@ -380,9 +380,9 @@ export function TablesView() {
                 key={st.id}
                 type="button"
                 onClick={() => setStatusFilter(st.id)}
-                className={`h-9 shrink-0 rounded-full border px-3 text-xs font-semibold ${
+                className={`h-9 shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors ${
                   statusFilter === st.id
-                    ? "border-foreground bg-foreground text-background"
+                    ? "border-primary bg-primary text-primary-foreground shadow-xs"
                     : "bg-muted/40 text-muted-foreground hover:text-foreground"
                 }`}
               >

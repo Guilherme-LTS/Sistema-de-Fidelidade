@@ -16,6 +16,11 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-27 — Fechamento dos Gaps (Estoque, Peso KG, Mesas) + Rodada 3 QA Integral (`feat/ponto-de-venda`)
+- **Implementações**: UI completa de estoque + ajuste rápido em `cardapio-admin-view.tsx` (e sync pós-Modo 86); modal de peso decimal (`KG`/`G`/`L`) em `customization-modal.tsx`; trava de estoque no carrinho + `refreshCatalog()` pós-venda em `counter-pos-view.tsx`; flattening de `openOrderSummary` em `pdv-order-actions.ts` + invalidação `["pdv", "tables"]` + pill Dark Mode `bg-primary` em `tables-view.tsx`; toast específico de pagamento parcial; **causa raiz corrigida dos modais espremidos em `512px`** (`sm:max-w-5xl` / `sm:max-w-2xl` sobrepondo `sm:max-w-lg` do shadcn); `min-w-[3.25rem]` para `0,500`, `xl:grid-cols-[240px_1fr]` em `cardapio-admin-view.tsx` e `setQueriesData` em `history-view.tsx`.
+- **Rodada 3 Live Browser QA (`0` erros de console, `0` HTTP >= 400 inesperados, teardown `0` linhas / `5/5` Auth deletados)**: todos os fluxos aprovados — `minSelect > maxSelect`, estoque `2 → 0`, pesável `0,350 → 0,500 kg`, `CustomizationModal` obrigatórios primeiro + `+` disabled, `M2` exibindo `R$ 8,25` (`1 item`) antes do `Juntar`, **tablet `768x1024` sem overlap**, Dark Mode pill verde, toast exato de pagamento parcial, refresh instantâneo pós-estorno e RBAC completo nos 3 papéis.
+- **Documentação**: [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/QA-Ao-Vivo-PDV-MVP-Casos-e-Execucoes]] atualizado com a seção 4.
+
 ## 2026-12-27 — Documentação Playbook QA + Rodada 2 Adversarial (Caminhos Não-Felizes & UX) (`feat/ponto-de-venda`)
 - **Obsidian**: Criada [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/QA-Ao-Vivo-PDV-MVP-Casos-e-Execucoes]] consolidando metodologia Zero Poluição, execução detalhada da Rodada 1 (`c4a618d`), Rodada 2 adversarial e backlog de UX/gaps. Atualizados `00-INDEX.md`, `00-Visao-Geral-e-Objetivos.md` e `Auditoria-Regressao-PDV-MVP.md`.
 - **Rodada 2 Adversarial (`localhost:3000 → 4001 → Supabase`, teardown `0` linhas / `5/5` Auth deletados)**:
