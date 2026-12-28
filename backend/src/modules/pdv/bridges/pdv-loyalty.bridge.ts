@@ -1,5 +1,6 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../../../infra/database/db.js";
+import { logger } from "../../../infra/logger/logger.js";
 import {
   consumerProfiles,
   customers,
@@ -592,7 +593,10 @@ export class PdvLoyaltyBridge {
             balanceCents: item.balanceCents ?? 0,
           })
           .catch((err) =>
-            console.error("[PdvLoyaltyBridge] Falha ao notificar resgate de cashback:", err)
+            logger.error(
+              { err, tenantId: item.tenantId, customerId: item.customerId },
+              "[PdvLoyaltyBridge] Falha ao notificar resgate de cashback"
+            )
           );
       } else if (item.type === "cashback_earned" && (item.amountCents || 0) > 0) {
         void notificacoesService
@@ -603,7 +607,10 @@ export class PdvLoyaltyBridge {
             balanceCents: item.balanceCents ?? 0,
           })
           .catch((err) =>
-            console.error("[PdvLoyaltyBridge] Falha ao notificar crédito de cashback:", err)
+            logger.error(
+              { err, tenantId: item.tenantId, customerId: item.customerId },
+              "[PdvLoyaltyBridge] Falha ao notificar crédito de cashback"
+            )
           );
       } else if (item.type === "points_earned" && (item.pointsEarned || 0) > 0) {
         void notificacoesService
@@ -613,7 +620,10 @@ export class PdvLoyaltyBridge {
             pointsEarned: item.pointsEarned!,
           })
           .catch((err) =>
-            console.error("[PdvLoyaltyBridge] Falha ao notificar pontos ganhos:", err)
+            logger.error(
+              { err, tenantId: item.tenantId, customerId: item.customerId },
+              "[PdvLoyaltyBridge] Falha ao notificar pontos ganhos"
+            )
           );
       } else if (item.type === "cashback_credit_reversed" && (item.amountCents || 0) > 0) {
         void notificacoesService
@@ -626,7 +636,10 @@ export class PdvLoyaltyBridge {
             reason: item.reason || "Cancelamento de pedido PDV",
           })
           .catch((err) =>
-            console.error("[PdvLoyaltyBridge] Falha ao notificar estorno de cashback:", err)
+            logger.error(
+              { err, tenantId: item.tenantId, customerId: item.customerId },
+              "[PdvLoyaltyBridge] Falha ao notificar estorno de cashback"
+            )
           );
       } else if (item.type === "cashback_redemption_restored" && (item.amountCents || 0) > 0) {
         void notificacoesService
@@ -639,7 +652,10 @@ export class PdvLoyaltyBridge {
             reason: item.reason || "Cancelamento de pedido PDV",
           })
           .catch((err) =>
-            console.error("[PdvLoyaltyBridge] Falha ao notificar restauração de cashback:", err)
+            logger.error(
+              { err, tenantId: item.tenantId, customerId: item.customerId },
+              "[PdvLoyaltyBridge] Falha ao notificar restauração de cashback"
+            )
           );
       }
     }

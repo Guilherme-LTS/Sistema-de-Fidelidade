@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "../../../infra/database/db.js";
 import {
   cashbackLots,
@@ -529,19 +529,21 @@ export class PdvOrdersService {
     const conditions = [eq(orders.tenantId, tenantId)];
 
     if (query.status) {
+      type OrderStatus = typeof orders.$inferSelect["status"];
       const statuses = query.status
         .split(",")
         .map((s) => s.trim())
-        .filter(Boolean);
+        .filter(Boolean) as OrderStatus[];
       if (statuses.length === 1) {
-        conditions.push(eq(orders.status, statuses[0] as any));
+        conditions.push(eq(orders.status, statuses[0]));
       } else if (statuses.length > 1) {
-        conditions.push(inArray(orders.status, statuses as any));
+        conditions.push(inArray(orders.status, statuses));
       }
     }
 
     if (query.channel) {
-      conditions.push(eq(orders.channel, query.channel as any));
+      type OrderChannel = typeof orders.$inferSelect["channel"];
+      conditions.push(eq(orders.channel, query.channel as OrderChannel));
     }
 
     if (query.cashShiftId) {
@@ -1297,7 +1299,7 @@ export class PdvOrdersService {
           );
         }
 
-        // Reserva/baixa atômica de estoque se produto controla inventário
+        // Reserva/baixa atômica de estoque se produto controla inventário (bloqueia saldo negativo)
         if (product.trackInventory) {
           const [updatedProduct] = await tx
             .update(catalogProducts)
@@ -1309,10 +1311,14 @@ export class PdvOrdersService {
             .where(
               and(
                 eq(catalogProducts.id, product.id),
-                eq(catalogProducts.tenantId, tenantId)
+                eq(catalogProducts.tenantId, tenantId),
+                gte(catalogProducts.stockQuantityMillis, quantityMillis)
               )
             )
             .returning({ stockQuantityMillis: catalogProducts.stockQuantityMillis });
+          if (!updatedProduct) {
+            throw new ConflictError(`Estoque insuficiente para '${product.name}'.`);
+          }
           const balanceAfterMillis = Number(updatedProduct.stockQuantityMillis);
 
           await tx.insert(inventoryMovements).values({
@@ -1460,21 +1466,25 @@ export class PdvOrdersService {
         }
 
         if (product?.trackInventory) {
-          const balanceAfterMillis =
-            Number(product.stockQuantityMillis) - qtyDiff;
-          await tx
+          const [updatedProduct] = await tx
             .update(catalogProducts)
             .set({
-              stockQuantityMillis: balanceAfterMillis,
+              stockQuantityMillis: sql`${catalogProducts.stockQuantityMillis} - ${qtyDiff}`,
               version: sql`${catalogProducts.version} + 1`,
               updatedAt: new Date().toISOString(),
             })
             .where(
               and(
                 eq(catalogProducts.id, product.id),
-                eq(catalogProducts.tenantId, tenantId)
+                eq(catalogProducts.tenantId, tenantId),
+                ...(qtyDiff > 0 ? [gte(catalogProducts.stockQuantityMillis, qtyDiff)] : [])
               )
-            );
+            )
+            .returning({ stockQuantityMillis: catalogProducts.stockQuantityMillis });
+          if (!updatedProduct) {
+            throw new ConflictError(`Estoque insuficiente para '${product.name}'.`);
+          }
+          const balanceAfterMillis = Number(updatedProduct.stockQuantityMillis);
 
           await tx.insert(inventoryMovements).values({
             tenantId,

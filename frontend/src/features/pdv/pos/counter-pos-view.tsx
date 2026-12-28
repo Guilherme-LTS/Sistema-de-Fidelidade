@@ -51,10 +51,10 @@ import { usePdv } from "./pdv-context"
 import { CashClosedGate } from "./cash-register-modal"
 import {
   CustomizationModal,
-  isFractionalUnit,
   type CustomizedCartSelection,
   type SelectedModifierEntry,
 } from "./customization-modal"
+import { formatStockValue, isFractionalUnit } from "../lib/pdv-quantity"
 import {
   CheckoutModal,
   type LocalCartItemForCheckout,
@@ -262,22 +262,18 @@ export function CounterPosView() {
   const getAvailableStockMillis = useCallback(
     (product: PdvProduct, excludeLocalId?: string | null): number | null => {
       if (!product.trackInventory) return null
+      if (activeOrder) {
+        return Math.max(0, product.stockQuantityMillis ?? 0)
+      }
       const usedLocal = localCart
         .filter((it) => it.productId === product.id && it.localId !== excludeLocalId)
         .reduce((sum, it) => sum + it.quantityMillis, 0)
       return Math.max(0, (product.stockQuantityMillis ?? 0) - usedLocal)
     },
-    [localCart]
+    [localCart, activeOrder]
   )
 
-  const formatStockLabel = useCallback((millis: number, unit: string) => {
-    const val = millis / 1000
-    const text =
-      isFractionalUnit(unit) && !Number.isInteger(val)
-        ? val.toFixed(3).replace(".", ",")
-        : String(Math.round(val))
-    return `${text} ${unit}`
-  }, [])
+  const formatStockLabel = formatStockValue
 
   const pushSelectionToCart = useCallback(
     async (
@@ -321,6 +317,7 @@ export function CounterPosView() {
           )
           setActiveOrder(updated)
           void queryClient.invalidateQueries({ queryKey: ["pdv", "tables"] })
+          void refreshCatalog()
           toast.success(`${product.name} adicionado ao pedido #${updated.orderNumber}`)
         } catch (err) {
           toast.error(err instanceof Error ? err.message : "Erro ao lançar item.")
@@ -366,7 +363,7 @@ export function CounterPosView() {
         return [...prev, next]
       })
     },
-    [activeOrder, getAvailableStockMillis, formatStockLabel, queryClient]
+    [activeOrder, getAvailableStockMillis, formatStockLabel, queryClient, refreshCatalog]
   )
 
   const handleProductTap = useCallback(
@@ -376,7 +373,7 @@ export function CounterPosView() {
         playScannerBeep("error", soundMuted)
         return
       }
-      if (product.trackInventory && !activeOrder) {
+      if (product.trackInventory) {
         const availableMillis = getAvailableStockMillis(product)
         if (availableMillis !== null && availableMillis <= 0) {
           toast.error(`Estoque esgotado para ${product.name}.`)
@@ -391,7 +388,7 @@ export function CounterPosView() {
       }
       void pushSelectionToCart(product, 1000, [], "")
     },
-    [productHasModifiers, pushSelectionToCart, soundMuted, activeOrder, getAvailableStockMillis]
+    [productHasModifiers, pushSelectionToCart, soundMuted, getAvailableStockMillis]
   )
 
   const handleCustomizationConfirm = useCallback(
@@ -563,6 +560,7 @@ export function CounterPosView() {
       )
       setActiveOrder(ord)
       void queryClient.invalidateQueries({ queryKey: ["pdv", "tables"] })
+      void refreshCatalog()
       setCancelItemTarget(null)
       setCancelItemReason("")
       setCancelItemProduced(false)
@@ -583,6 +581,7 @@ export function CounterPosView() {
         const ord = await removeOrderItemExact(activeOrder.id, itemId)
         setActiveOrder(ord)
         void queryClient.invalidateQueries({ queryKey: ["pdv", "tables"] })
+        void refreshCatalog()
       } else {
         const ord = await pdvApi.updateOrderItem(
           activeOrder.id,
@@ -592,6 +591,7 @@ export function CounterPosView() {
         )
         setActiveOrder(ord)
         void queryClient.invalidateQueries({ queryKey: ["pdv", "tables"] })
+        void refreshCatalog()
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao atualizar item.")
@@ -1010,7 +1010,6 @@ export function CounterPosView() {
                 const hasMods = productHasModifiers(product)
                 const isOutOfStock =
                   product.trackInventory &&
-                  !activeOrder &&
                   (getAvailableStockMillis(product) ?? 1) <= 0
                 const unavailable = !product.isAvailable || isOutOfStock
 
@@ -1610,7 +1609,7 @@ export function CounterPosView() {
         product={customizingProduct}
         allModifierGroups={catalog.modifierGroups ?? []}
         maxAllowedQuantity={
-          customizingProduct?.trackInventory && !activeOrder
+          customizingProduct?.trackInventory
             ? (() => {
                 const avail = getAvailableStockMillis(customizingProduct, editingCartItemId)
                 return avail !== null ? avail / 1000 : null

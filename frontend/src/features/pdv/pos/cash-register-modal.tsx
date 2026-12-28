@@ -15,6 +15,16 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -302,6 +312,7 @@ export function CashRegisterModal() {
   const [closeNotes, setCloseNotes] = useState("")
   const [showCloseCalc, setShowCloseCalc] = useState(false)
   const [closingShift, setClosingShift] = useState(false)
+  const [confirmCloseKind, setConfirmCloseKind] = useState<null | "pending_ops" | "zero_cash">(null)
   const [closedSummary, setClosedSummary] = useState<PdvCashShiftSummary | null>(null)
 
   useEffect(() => {
@@ -380,26 +391,8 @@ export function CashRegisterModal() {
     }
   }
 
-  const handleCloseShift = async () => {
+  const executeCloseShift = async () => {
     if (!activeShift) return
-    if (!isOnline) {
-      toast.error("Reconecte-se à internet para realizar o fechamento definitivo do caixa.")
-      return
-    }
-    if (
-      pendingOpsCount > 0 &&
-      !window.confirm(
-        `Há ${pendingOpsCount} operação(ões) offline pendente(s) de sincronização. Fechar o caixa agora pode deixar essas vendas fora do turno. Deseja continuar mesmo assim?`
-      )
-    ) {
-      return
-    }
-    if (
-      countedCash.trim() === "" &&
-      !window.confirm("Confirmar fechamento cego com R$ 0,00 em gaveta?")
-    ) {
-      return
-    }
     const countedCashCents = parseReaisToCents(countedCash)
     const declaredByMethod: Record<string, number> = {}
     for (const [k, v] of Object.entries(declaredMethods)) {
@@ -428,6 +421,23 @@ export function CashRegisterModal() {
     }
   }
 
+  const handleCloseShift = async () => {
+    if (!activeShift) return
+    if (!isOnline) {
+      toast.error("Reconecte-se à internet para realizar o fechamento definitivo do caixa.")
+      return
+    }
+    if (pendingOpsCount > 0) {
+      setConfirmCloseKind("pending_ops")
+      return
+    }
+    if (countedCash.trim() === "") {
+      setConfirmCloseKind("zero_cash")
+      return
+    }
+    await executeCloseShift()
+  }
+
   const handlePrintClosing = async () => {
     const target = closedSummary ?? summary
     if (!target) return
@@ -439,6 +449,7 @@ export function CashRegisterModal() {
   }
 
   return (
+    <>
     <Dialog open={cashModalOpen} onOpenChange={setCashModalOpen}>
       <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
@@ -559,13 +570,13 @@ export function CashRegisterModal() {
         ) : (
           <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="space-y-4">
             <TabsList className="grid h-12 w-full grid-cols-3">
-              <TabsTrigger value="status" className="font-semibold">
+              <TabsTrigger value="status" className="font-semibold border-transparent focus-visible:ring-0 data-[state=active]:border-border">
                 Status
               </TabsTrigger>
-              <TabsTrigger value="movement" className="font-semibold">
+              <TabsTrigger value="movement" className="font-semibold border-transparent focus-visible:ring-0 data-[state=active]:border-border">
                 Sangria / Supr.
               </TabsTrigger>
-              <TabsTrigger value="close" className="font-semibold">
+              <TabsTrigger value="close" className="font-semibold border-transparent focus-visible:ring-0 data-[state=active]:border-border">
                 Fechamento Cego
               </TabsTrigger>
             </TabsList>
@@ -853,5 +864,44 @@ export function CashRegisterModal() {
         )}
       </DialogContent>
     </Dialog>
+
+      <AlertDialog
+        open={confirmCloseKind !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmCloseKind(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmCloseKind === "pending_ops"
+                ? "Há operações offline pendentes"
+                : "Confirmar fechamento com R$ 0,00?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmCloseKind === "pending_ops"
+                ? `Há ${pendingOpsCount} operação(ões) offline pendente(s) de sincronização. Fechar o caixa agora pode deixar essas vendas fora do turno.`
+                : "O campo de dinheiro contado está vazio. Deseja confirmar o fechamento cego declarando R$ 0,00 em gaveta?"}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const kind = confirmCloseKind
+                setConfirmCloseKind(null)
+                if (kind === "pending_ops" && countedCash.trim() === "") {
+                  setConfirmCloseKind("zero_cash")
+                  return
+                }
+                void executeCloseShift()
+              }}
+            >
+              {confirmCloseKind === "pending_ops" ? "Fechar mesmo assim" : "Confirmar R$ 0,00"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }

@@ -366,4 +366,61 @@ describe("PDV P1 & P2 Regression Suite", () => {
     expect(allowed).toContain("x-operator-token");
     expect(allowed).toContain("x-tenant-id");
   });
+
+  it("Estoque Atômico: bloqueia addItem/updateItem acima de stockQuantityMillis com 409 sem saldo negativo", async () => {
+    const [tracked] = await db
+      .insert(catalogProducts)
+      .values({
+        tenantId: TENANT_A,
+        name: "Cerveja Estoque Restrito",
+        unit: "UN",
+        priceCents: 1800,
+        trackInventory: true,
+        stockQuantityMillis: 2000,
+        minStockMillis: 1000,
+        isActive: true,
+        isAvailable: true,
+      })
+      .returning();
+
+    const ordRes = await app.inject({
+      method: "POST",
+      url: "/pdv/orders",
+      headers: h("p1-op", TENANT_A),
+      payload: { channel: "counter" },
+    });
+    expect(ordRes.statusCode).toBe(201);
+    const orderId = ordRes.json().data.id as string;
+
+    const tooMuchRes = await app.inject({
+      method: "POST",
+      url: `/pdv/orders/${orderId}/items`,
+      headers: h("p1-op", TENANT_A),
+      payload: { productId: tracked.id, quantityMillis: 3000 },
+    });
+    expect(tooMuchRes.statusCode).toBe(409);
+
+    const addOneRes = await app.inject({
+      method: "POST",
+      url: `/pdv/orders/${orderId}/items`,
+      headers: h("p1-op", TENANT_A),
+      payload: { productId: tracked.id, quantityMillis: 1000 },
+    });
+    expect(addOneRes.statusCode).toBe(201);
+    const itemId = addOneRes.json().data.items[0].id as string;
+
+    const updTooMuch = await app.inject({
+      method: "PATCH",
+      url: `/pdv/orders/${orderId}/items/${itemId}`,
+      headers: h("p1-op", TENANT_A),
+      payload: { quantityMillis: 3000 },
+    });
+    expect(updTooMuch.statusCode).toBe(409);
+
+    const [prodAfter] = await db
+      .select()
+      .from(catalogProducts)
+      .where(eq(catalogProducts.id, tracked.id));
+    expect(Number(prodAfter.stockQuantityMillis)).toBe(1000);
+  }, 30000);
 });

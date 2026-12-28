@@ -61,8 +61,8 @@ const TERMINALS_KEY = ["pdv", "terminals"]
 const TABLE_STATUS_META: Record<PdvTableStatus, { label: string; className: string }> = {
   free: { label: "Livre", className: "bg-primary/10 text-primary border-primary/25" },
   occupied: { label: "Ocupada", className: "bg-accent/15 text-accent border-accent/30" },
-  bill_requested: { label: "Conta pedida", className: "bg-amber-100 text-amber-800 border-amber-300" },
-  reserved: { label: "Reservada", className: "bg-blue-100 text-blue-800 border-blue-200" },
+  bill_requested: { label: "Conta pedida", className: "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700/50" },
+  reserved: { label: "Reservada", className: "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-700/50" },
   blocked: { label: "Bloqueada", className: "bg-muted text-muted-foreground border-border" },
 }
 
@@ -308,6 +308,8 @@ export function MesasAdminView() {
                       <Button
                         size="icon"
                         variant="ghost"
+                        aria-label={`Editar salão ${area.name}`}
+                        title={`Editar salão ${area.name}`}
                         className="h-6 w-6 rounded-full"
                         onClick={() => {
                           setEditingArea(area)
@@ -320,6 +322,8 @@ export function MesasAdminView() {
                       <Button
                         size="icon"
                         variant="ghost"
+                        aria-label={`Remover salão ${area.name}`}
+                        title={`Remover salão ${area.name}`}
                         className="h-6 w-6 rounded-full text-destructive"
                         onClick={() => setDeleteTarget({ type: "area", id: area.id, name: area.name })}
                       >
@@ -394,6 +398,8 @@ export function MesasAdminView() {
                                 <Button
                                   size="icon"
                                   variant="ghost"
+                                  aria-label={`Editar mesa ${t.code}`}
+                                  title={`Editar mesa ${t.code}`}
                                   className="h-8 w-8"
                                   onClick={() => {
                                     setEditingTable(t)
@@ -412,6 +418,8 @@ export function MesasAdminView() {
                                 <Button
                                   size="icon"
                                   variant="ghost"
+                                  aria-label={`Remover mesa ${t.code}`}
+                                  title={`Remover mesa ${t.code}`}
                                   className="h-8 w-8 text-destructive"
                                   onClick={() => setDeleteTarget({ type: "table", id: t.id, name: `Mesa ${t.code}` })}
                                 >
@@ -471,6 +479,8 @@ export function MesasAdminView() {
                       <Button
                         size="icon"
                         variant="ghost"
+                        aria-label={`Editar praça ${s.name}`}
+                        title={`Editar praça ${s.name}`}
                         className="h-8 w-8"
                         onClick={() => {
                           setEditingStation(s)
@@ -486,6 +496,8 @@ export function MesasAdminView() {
                       <Button
                         size="icon"
                         variant="ghost"
+                        aria-label={`Remover praça ${s.name}`}
+                        title={`Remover praça ${s.name}`}
                         className="h-8 w-8 text-destructive"
                         onClick={() => setDeleteTarget({ type: "station", id: s.id, name: s.name })}
                       >
@@ -572,6 +584,8 @@ export function MesasAdminView() {
                             <Button
                               size="icon"
                               variant="ghost"
+                              aria-label={`Editar terminal ${trm.name}`}
+                              title={`Editar terminal ${trm.name}`}
                               className="h-8 w-8"
                               onClick={() => {
                                 setEditingTerminal(trm)

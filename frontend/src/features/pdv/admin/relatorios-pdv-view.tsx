@@ -57,7 +57,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 
 const CURVE_META: Record<"A" | "B" | "C", string> = {
   A: "bg-primary/15 text-primary border-primary/25",
-  B: "bg-amber-100 text-amber-800 border-amber-300",
+  B: "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700/50",
   C: "bg-muted text-muted-foreground border-border",
 }
 
@@ -228,7 +228,7 @@ export function RelatoriosPdvView() {
 
       {isDateRangeInvalid ? (
         <Card className="border-amber-300 bg-amber-50/60 dark:bg-amber-950/20 p-6 text-center space-y-2">
-          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
             <AlertTriangle className="h-5 w-5" />
           </div>
           <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
@@ -571,7 +571,7 @@ export function RelatoriosPdvView() {
                   Cancelamentos, descontos manuais, quebras de caixa e sangrias do período.
                 </CardDescription>
               </div>
-              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 tabular-nums">
+              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-300 tabular-nums">
                 {totalExceptionsCount} evento(s)
               </Badge>
             </CardHeader>

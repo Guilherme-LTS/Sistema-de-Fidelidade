@@ -67,7 +67,7 @@ interface CancelOrderResponseLike {
 
 export function HistoryView() {
   const queryClient = useQueryClient()
-  const { tenantId, tenantName, activeShift, refreshShift, isOnline } = usePdv()
+  const { tenantId, tenantName, activeShift, refreshShift, refreshCatalog, isOnline } = usePdv()
 
   const [search, setSearch] = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
@@ -172,6 +172,7 @@ export function HistoryView() {
       setSupervisorPin("")
       await Promise.all([
         refreshShift(),
+        refreshCatalog(),
         queryClient.invalidateQueries({ queryKey: ["pdv", "orders"] }),
         queryClient.invalidateQueries({ queryKey: ["pdv", "order", selectedOrder.id] }),
       ])
@@ -227,6 +228,15 @@ export function HistoryView() {
             <div className="flex items-center justify-center py-10 text-muted-foreground">
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
               Carregando histórico...
+            </div>
+          ) : ordersQuery.isError ? (
+            <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+              <p className="text-sm font-semibold text-destructive">
+                Erro ao carregar histórico de pedidos.
+              </p>
+              <Button size="sm" variant="outline" onClick={() => void ordersQuery.refetch()}>
+                Tentar novamente
+              </Button>
             </div>
           ) : orders.length === 0 ? (
             <p className="py-10 text-center text-sm text-muted-foreground">
@@ -298,6 +308,15 @@ export function HistoryView() {
             <p className="mt-1 text-sm">
               Veja itens, pagamentos, impacto Pontus, reimprima ou faça estorno rastreável.
             </p>
+          </div>
+        ) : detailQuery.isError ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+            <p className="font-heading text-lg font-bold text-destructive">
+              Erro ao carregar detalhes do pedido
+            </p>
+            <Button variant="outline" onClick={() => void detailQuery.refetch()}>
+              Tentar novamente
+            </Button>
           </div>
         ) : detailQuery.isLoading || !selectedOrder ? (
           <div className="flex h-full items-center justify-center text-muted-foreground">

@@ -190,3 +190,43 @@ Para validar o sistema de ponta a ponta **sem tocar na conta real de desenvolvim
 ### 4.3 Únicos Itens Manuais Restantes (Antes do 1º Piloto em Loja)
 - Smoke manual no Chrome DevTools → **Network → Offline** (emulação offline indisponível no navegador automatizado).
 - Teste físico de **impressão térmica 80mm** (evitando diálogo nativo bloqueante no ambiente automatizado).
+
+---
+
+## 5. Pacote de Refinamento Pré-Merge — 11 Melhorias & Smoke Visual (2026-12-28)
+
+- **Branch**: `feat/ponto-de-venda` (sobre `e74a731`, mantendo `Ambiente-DEV` e `main` em `69e8005`).
+- **Status**: ✅ **CONCLUÍDO E APROVADO (`0` erros/warnings em `backend/src/modules/pdv` e `frontend/src/features/pdv`, `0` erros de console, `0` HTTP >= 400)**.
+- **Teardown confirmado**: `{"tenants":0,"tenantUsers":0,"orders":0,"createdConsumerProfile":0}` e `AUTH_CLEANUP: 5/5 deleted`.
+
+### 5.1 Melhorias Aplicadas (Backend, CI & Frontend)
+1. **Guarda atômica de estoque no backend (`orders.service.ts`)**: `gte(catalogProducts.stockQuantityMillis, ...)` em `addOrderItem` e `updateOrderItem` (via subtração SQL), retornando `409 Conflict` sem saldo negativo + 3 casts `as any` removidos.
+2. **Logging estruturado Pino (`pdv-loyalty.bridge.ts`)**: 5 `console.error` substituídos por `logger.error({ err, tenantId, customerId }, ...)`.
+3. **Zero warnings ESLint em `backend/src/modules/pdv`**: removidos warnings de variáveis não usadas e comentário `eslint-disable` supérfluo em `cash-register.service.ts` e `orders.routes.ts`.
+4. **CI para `Ambiente-DEV` (`.github/workflows/ci.yml`)**: adicionado gatilho `push`/`pull_request` em `Ambiente-DEV` e atualizado nome do step para `Apply SQL Migrations (0011-0016)`.
+5. **Teste de regressão (`pdv-p1-p2-regression.test.ts`)**: novo caso validando bloqueio `409` em `addItem`/`updateItem` acima de `stockQuantityMillis` (`26/26` suítes, `127/127` testes).
+6. **Helpers centralizados de quantidade/estoque (`frontend/src/features/pdv/lib/pdv-quantity.ts`)**: `isFractionalUnit`, `parseDecimalPtBr`, `formatDecimalPtBr`, `parseStockMillis` e `formatStockValue` reutilizados em `customization-modal.tsx`, `cardapio-admin-view.tsx` e `counter-pos-view.tsx`.
+7. **Coerência de estoque em mesa + refresh pós-estorno (`counter-pos-view.tsx`, `history-view.tsx`)**: trava de estoque mantida com `activeOrder` aberta, `refreshCatalog()` após mutações de mesa e após estorno no histórico.
+8. **Estados `isError` com retry (`history-view.tsx`, `tables-view.tsx`, `kds-view.tsx`)**: fallback resiliente com botão `"Tentar novamente"`.
+9. **Fim de `window.confirm()` (`cash-register-modal.tsx`, `pdv-top-bar.tsx`)**: todas as 4 confirmações substituídas por `<AlertDialog>` nativo Pontus (`pending_ops`/`zero_cash`, navegação com carrinho e descarte DLQ).
+10. **Contraste Dark Mode & acessibilidade (`cardapio-admin-view.tsx`, `mesas-admin-view.tsx`, `relatorios-pdv-view.tsx`)**: badges `+18`, `bill_requested`/`reserved`, `CURVE_META.B`, alertas e `Exceções Antifraude` ajustados para Dark Mode; `aria-label` + `title` nos 14 botões `size="icon"`.
+11. **Acabamento de borda da aba `Status` (`cash-register-modal.tsx`) e wrap na tabela do cardápio (`cardapio-admin-view.tsx`)**: `border-transparent focus-visible:ring-0 data-[state=active]:border-border` nas abas do caixa e `flex-wrap` + `min-w-0 break-words` na célula de produto/badges eliminando overflow de `53,58px` em `1086x919`.
+
+### 5.2 Smoke Visual Ao Vivo (Resultados)
+| Checkpoint | Resultado | Status |
+| :--- | :--- | :--- |
+| **`/admin/pdv/cardapio` (`1086x919`) pós-`flex-wrap`** | `tableBox.width === wrapperBox.width` (`723px === 723px`, **`overflowPx: 0`**); `Est.: 2 UN` quebrou em 2ª linha e ícones `Editar`/`Remover` 100% visíveis (`right: 1017 <= 1025`). | ✅ PASS |
+| **`aria-label`/`title` nos botões `size="icon"`** | Confirmados no DOM em `/admin/pdv/cardapio` e `/admin/pdv/mesas` (`Terminais de Caixa`). | ✅ PASS |
+| **Dark Mode nos badges admin** | `+18`, `Est.: 2 UN`, `Exceções Antifraude` e `Ativo` (terminais) com bom contraste. | ✅ PASS |
+| **Aba `Status` (`Caixa F8`)** | Borda neutra limpa (`border-border`), sem anel/borda verde residual. | ✅ PASS |
+| **`<AlertDialog>` `Fechamento Cego` vazio** | Abriu diálogo Pontus `"Confirmar fechamento com R$ 0,00?"` (zero `window.confirm`). | ✅ PASS |
+| **Modal fracionário (`sm:max-w-2xl`) + `0,500` no carrinho** | `672px` de largura; `"ADICIONAR • R$ 34,95"` + `ENTER` em linha única; `0,500` separado do `+` sem sobreposição. | ✅ PASS |
+| **`<AlertDialog>` navegação com carrinho (`Mesas`)** | Abriu diálogo Pontus `"Há itens não salvos no carrinho"` (zero `window.confirm`); carrinho preservado ao cancelar. | ✅ PASS |
+| **Checkout (`sm:max-w-5xl`) + CPF + Troco** | `1024px` de largura; `098.765.432-29` completo; `LÍQUIDO`/`RESTANTE`/`TROCO` alinhados sem wrap/overlap. | ✅ PASS |
+| **Venda `#1` → Estorno PIN `2580` → Sync & Estoque** | Pós-venda virou `SEM ESTOQUE`; pós-estorno **lista esquerda E detalhe** viraram `Cancelado` sem reload; retorno a `/pdv` restaurou **`Est.: 2 UN`**. | ✅ PASS |
+
+### 5.3 Observações Menores (Não-Bloqueantes / Backlog V1.0)
+- **Dark Mode toggle em `/admin/*`**: hoje o alternador está apenas na `PdvTopBar` (`/pdv`), não no header administrativo.
+- **Logo `"us"` no sidebar em Dark Mode**: contraste discreto do verde escuro sobre fundo escuro.
+- **Scroll interno no modal de estorno (`1280x800`)**: botão final exige rolagem curta dentro do diálogo.
+- **Itálicos/itens manuais pré-piloto**: smoke offline via DevTools e impressão térmica física 80mm.

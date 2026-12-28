@@ -4,7 +4,7 @@ tags:
   - pontus
   - operacao
   - changelog
-updated: 2026-12-26
+updated: 2026-12-28
 summary: Registro cronológico enxuto do que foi feito em cada sessão de desenvolvimento com IA.
 ---
 
@@ -15,6 +15,12 @@ Relacionado: [[00-INDEX]]
 > **Instrução para IA:** Ao finalizar uma implementação relevante, adicione uma entrada curta no topo desta lista com data, resumo do que mudou e arquivos principais afetados.
 
 ---
+
+## 2026-12-28 — Pacote Pré-Merge (11 Melhorias) & Smoke Visual (`feat/ponto-de-venda`)
+- **Backend & CI**: guarda atômica de estoque (`gte(stockQuantityMillis, ...)`, `409 Conflict` sem saldo negativo) + remoção de `as any` em `orders.service.ts`; Pino estruturado em `pdv-loyalty.bridge.ts`; **0 warnings ESLint** em `backend/src/modules/pdv` (`cash-register.service.ts`, `orders.routes.ts`); gatilho `Ambiente-DEV` + título `0011-0016` em `.github/workflows/ci.yml`; novo teste de estoque atômico em `pdv-p1-p2-regression.test.ts` (`26/26` suítes, `127/127` testes).
+- **Frontend**: helper centralizado `frontend/src/features/pdv/lib/pdv-quantity.ts`; guarda de estoque em mesa + `refreshCatalog()` pós-estorno (`counter-pos-view.tsx`, `history-view.tsx`); estados `isError` com retry (`history-view.tsx`, `tables-view.tsx`, `kds-view.tsx`); 4 `window.confirm()` substituídos por `<AlertDialog>` (`cash-register-modal.tsx`, `pdv-top-bar.tsx`); Dark Mode e `aria-label`/`title` nos 14 botões `size="icon"` (`cardapio-admin-view.tsx`, `mesas-admin-view.tsx`, `relatorios-pdv-view.tsx`); borda neutra na aba `Status` do caixa; `flex-wrap` na célula de produto/badges eliminando overflow de `53,58px` em `1086x919` (revalidado: `overflowPx: 0`).
+- **Smoke visual ao vivo (`0` erros de console, `0` HTTP >= 400, teardown `0` linhas / `5/5` Auth)**: todos os checkpoints aprovados (`<AlertDialog>`s, `sm:max-w-2xl`/`sm:max-w-5xl`, CPF completo, baixa `SEM ESTOQUE` → estorno PIN `2580` → sync imediato em lista + detalhe → `Est.: 2 UN`).
+- **Documentação**: [[06-PDV-Ponto-de-Venda/08-Riscos-e-Decisoes/QA-Ao-Vivo-PDV-MVP-Casos-e-Execucoes]] atualizado com a seção 5.
 
 ## 2026-12-27 — Fechamento dos Gaps (Estoque, Peso KG, Mesas) + Rodada 3 QA Integral (`feat/ponto-de-venda`)
 - **Implementações**: UI completa de estoque + ajuste rápido em `cardapio-admin-view.tsx` (e sync pós-Modo 86); modal de peso decimal (`KG`/`G`/`L`) em `customization-modal.tsx`; trava de estoque no carrinho + `refreshCatalog()` pós-venda em `counter-pos-view.tsx`; flattening de `openOrderSummary` em `pdv-order-actions.ts` + invalidação `["pdv", "tables"]` + pill Dark Mode `bg-primary` em `tables-view.tsx`; toast específico de pagamento parcial; **causa raiz corrigida dos modais espremidos em `512px`** (`sm:max-w-5xl` / `sm:max-w-2xl` sobrepondo `sm:max-w-lg` do shadcn); `min-w-[3.25rem]` para `0,500`, `xl:grid-cols-[240px_1fr]` em `cardapio-admin-view.tsx` e `setQueriesData` em `history-view.tsx`.

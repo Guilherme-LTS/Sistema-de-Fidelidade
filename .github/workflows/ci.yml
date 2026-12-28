@@ -2,9 +2,9 @@ name: Pontus Platform CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, Ambiente-DEV ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, Ambiente-DEV ]
 
 jobs:
   backend-check:
@@ -45,7 +45,7 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test_db
         run: cd backend && npx drizzle-kit push --force
 
-      - name: Apply SQL Migrations (0011-0015)
+      - name: Apply SQL Migrations (0011-0016)
         env:
           NODE_ENV: test
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test_db

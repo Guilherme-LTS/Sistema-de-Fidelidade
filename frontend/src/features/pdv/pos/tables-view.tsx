@@ -399,6 +399,18 @@ export function TablesView() {
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
               Carregando mesas...
             </div>
+          ) : tablesQuery.isError ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+              <p className="font-heading text-lg font-bold text-destructive">
+                Erro ao carregar mesas
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Verifique sua conexão e tente novamente.
+              </p>
+              <Button variant="outline" onClick={() => void tablesQuery.refetch()}>
+                Tentar novamente
+              </Button>
+            </div>
           ) : filteredTables.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center text-muted-foreground">
               <p className="font-heading text-lg font-bold text-foreground">

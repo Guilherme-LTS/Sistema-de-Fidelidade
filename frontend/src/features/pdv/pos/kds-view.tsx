@@ -173,6 +173,22 @@ export function KdsView() {
             <Loader2 className="mr-2 h-6 w-6 animate-spin" />
             Carregando monitor de cozinha...
           </div>
+        ) : ticketsQuery.isError ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+            <p className="font-heading text-xl font-bold text-red-400">
+              Erro ao carregar fila da cozinha
+            </p>
+            <p className="text-sm text-[#F4FAF6]/70">
+              Não foi possível atualizar as comandas. Tente novamente.
+            </p>
+            <Button
+              variant="outline"
+              onClick={() => void ticketsQuery.refetch()}
+              className="border-[#2E9B4F] bg-[#132B1E] text-[#F4FAF6] hover:bg-[#1A3D2A]"
+            >
+              Tentar novamente
+            </Button>
+          </div>
         ) : tickets.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-[#F4FAF6]/60">
             <ChefHat className="mb-3 h-14 w-14 opacity-40" />

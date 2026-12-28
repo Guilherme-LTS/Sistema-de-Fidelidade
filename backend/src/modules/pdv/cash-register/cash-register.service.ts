@@ -316,12 +316,10 @@ export const cashRegisterService = {
       if (supervisor || shift.status === "closed") {
         return shift;
       }
-      const {
-        expectedCashCents: _expected,
-        varianceCents: _variance,
-        closingTotalsByMethod: _totals,
-        ...blindShift
-      } = shift;
+      const blindShift: Partial<typeof shift> = { ...shift };
+      delete blindShift.expectedCashCents;
+      delete blindShift.varianceCents;
+      delete blindShift.closingTotalsByMethod;
       return blindShift;
     });
 
@@ -726,7 +724,8 @@ export const cashRegisterService = {
     }
 
     if (!isSupervisor(operatorRole)) {
-      const { balanceAfterCents: _hidden, ...safeMovement } = result.movement;
+      const safeMovement: Partial<typeof result.movement> = { ...result.movement };
+      delete safeMovement.balanceAfterCents;
       return safeMovement;
     }
 
@@ -951,7 +950,6 @@ export const cashRegisterService = {
   /**
    * Trava um turno de caixa com FOR UPDATE e garante que está aberto para operações.
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async assertOpenShiftAndLockInTx(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     tx: any,

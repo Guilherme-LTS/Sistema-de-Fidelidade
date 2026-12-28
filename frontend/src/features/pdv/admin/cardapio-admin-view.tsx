@@ -51,6 +51,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/lib/auth/auth-context"
 import { formatCentsBRL, parseReaisToCents, pdvApi } from "../pdv.api"
+import { formatStockValue, parseStockMillis } from "../lib/pdv-quantity"
 import { PdvDisabledCard } from "./pdv-disabled-card"
 import type {
   CreateCategoryInput,
@@ -297,23 +298,6 @@ export function CardapioAdminView() {
         kdsStationId: catStationId === "none" ? null : catStationId,
       },
     })
-  }
-
-  const formatStockValue = (millis: number, unit: PdvUnit) => {
-    const val = millis / 1000
-    const isFrac = unit === "KG" || unit === "G" || unit === "L"
-    const formatted = isFrac && !Number.isInteger(val)
-      ? val.toFixed(3).replace(".", ",")
-      : String(Math.round(val))
-    return `${formatted} ${unit}`
-  }
-
-  const parseStockMillis = (raw: string): number | null => {
-    const trimmed = raw.trim()
-    if (!trimmed) return 0
-    const parsed = Number.parseFloat(trimmed.replace(",", "."))
-    if (!Number.isFinite(parsed)) return null
-    return Math.round(parsed * 1000)
   }
 
   const openProductModal = (prod?: PdvProduct) => {
@@ -590,6 +574,8 @@ export function CardapioAdminView() {
                           type="button"
                           size="icon"
                           variant="ghost"
+                          aria-label={`Editar categoria ${cat.name}`}
+                          title={`Editar categoria ${cat.name}`}
                           className={cn(
                             "hidden group-hover:inline-flex h-6 w-6",
                             isActive ? "hover:bg-white/20 text-white" : ""
@@ -602,6 +588,8 @@ export function CardapioAdminView() {
                           type="button"
                           size="icon"
                           variant="ghost"
+                          aria-label={`Remover categoria ${cat.name}`}
+                          title={`Remover categoria ${cat.name}`}
                           className={cn(
                             "hidden group-hover:inline-flex h-6 w-6",
                             isActive ? "hover:bg-white/20 text-white" : "text-destructive"
@@ -660,10 +648,10 @@ export function CardapioAdminView() {
                             <TableRow key={product.id} className={!product.isAvailable ? "opacity-65 bg-orange-50/40 dark:bg-orange-950/10" : ""}>
                               <TableCell>
                                 <div className="space-y-0.5">
-                                  <div className="flex items-center gap-1.5 font-medium">
-                                    <span>{product.name}</span>
+                                  <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                                    <span className="min-w-0 break-words">{product.name}</span>
                                     {product.isAlcoholic && (
-                                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-amber-300 text-amber-700 gap-0.5">
+                                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-amber-300 text-amber-700 dark:border-amber-700/60 dark:text-amber-300 gap-0.5">
                                         <Wine className="h-2.5 w-2.5" /> +18
                                       </Badge>
                                     )}
@@ -732,6 +720,8 @@ export function CardapioAdminView() {
                                   <Button
                                     size="icon"
                                     variant="ghost"
+                                    aria-label={`Editar produto ${product.name}`}
+                                    title={`Editar produto ${product.name}`}
                                     className="h-8 w-8"
                                     onClick={() => openProductModal(product)}
                                   >
@@ -740,6 +730,8 @@ export function CardapioAdminView() {
                                   <Button
                                     size="icon"
                                     variant="ghost"
+                                    aria-label={`Remover produto ${product.name}`}
+                                    title={`Remover produto ${product.name}`}
                                     className="h-8 w-8 text-destructive hover:text-destructive"
                                     onClick={() => setDeleteTarget({ type: "product", id: product.id, name: product.name })}
                                   >
@@ -790,12 +782,21 @@ export function CardapioAdminView() {
                       </CardDescription>
                     </div>
                     <div className="flex items-center gap-1">
-                      <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => openGroupModal(group)}>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Editar grupo ${group.name}`}
+                        title={`Editar grupo ${group.name}`}
+                        className="h-8 w-8"
+                        onClick={() => openGroupModal(group)}
+                      >
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
                       <Button
                         size="icon"
                         variant="ghost"
+                        aria-label={`Remover grupo ${group.name}`}
+                        title={`Remover grupo ${group.name}`}
                         className="h-8 w-8 text-destructive"
                         onClick={() => setDeleteTarget({ type: "group", id: group.id, name: group.name })}
                       >
@@ -1314,6 +1315,8 @@ export function CardapioAdminView() {
                       type="button"
                       size="icon"
                       variant="ghost"
+                      aria-label={`Remover opção ${opt.name || idx + 1}`}
+                      title={`Remover opção ${opt.name || idx + 1}`}
                       className="text-destructive shrink-0"
                       disabled={grpOptions.length === 1}
                       onClick={() => setGrpOptions((prev) => prev.filter((_, i) => i !== idx))}

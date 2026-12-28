@@ -96,6 +96,8 @@ export function PdvTopBar() {
   const [mounted, setMounted] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [confirmAdminOpen, setConfirmAdminOpen] = useState(false)
+  const [pendingNavHref, setPendingNavHref] = useState<string | null>(null)
+  const [discardOpId, setDiscardOpId] = useState<string | null>(null)
 
   useEffect(() => {
     setMounted(true)
@@ -195,15 +197,9 @@ export function PdvTopBar() {
                   key={tab.href}
                   href={tab.href}
                   onClick={(e) => {
-                    if (
-                      cartHasItems &&
-                      pathname === "/pdv" &&
-                      tab.href !== "/pdv" &&
-                      !window.confirm(
-                        "Há itens não salvos no carrinho de balcão. Deseja sair mesmo assim?"
-                      )
-                    ) {
+                    if (cartHasItems && pathname === "/pdv" && tab.href !== "/pdv") {
                       e.preventDefault()
+                      setPendingNavHref(tab.href)
                     }
                   }}
                   className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors lg:px-3 lg:text-sm ${
@@ -465,15 +461,7 @@ export function PdvTopBar() {
                     <div className="mt-3 flex flex-wrap justify-end gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              "Descartar esta operação offline permanentemente? Ela não será enviada ao servidor."
-                            )
-                          ) {
-                            void discardFailedOp(op.opId)
-                          }
-                        }}
+                        onClick={() => setDiscardOpId(op.opId)}
                         className="flex h-8 items-center gap-1 rounded-md border border-destructive/30 px-2.5 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -511,6 +499,65 @@ export function PdvTopBar() {
             <AlertDialogCancel>Continuar no PDV</AlertDialogCancel>
             <AlertDialogAction onClick={() => router.push("/admin/dashboard")}>
               Voltar ao Admin
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={pendingNavHref !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingNavHref(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Há itens não salvos no carrinho</AlertDialogTitle>
+            <AlertDialogDescription>
+              Sair da frente de caixa agora pode descartar os itens não finalizados. Deseja navegar
+              mesmo assim?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Permanecer no Balcão</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const target = pendingNavHref
+                setPendingNavHref(null)
+                if (target) router.push(target)
+              }}
+            >
+              Sair mesmo assim
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={discardOpId !== null}
+        onOpenChange={(open) => {
+          if (!open) setDiscardOpId(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Descartar operação offline?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta operação será removida permanentemente da fila local e não será enviada ao
+              servidor.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const id = discardOpId
+                setDiscardOpId(null)
+                if (id) void discardFailedOp(id)
+              }}
+              className="bg-destructive text-white hover:bg-destructive/90"
+            >
+              Descartar permanentemente
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

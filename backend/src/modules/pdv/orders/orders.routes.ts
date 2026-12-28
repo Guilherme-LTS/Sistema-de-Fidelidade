@@ -250,7 +250,8 @@ export async function ordersRoutes(app: FastifyInstance) {
         typeof headerPinRaw === "string" && headerPinRaw.trim().length > 0
           ? headerPinRaw.trim()
           : undefined;
-      const { supervisorPin: _ignoredQueryPin, ...safeQuery } = rawQuery;
+      const safeQuery = { ...rawQuery };
+      delete safeQuery.supervisorPin;
       const parsed = removeItemSchema.parse({
         ...safeQuery,
         ...rawBody,

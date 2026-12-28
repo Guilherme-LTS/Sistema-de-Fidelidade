@@ -11,8 +11,15 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { formatCentsBRL } from "../pdv.api"
+import {
+  formatDecimalPtBr,
+  isFractionalUnit,
+  parseDecimalPtBr,
+} from "../lib/pdv-quantity"
 import type { PdvModifierGroup, PdvProduct } from "../pdv.types"
 import { QUICK_OBS_CHIPS } from "./pdv-order-actions"
+
+export { isFractionalUnit }
 
 export interface SelectedModifierEntry {
   modifierOptionId: string
@@ -26,22 +33,6 @@ export interface CustomizedCartSelection {
   quantity: number
   modifiers: SelectedModifierEntry[]
   notes: string
-}
-
-export function isFractionalUnit(unit?: string | null): boolean {
-  const u = (unit ?? "").toUpperCase()
-  return u === "KG" || u === "G" || u === "L"
-}
-
-function parseDecimalPtBr(raw: string): number {
-  const cleaned = raw.replace(/[^\d.,]/g, "").replace(",", ".")
-  const n = Number.parseFloat(cleaned)
-  if (!Number.isFinite(n) || n < 0) return 0
-  return Math.round(n * 1000) / 1000
-}
-
-function formatDecimalPtBr(value: number): string {
-  return value.toFixed(3).replace(".", ",")
 }
 
 interface CustomizationModalProps {
