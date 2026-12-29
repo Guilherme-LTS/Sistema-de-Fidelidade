@@ -139,17 +139,22 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         return true;
       });
 
-    // P2-2: Failed email send (502) must remove OTP row so immediate retry does not hit 60s cooldown
+    // Falha no envio em segundo plano apaga o código, para o novo pedido não cair na espera de 60s
     otpSpy.mockResolvedValueOnce(false);
-    await expect(
-      captacaoService.requestEmailOtp({
-        tenantSlug: TENANT_SLUG,
-        cpf: CPF_LEAD_1,
-        email: "lead1@example.com",
-        name: "Lead Um",
-        lgpdConsent: true,
-      })
-    ).rejects.toMatchObject({ statusCode: 502 });
+    await captacaoService.requestEmailOtp({
+      tenantSlug: TENANT_SLUG,
+      cpf: CPF_LEAD_1,
+      email: "lead1@example.com",
+      name: "Lead Um",
+      lgpdConsent: true,
+    });
+    await vi.waitFor(async () => {
+      const pending = await db
+        .select({ id: contactVerifications.id })
+        .from(contactVerifications)
+        .where(eq(contactVerifications.tenantId, TENANT_ID));
+      expect(pending).toHaveLength(0);
+    });
 
     const reqRes = await captacaoService.requestEmailOtp({
       tenantSlug: TENANT_SLUG,
@@ -206,7 +211,6 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
     expect(verifyRes.bonusPointsAwarded).toBe(15);
     expect(verifyRes.alreadyClaimed).toBe(false);
 
-    // P0-1: Trying to overwrite an already-verified CPF email with a different address must fail with 409
     const [profile] = await db
       .select()
       .from(consumerProfiles)
@@ -218,7 +222,8 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
       .set({ createdAt: new Date(Date.now() - 120 * 1000).toISOString() })
       .where(eq(contactVerifications.consumerProfileId, profile.id));
 
-    // Trying to hijack an already-verified CPF email with a different address must fail with 409 CONFLICT
+    // CPF com outro e-mail verificado: resposta igual à de um pedido aceito, mas nenhum e-mail sai
+    otpSpy.mockClear();
     await expect(
       captacaoService.requestEmailOtp({
         tenantSlug: TENANT_SLUG,
@@ -226,7 +231,12 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         email: "attacker@example.com",
         lgpdConsent: true,
       })
-    ).rejects.toMatchObject({ statusCode: 409, code: "CONFLICT" });
+    ).resolves.toEqual({ sent: true, maskedEmail: "at***@example.com", expiresInSeconds: 900 });
+    expect(otpSpy).not.toHaveBeenCalled();
+    await db
+      .update(contactVerifications)
+      .set({ createdAt: new Date(Date.now() - 120 * 1000).toISOString() })
+      .where(eq(contactVerifications.consumerProfileId, profile.id));
 
     // Re-verifying the SAME email later must NOT grant duplicate email bonus
     await captacaoService.requestEmailOtp({
@@ -257,11 +267,21 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
       lgpdConsent: true,
     });
 
-    expect(res.saved).toBe(true);
-    expect(res.bonusPointsAwarded).toBe(20);
-    expect(res.maskedPhone).toBe("(11) *****-7777");
+    const phoneBonuses = () =>
+      db
+        .select({ points: customerBonusClaims.pointsAwarded })
+        .from(customerBonusClaims)
+        .where(
+          and(
+            eq(customerBonusClaims.tenantId, TENANT_ID),
+            eq(customerBonusClaims.bonusType, "phone_verified")
+          )
+        );
+    // A resposta não informa o bônus, para não revelar se o CPF tem conta
+    expect(res).toEqual({ received: true, maskedPhone: "(11) *****-7777" });
+    expect(await phoneBonuses()).toEqual([{ points: 20 }]);
 
-    // Re-submitting same phone returns 0 bonus (alreadyClaimed)
+    // Re-submitting same phone does not grant the bonus twice
     const repeatRes = await captacaoService.capturePhone({
       tenantSlug: TENANT_SLUG,
       cpf: CPF_LEAD_1,
@@ -269,8 +289,8 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
       whatsappOptIn: true,
       lgpdConsent: true,
     });
-    expect(repeatRes.bonusPointsAwarded).toBe(0);
-    expect(repeatRes.alreadyClaimed).toBe(true);
+    expect(repeatRes).toEqual(res);
+    expect(await phoneBonuses()).toHaveLength(1);
 
     // Verify phone capture did NOT fabricate phoneVerifiedAt without SMS/WhatsApp OTP
     const [lead1AfterPhone] = await db
@@ -281,17 +301,28 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
     expect(lead1AfterPhone.phone).toBe("+5511988887777");
     expect(lead1AfterPhone.phoneVerifiedAt).toBeNull();
 
-    // Trying to hijack an already-registered CPF with a different phone fails with 409 CONFLICT
+    const currentPhone = async () => {
+      const [row] = await db
+        .select({ phone: consumerProfiles.phone })
+        .from(consumerProfiles)
+        .where(eq(consumerProfiles.document, CPF_LEAD_1));
+      return row.phone;
+    };
+    const blockedReply = { received: true, maskedPhone: "(21) *****-6666" };
+
+    // CPF com outro telefone: mesma resposta, nada muda
     await expect(
       captacaoService.capturePhone({
         tenantSlug: TENANT_SLUG,
         cpf: CPF_LEAD_1,
         phone: "(21) 97777-6666",
         whatsappOptIn: true,
+        lgpdConsent: true,
       })
-    ).rejects.toMatchObject({ statusCode: 409, code: "CONFLICT" });
+    ).resolves.toEqual(blockedReply);
+    expect(await currentPhone()).toBe("+5511988887777");
 
-    // P0 Regression: Account with authUserId rejects unauthenticated phone capture EVEN when phone is null/empty
+    // P0 Regression: Account with authUserId ignores unauthenticated phone capture EVEN when phone is null/empty
     await db
       .update(consumerProfiles)
       .set({
@@ -307,8 +338,10 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         cpf: CPF_LEAD_1,
         phone: "(21) 97777-6666",
         whatsappOptIn: true,
+        lgpdConsent: true,
       })
-    ).rejects.toMatchObject({ statusCode: 409, code: "CONFLICT" });
+    ).resolves.toEqual(blockedReply);
+    expect(await currentPhone()).toBe(null);
 
     await db
       .update(consumerProfiles)
@@ -321,8 +354,10 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         cpf: CPF_LEAD_1,
         phone: "(21) 97777-6666",
         whatsappOptIn: true,
+        lgpdConsent: true,
       })
-    ).rejects.toMatchObject({ statusCode: 409, code: "CONFLICT" });
+    ).resolves.toEqual(blockedReply);
+    expect(await currentPhone()).toBe("");
 
     // Restore original phone state without authUserId for remaining assertions
     await db
@@ -370,6 +405,7 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
         cpf: CPF_LEAD_2,
         rating: 1,
         comment: "Spam review bombing",
+        lgpdConsent: true,
       })
     ).rejects.toMatchObject({ statusCode: 429 });
 
@@ -410,6 +446,7 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
       cpf: CPF_LEAD_2,
       rating: 4,
       comment: "Voltei e comprei!",
+      lgpdConsent: true,
     });
     expect(validReview.bonusPointsAwarded).toBe(10);
     expect(validReview.cooldownActive).toBe(false);
@@ -424,6 +461,7 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
       tenantSlug: TENANT_SLUG,
       cpf: CPF_LEAD_2,
       rating: 5,
+      lgpdConsent: true,
     });
     expect(cooldownReview.bonusPointsAwarded).toBe(0);
     expect(cooldownReview.cooldownActive).toBe(true);
@@ -440,6 +478,7 @@ describe("Lead Capture, Configurable Bonus & QR/NFC Reviews Integration", () => 
       rating: 5,
       phone: "(31) 99123-4567",
       whatsappOptIn: false,
+      lgpdConsent: true,
     });
     expect(optInSkipped.phoneSkippedReason).toBe("OPT_IN_REQUIRED");
 

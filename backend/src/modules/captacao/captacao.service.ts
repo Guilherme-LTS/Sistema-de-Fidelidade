@@ -50,6 +50,40 @@ export const DEFAULT_BONUS_SETTINGS: BonusSettingsDto = {
   requirePurchaseBeforeBonus: false,
 };
 
+const NO_PENDING_CODE_MESSAGE = "Nenhum código pendente encontrado. Solicite um novo código.";
+
+/** Exigido de todos, antes de consultar o CPF, para a resposta não depender do cadastro. */
+function assertLgpdConsent(consent: boolean | undefined) {
+  if (consent !== true) {
+    throw new AppError("Aceite os termos da LGPD para continuar.", 400);
+  }
+}
+
+/** Conta com senha ou outro e-mail já verificado: só o dono, logado, altera o e-mail. */
+function isEmailLocked(
+  profile: Pick<
+    typeof consumerProfiles.$inferSelect,
+    "authUserId" | "contactEmail" | "emailVerifiedAt"
+  >,
+  normalizedEmail: string
+): boolean {
+  return Boolean(
+    profile.authUserId ||
+      (profile.contactEmail && profile.emailVerifiedAt && profile.contactEmail !== normalizedEmail)
+  );
+}
+
+/** Conta com senha ou outro telefone já cadastrado: só o dono, logado, altera o telefone. */
+function isPhoneLocked(
+  profile: Pick<typeof consumerProfiles.$inferSelect, "authUserId" | "phone">,
+  normalizedE164: string
+): boolean {
+  return Boolean(
+    profile.authUserId ||
+      (profile.phone && profile.phone.trim() !== "" && !isSamePhone(profile.phone, normalizedE164))
+  );
+}
+
 type TxType = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function isSamePhone(storedPhone: string, normalizedE164: string): boolean {
@@ -555,6 +589,7 @@ export class CaptacaoService {
     ipAddress?: string;
     userAgent?: string;
   }) {
+    assertLgpdConsent(input.lgpdConsent);
     const normalizedEmail = input.email.trim().toLowerCase();
 
     const { tenant, profile } = await db.transaction(async (tx) => {
@@ -567,17 +602,6 @@ export class CaptacaoService {
         ipAddress: input.ipAddress,
         userAgent: input.userAgent,
       });
-
-      if (
-        resolvedProfile.authUserId ||
-        (resolvedProfile.contactEmail &&
-          resolvedProfile.emailVerifiedAt &&
-          resolvedProfile.contactEmail !== normalizedEmail)
-      ) {
-        throw new ConflictError(
-          "Este CPF já possui um e-mail verificado cadastrado. Para alterá-lo, acesse seu perfil com senha."
-        );
-      }
 
       // Cooldown de reenvio (60s) + limite por hora (5)
       const cooldownMs = Date.now() - OTP_RESEND_COOLDOWN_SECONDS * 1000;
@@ -628,19 +652,10 @@ export class CaptacaoService {
       })
       .returning({ id: contactVerifications.id });
 
-    const sent = await EmailService.getInstance().sendOtpEmail(
-      normalizedEmail,
-      tenant.name,
-      code,
-      OTP_EXPIRATION_MINUTES
-    );
-
-    if (!sent) {
-      await db.delete(contactVerifications).where(eq(contactVerifications.id, insertedVerif.id));
-      throw new AppError(
-        "Não foi possível enviar o e-mail de verificação no momento. Tente novamente em instantes.",
-        502
-      );
+    // CPF bloqueado recebe a mesma resposta e o mesmo limite de tentativas, mas nenhum e-mail.
+    // O envio roda em segundo plano para o tempo de resposta também não diferenciar os casos.
+    if (!isEmailLocked(profile, normalizedEmail)) {
+      this.sendOtpInBackground(normalizedEmail, tenant.name, code, insertedVerif.id);
     }
 
     return {
@@ -648,6 +663,29 @@ export class CaptacaoService {
       maskedEmail: maskEmail(normalizedEmail),
       expiresInSeconds: OTP_EXPIRATION_MINUTES * 60,
     };
+  }
+
+  /** Se o envio falhar, apaga o código para a pessoa poder pedir outro sem esperar. */
+  private sendOtpInBackground(
+    email: string,
+    tenantName: string,
+    code: string,
+    verificationId: string
+  ) {
+    EmailService.getInstance()
+      .sendOtpEmail(email, tenantName, code, OTP_EXPIRATION_MINUTES)
+      .catch((err) => {
+        console.error("[Captacao] Falha ao enviar código por e-mail:", err);
+        return false;
+      })
+      .then(async (sent) => {
+        if (!sent) {
+          await db.delete(contactVerifications).where(eq(contactVerifications.id, verificationId));
+        }
+      })
+      .catch((err) => {
+        console.error("[Captacao] Falha ao descartar código não enviado:", err);
+      });
   }
 
   async verifyEmailOtp(input: {
@@ -675,7 +713,7 @@ export class CaptacaoService {
         .limit(1);
 
       if (!profile) {
-        throw new NotFoundError("CPF não encontrado.");
+        throw new AppError(NO_PENDING_CODE_MESSAGE, 400);
       }
 
       const [customer] = await tx
@@ -691,19 +729,10 @@ export class CaptacaoService {
         .limit(1);
 
       if (!customer) {
-        throw new NotFoundError("Cliente não vinculado a este estabelecimento.");
+        throw new AppError(NO_PENDING_CODE_MESSAGE, 400);
       }
 
       await tx.execute(sql`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`);
-
-      if (
-        profile.authUserId ||
-        (profile.contactEmail && profile.emailVerifiedAt && profile.contactEmail !== normalizedEmail)
-      ) {
-        throw new ConflictError(
-          "Este CPF já possui um e-mail verificado cadastrado. Para alterá-lo, acesse seu perfil com senha."
-        );
-      }
 
       const [verification] = await tx
         .select()
@@ -722,7 +751,7 @@ export class CaptacaoService {
         .for("update");
 
       if (!verification) {
-        throw new AppError("Nenhum código pendente encontrado. Solicite um novo código.", 400);
+        throw new AppError(NO_PENDING_CODE_MESSAGE, 400);
       }
 
       const nowIso = new Date().toISOString();
@@ -749,6 +778,13 @@ export class CaptacaoService {
           invalidCode: true as const,
           remainingAttempts: Math.max(0, verification.maxAttempts - nextAttempts),
         };
+      }
+
+      // Só depois do código certo: antes disso, a recusa revelaria que o CPF tem conta.
+      if (isEmailLocked(profile, normalizedEmail)) {
+        throw new ConflictError(
+          "Este CPF já possui um e-mail verificado cadastrado. Para alterá-lo, acesse seu perfil com senha."
+        );
       }
 
       await tx
@@ -852,6 +888,8 @@ export class CaptacaoService {
       );
     }
 
+    assertLgpdConsent(input.lgpdConsent);
+
     const result = await db.transaction(async (tx) => {
       const tenant = await this.getActiveTenantBySlug(tx, input.tenantSlug);
       const settings = await this.getSettingsInTx(tx, tenant.id);
@@ -859,25 +897,14 @@ export class CaptacaoService {
         tenantId: tenant.id,
         cpf: input.cpf,
         name: input.name,
-        lgpdConsent: input.lgpdConsent ?? true,
+        lgpdConsent: input.lgpdConsent,
         ipAddress: input.ipAddress,
         userAgent: input.userAgent,
       });
 
-      if (profile.authUserId) {
-        throw new ConflictError(
-          "Este CPF já possui uma conta protegida por senha. Faça login no seu painel para cadastrar ou alterar seu WhatsApp."
-        );
-      }
-
-      if (
-        profile.phone &&
-        profile.phone.trim() !== "" &&
-        !isSamePhone(profile.phone, normalizedPhone.e164)
-      ) {
-        throw new ConflictError(
-          "Este CPF já possui um WhatsApp cadastrado. Para alterá-lo, crie ou acesse sua conta com senha."
-        );
+      // Nada é gravado e a resposta é a mesma de um cadastro aceito.
+      if (isPhoneLocked(profile, normalizedPhone.e164)) {
+        return { tenantId: tenant.id, customerId: customer.id, bonusPointsAwarded: 0 };
       }
 
       const nowIso = new Date().toISOString();
@@ -916,10 +943,7 @@ export class CaptacaoService {
       return {
         tenantId: tenant.id,
         customerId: customer.id,
-        maskedPhone: maskPhone(normalizedPhone.e164),
         bonusPointsAwarded: bonusResult.awarded,
-        alreadyClaimed: bonusResult.alreadyClaimed,
-        requiresPurchaseForBonus: bonusResult.requiresPurchaseForBonus,
       };
     });
 
@@ -936,11 +960,8 @@ export class CaptacaoService {
     }
 
     return {
-      saved: true,
-      maskedPhone: result.maskedPhone,
-      bonusPointsAwarded: result.bonusPointsAwarded,
-      alreadyClaimed: result.alreadyClaimed,
-      requiresPurchaseForBonus: result.requiresPurchaseForBonus,
+      received: true,
+      maskedPhone: maskPhone(normalizedPhone.e164),
     };
   }
 
@@ -960,6 +981,8 @@ export class CaptacaoService {
     ipAddress?: string;
     userAgent?: string;
   }) {
+    assertLgpdConsent(input.lgpdConsent);
+
     let normalizedPhoneE164: string | null = null;
     if (input.phone?.trim()) {
       const check = normalizeBrazilianPhone(input.phone);
@@ -999,24 +1022,12 @@ export class CaptacaoService {
 
       const nowIso = new Date().toISOString();
       let phoneBonusAwarded = 0;
-      let phoneSkippedReason:
-        | "AUTH_ACCOUNT_REQUIRED"
-        | "OPT_IN_REQUIRED"
-        | "ALREADY_HAS_DIFFERENT_PHONE"
-        | null = null;
+      let phoneSkippedReason: "OPT_IN_REQUIRED" | null = null;
 
       if (normalizedPhoneE164) {
         if (!input.whatsappOptIn) {
           phoneSkippedReason = "OPT_IN_REQUIRED";
-        } else if (profile.authUserId) {
-          phoneSkippedReason = "AUTH_ACCOUNT_REQUIRED";
-        } else if (
-          profile.phone &&
-          profile.phone.trim() !== "" &&
-          !isSamePhone(profile.phone, normalizedPhoneE164)
-        ) {
-          phoneSkippedReason = "ALREADY_HAS_DIFFERENT_PHONE";
-        } else {
+        } else if (!isPhoneLocked(profile, normalizedPhoneE164)) {
           await tx
             .update(consumerProfiles)
             .set({
@@ -1083,7 +1094,6 @@ export class CaptacaoService {
         customerId: customer.id,
         rating: input.rating,
         reviewBonusAwarded: reviewBonus.awarded,
-        phoneBonusAwarded,
         totalBonusAwarded: totalBonus,
         cooldownActive: reviewBonus.cooldownActive,
         requiresPurchaseForBonus: reviewBonus.requiresPurchaseForBonus,
@@ -1103,12 +1113,11 @@ export class CaptacaoService {
         });
     }
 
+    // Só o bônus da avaliação: informar o do telefone revelaria se o CPF tem conta.
     return {
       reviewId: result.reviewId,
       rating: result.rating,
-      bonusPointsAwarded: result.totalBonusAwarded,
-      reviewBonusAwarded: result.reviewBonusAwarded,
-      phoneBonusAwarded: result.phoneBonusAwarded,
+      bonusPointsAwarded: result.reviewBonusAwarded,
       cooldownActive: result.cooldownActive,
       requiresPurchaseForBonus: result.requiresPurchaseForBonus,
       phoneSkippedReason: result.phoneSkippedReason,

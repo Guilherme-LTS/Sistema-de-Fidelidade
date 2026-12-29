@@ -102,7 +102,7 @@ export async function requestEmailOtp(payload: {
   cpf: string
   email: string
   name?: string
-  lgpdConsent?: boolean
+  lgpdConsent: boolean
 }): Promise<{ sent: boolean; maskedEmail: string; expiresInSeconds: number }> {
   const res = await apiRequest<{
     success: boolean
@@ -151,23 +151,11 @@ export async function capturePhonePublic(payload: {
   whatsappOptIn: boolean
   smsOptIn?: boolean
   name?: string
-  lgpdConsent?: boolean
-}): Promise<{
-  saved: boolean
-  maskedPhone: string
-  bonusPointsAwarded: number
-  alreadyClaimed: boolean
-  requiresPurchaseForBonus: boolean
-}> {
+  lgpdConsent: boolean
+}): Promise<{ received: boolean; maskedPhone: string }> {
   const res = await apiRequest<{
     success: boolean
-    data: {
-      saved: boolean
-      maskedPhone: string
-      bonusPointsAwarded: number
-      alreadyClaimed: boolean
-      requiresPurchaseForBonus: boolean
-    }
+    data: { received: boolean; maskedPhone: string }
   }>("/public/captacao/phone", {
     method: "POST",
     body: JSON.stringify(payload),
@@ -176,11 +164,7 @@ export async function capturePhonePublic(payload: {
   return res.data
 }
 
-export type PhoneSkippedReason =
-  | "AUTH_ACCOUNT_REQUIRED"
-  | "OPT_IN_REQUIRED"
-  | "ALREADY_HAS_DIFFERENT_PHONE"
-  | null
+export type PhoneSkippedReason = "OPT_IN_REQUIRED" | null
 
 export async function submitReviewPublic(payload: {
   tenantSlug: string
@@ -190,13 +174,11 @@ export async function submitReviewPublic(payload: {
   phone?: string
   whatsappOptIn?: boolean
   name?: string
-  lgpdConsent?: boolean
+  lgpdConsent: boolean
 }): Promise<{
   reviewId: string
   rating: number
   bonusPointsAwarded: number
-  reviewBonusAwarded: number
-  phoneBonusAwarded: number
   cooldownActive: boolean
   requiresPurchaseForBonus: boolean
   phoneSkippedReason?: PhoneSkippedReason
@@ -207,8 +189,6 @@ export async function submitReviewPublic(payload: {
       reviewId: string
       rating: number
       bonusPointsAwarded: number
-      reviewBonusAwarded: number
-      phoneBonusAwarded: number
       cooldownActive: boolean
       requiresPurchaseForBonus: boolean
       phoneSkippedReason?: PhoneSkippedReason

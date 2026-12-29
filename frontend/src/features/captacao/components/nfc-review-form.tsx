@@ -46,9 +46,9 @@ export function NfcReviewForm({ tenantSlug, initialData }: NfcReviewFormProps) {
     bonusPointsAwarded: number
     cooldownActive: boolean
     requiresPurchaseForBonus: boolean
+    phoneSent: boolean
   } | null>(null)
 
-  const totalPossibleBonus = offers.reviewBonusPoints + (phone.trim() && whatsappOptIn ? offers.phoneBonusPoints : 0)
   const activeStars = hoveredRating ?? rating
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -81,6 +81,7 @@ export function NfcReviewForm({ tenantSlug, initialData }: NfcReviewFormProps) {
         bonusPointsAwarded: res.bonusPointsAwarded,
         cooldownActive: res.cooldownActive,
         requiresPurchaseForBonus: res.requiresPurchaseForBonus,
+        phoneSent: Boolean(phone.trim()) && whatsappOptIn,
       })
 
       if (res.bonusPointsAwarded > 0) {
@@ -89,12 +90,8 @@ export function NfcReviewForm({ tenantSlug, initialData }: NfcReviewFormProps) {
         toast.success("Avaliação registrada com sucesso! Obrigado pelo feedback.")
       }
 
-      if (res.phoneSkippedReason === "AUTH_ACCOUNT_REQUIRED") {
-        toast.info("Sua conta já possui senha: faça login no painel para cadastrar ou alterar seu WhatsApp.")
-      } else if (res.phoneSkippedReason === "OPT_IN_REQUIRED") {
-        toast.info("Avaliação salva, mas o WhatsApp não foi cadastrado pois a autorização LGPD não foi marcada.")
-      } else if (res.phoneSkippedReason === "ALREADY_HAS_DIFFERENT_PHONE") {
-        toast.info("Este CPF já possui outro WhatsApp cadastrado. Para alterá-lo, acesse sua conta com senha.")
+      if (res.phoneSkippedReason === "OPT_IN_REQUIRED") {
+        toast.info("Avaliação salva, mas o WhatsApp não foi cadastrado pois a autorização não foi marcada.")
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao enviar avaliação.")
@@ -137,6 +134,13 @@ export function NfcReviewForm({ tenantSlug, initialData }: NfcReviewFormProps) {
               Avaliação salva! Neste estabelecimento, os pontos bônus são liberados após sua 1ª compra informando o CPF no caixa.
             </div>
           ) : null}
+
+          {submittedResult.phoneSent && (
+            <p className="rounded-xl bg-muted/60 border p-3 text-xs text-muted-foreground">
+              Recebemos seu WhatsApp. Se houver bônus, ele aparece no seu saldo. Já tem conta ou quer trocar o
+              número? Entre com sua senha e altere no seu perfil.
+            </p>
+          )}
 
           <div className="pt-2 flex flex-col gap-2">
             <Button asChild className="w-full h-11">
@@ -312,8 +316,8 @@ export function NfcReviewForm({ tenantSlug, initialData }: NfcReviewFormProps) {
           >
             {submitting ? (
               <Spinner className="mr-2" />
-            ) : totalPossibleBonus > 0 ? (
-              `Enviar Avaliação e Ganhar +${totalPossibleBonus} ${pointLabel}`
+            ) : offers.reviewBonusPoints > 0 ? (
+              `Enviar Avaliação e Ganhar +${offers.reviewBonusPoints} ${pointLabel}`
             ) : (
               "Enviar Avaliação"
             )}
