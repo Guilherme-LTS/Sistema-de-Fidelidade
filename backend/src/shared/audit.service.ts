@@ -1,5 +1,6 @@
 import { db } from '../infra/database/db.js';
-import { auditLogs } from '../infra/database/schema.js';
+import { eq } from 'drizzle-orm';
+import { auditLogs, customers } from '../infra/database/schema.js';
 
 export type AuditAction = 
   | 'LOGIN'
@@ -46,17 +47,54 @@ export interface LogAuditParams {
   ipAddress?: string
 }
 
+/** Campos da auditoria que identificam o cliente ou são texto livre digitado pela loja. */
+export const CAMPOS_PESSOAIS_AUDITORIA = ['clienteNome', 'clienteCpf', 'email', 'reason'];
+
+/** Cliente citado num registro que carrega dados pessoais, se houver. */
+function clienteComDadosPessoais(params: LogAuditParams): number | null {
+  const metadata = params.metadata;
+  if (!metadata || typeof metadata !== 'object') return null;
+  if (!CAMPOS_PESSOAIS_AUDITORIA.some((campo) => metadata[campo] != null)) return null;
+  const id = Number(
+    metadata.clienteId ?? metadata.customerId ?? (params.entityType === 'CUSTOMER' ? params.entityId : null)
+  );
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 export async function logAuditEvent(params: LogAuditParams) {
   try {
-    await db.insert(auditLogs).values({
-      tenantId: params.tenantId,
-      operatorId: params.operatorId || null,
-      action: params.action,
-      entityType: params.entityType || null,
-      entityId: params.entityId || null,
-      metadata: params.metadata ? JSON.stringify(params.metadata) : null,
-      status: params.status || 'SUCESSO',
-      ipAddress: params.ipAddress || null,
+    const gravar = (executor: Pick<typeof db, 'insert'>, metadata: any) =>
+      executor.insert(auditLogs).values({
+        tenantId: params.tenantId,
+        operatorId: params.operatorId || null,
+        action: params.action,
+        entityType: params.entityType || null,
+        entityId: params.entityId || null,
+        metadata: metadata ? JSON.stringify(metadata) : null,
+        status: params.status || 'SUCESSO',
+        ipAddress: params.ipAddress || null,
+      });
+
+    const customerId = clienteComDadosPessoais(params);
+    if (customerId === null) {
+      await gravar(db, params.metadata);
+      return { success: true };
+    }
+
+    // O registro é gravado depois da operação. Se o cliente foi excluído (LGPD) nesse intervalo, os dados dele
+    // não podem voltar; a trava impede que a exclusão passe entre a conferência e a gravação.
+    await db.transaction(async (tx) => {
+      const [customer] = await tx
+        .select({ deletedAt: customers.deletedAt })
+        .from(customers)
+        .where(eq(customers.id, customerId))
+        .for('share');
+      const metadata = customer?.deletedAt
+        ? Object.fromEntries(
+            Object.entries(params.metadata).filter(([campo]) => !CAMPOS_PESSOAIS_AUDITORIA.includes(campo))
+          )
+        : params.metadata;
+      await gravar(tx, metadata);
     });
     return { success: true };
   } catch (err) {

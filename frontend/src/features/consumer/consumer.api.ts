@@ -60,6 +60,11 @@ export async function atualizarPerfilConsumer(data: { name?: string; phone?: str
   return response
 }
 
+/** LGPD: apaga a conta e os dados em todas as lojas. Não tem volta. */
+export async function excluirContaConsumer(currentPassword: string): Promise<void> {
+  await api.post("/consumer/account/delete", { currentPassword })
+}
+
 export async function solicitarRecuperacaoConsumer(identifier: string) {
   const response = await api.post<{ success: boolean; message: string }>("/public/consumer/recover-password", { identifier })
   return response

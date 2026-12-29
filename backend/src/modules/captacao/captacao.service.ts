@@ -1,3 +1,4 @@
+import { lockActiveCustomer } from "../../shared/customer-lock.js";
 import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../../infra/database/schema.js";
 import { EmailService } from "../../infra/email/email.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
+import { DOCUMENTO_EXCLUIDO } from "../clientes/exclusao-dados.service.js";
 import { AppError, ConflictError, NotFoundError } from "../../shared/errors/app-error.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
@@ -218,7 +220,9 @@ export class CaptacaoService {
         bonusPointsAwarded: row.bonusPointsAwarded,
         createdAt: row.createdAt,
         customerFirstName: row.customerName ? row.customerName.split(" ")[0] : "Cliente",
-        maskedCpf: `***.${row.customerDocument.slice(3, 6)}.***-${row.customerDocument.slice(9)}`,
+        maskedCpf: row.customerDocument === DOCUMENTO_EXCLUIDO
+          ? "cadastro excluído"
+          : `***.${row.customerDocument.slice(3, 6)}.***-${row.customerDocument.slice(9)}`,
       })),
       summary: {
         totalReviews,
@@ -431,7 +435,7 @@ export class CaptacaoService {
     }
 
     // Lock no cliente para serializar claims concorrentes de bônus
-    await tx.execute(sql`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`);
+    await lockActiveCustomer(tx, customer.id);
 
     return { profile, customer };
   }
@@ -732,7 +736,7 @@ export class CaptacaoService {
         throw new AppError(NO_PENDING_CODE_MESSAGE, 400);
       }
 
-      await tx.execute(sql`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`);
+      await lockActiveCustomer(tx, customer.id);
 
       const [verification] = await tx
         .select()

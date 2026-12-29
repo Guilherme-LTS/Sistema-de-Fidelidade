@@ -802,7 +802,8 @@ export default function TenantDashboardPage(props: PageProps) {
                           Seu primeiro cadastro aqui depende do seu consentimento. Depois, usamos os dados para calcular saldos e entregar os benefícios do programa. A conexão é criptografada e não vendemos seus dados.
                         </p>
                         <p>
-                          Você pode pedir para ver, corrigir ou excluir seus dados e retirar seu consentimento. Fale com o estabelecimento ou escreva para{" "}
+                          Para apagar sua conta e seus dados, abra{" "}
+                          <Link href="/perfil" className="font-medium text-primary underline underline-offset-4">Meu Perfil</Link>. Para ver ou corrigir dados ou retirar seu consentimento, fale com o estabelecimento ou escreva para{" "}
                           <a href={`mailto:${CONTATO.email}`} className="break-words font-medium text-primary underline underline-offset-4">{CONTATO.email}</a>.
                         </p>
                         {LEGAL_VISIVEL && (

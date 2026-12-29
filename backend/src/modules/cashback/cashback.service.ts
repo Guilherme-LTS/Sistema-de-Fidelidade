@@ -1,3 +1,4 @@
+import { lockActiveCustomer } from "../../shared/customer-lock.js";
 import { and, asc, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import {
@@ -395,7 +396,7 @@ export class CashbackService {
     }
 
     // Lock exclusivo no cliente para serializar débitos/créditos concorrentes
-    await tx.execute(sql`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`);
+    await lockActiveCustomer(tx, customer.id);
 
     return { profile, customer };
   }
@@ -1259,7 +1260,7 @@ export class CashbackService {
         throw new AppError("Não é possível estornar um lote já expirado.", 400);
       }
 
-      await tx.execute(sql`SELECT id FROM customers WHERE id = ${lot.customerId} FOR UPDATE`);
+      await lockActiveCustomer(tx, lot.customerId);
 
       const nowIso = new Date().toISOString();
       const clawbackCents = lot.remainingCents;
@@ -1372,7 +1373,7 @@ export class CashbackService {
         throw new ConflictError("Este resgate de cashback já foi estornado anteriormente.");
       }
 
-      await tx.execute(sql`SELECT id FROM customers WHERE id = ${redemption.customerId} FOR UPDATE`);
+      await lockActiveCustomer(tx, redemption.customerId);
 
       const items = await tx
         .select()
@@ -1534,7 +1535,7 @@ export class CashbackService {
         throw new NotFoundError("Cliente não está vinculado a este estabelecimento.");
       }
 
-      await tx.execute(sql`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`);
+      await lockActiveCustomer(tx, customer.id);
 
       const settingsRow = await tx.query.tenantCashbackSettings.findFirst({
         where: eq(tenantCashbackSettings.tenantId, tenantId),
@@ -1684,6 +1685,7 @@ export class CashbackService {
           createdAt: cashbackLedger.createdAt,
           customerName: consumerProfiles.name,
           customerDocument: consumerProfiles.document,
+          customerDeletedAt: customers.deletedAt,
           lotStatus: cashbackLots.status,
           lotRemainingCents: cashbackLots.remainingCents,
           lotAmountCents: cashbackLots.amountCents,
@@ -1720,14 +1722,16 @@ export class CashbackService {
         metadata: r.metadata,
         createdAt: r.createdAt,
         customerName: r.customerName || "Cliente",
-        customerDocument: r.customerDocument,
+        customerDocument: r.customerDeletedAt ? "" : r.customerDocument,
         canReverseLot:
+          !r.customerDeletedAt &&
           r.entryType === "CREDIT_EARN" &&
           Boolean(r.lotId) &&
           (r.lotStatus === "active" || r.lotStatus === "consumed"),
         lotRemainingCents: r.lotRemainingCents,
         lotAmountCents: r.lotAmountCents,
         canReverseRedemption:
+          !r.customerDeletedAt &&
           r.entryType === "DEBIT_REDEMPTION" &&
           Boolean(r.redemptionId) &&
           r.redemptionStatus === "completed",

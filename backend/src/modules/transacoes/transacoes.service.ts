@@ -1,3 +1,4 @@
+import { lockActiveCustomer } from "../../shared/customer-lock.js";
 import { eq, and } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import { transactions, tenants } from "../../infra/database/schema.js";
@@ -88,16 +89,20 @@ export class TransacoesService {
     }
 
     // Inserir a transação
-    const [novaTransacao] = await db.insert(transactions).values({
-      customerId: cliente.id,
-      tenantId: input.tenantId,
-      operatorId: input.operatorId,
-      amountSpent: input.valor.toString(), // numeric column
-      pointsEarned: pontosGanhos,
-      remainingPoints: pontosGanhos,
-      availableAt: availableAt.toISOString(),
-      expiresAt: expiresAt.toISOString(),
-    }).returning();
+    const novaTransacao = await db.transaction(async (tx) => {
+      await lockActiveCustomer(tx, cliente.id);
+      const [row] = await tx.insert(transactions).values({
+        customerId: cliente.id,
+        tenantId: input.tenantId,
+        operatorId: input.operatorId,
+        amountSpent: input.valor.toString(), // numeric column
+        pointsEarned: pontosGanhos,
+        remainingPoints: pontosGanhos,
+        availableAt: availableAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      }).returning();
+      return row;
+    });
 
     // Registrar o evento na Auditoria
     await logAuditEvent({

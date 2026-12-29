@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from "fastify";
 import { z } from "zod";
 import { clientesService } from "./clientes.service.js";
+import { exclusaoDadosService } from "./exclusao-dados.service.js";
 import { consumerSignupService } from "../public/consumer-signup.service.js";
 import { successResponse } from "../../shared/http/response.js";
 
@@ -26,7 +27,29 @@ const confirmarAcessoBodySchema = z.object({
   }),
 });
 
+const excluirParamsSchema = z.object({ id: z.coerce.number().int().positive() });
+
+const excluirBodySchema = z.object({
+  document: z.string().min(11, "Digite o CPF do cliente para confirmar."),
+  pedidoConfirmado: z.literal(true, {
+    errorMap: () => ({ message: "Confirme que o pedido veio do próprio cliente ou do responsável por ele." }),
+  }),
+});
+
 export class ClientesController {
+  async excluir(request: FastifyRequest, _reply: FastifyReply) {
+    const { id } = excluirParamsSchema.parse(request.params);
+    const body = excluirBodySchema.parse(request.body);
+    await exclusaoDadosService.excluirDaLoja({
+      tenantId: request.user!.tenantId,
+      customerId: id,
+      document: body.document,
+      operatorId: request.user!.authUserId,
+      ipAddress: request.ip,
+    });
+    return successResponse(null, "Dados do cliente excluídos.");
+  }
+
   async confirmarAcesso(request: FastifyRequest, _reply: FastifyReply) {
     const body = confirmarAcessoBodySchema.parse(request.body);
     const result = await consumerSignupService.confirmAtCounter({

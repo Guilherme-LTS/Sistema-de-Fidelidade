@@ -75,6 +75,12 @@ export async function confirmarAcessoCliente(input: { document: string; code: st
   return response.data
 }
 
+/** Pedido do cliente (LGPD): tira os dados dele desta loja. Não tem volta. */
+export async function excluirDadosCliente(input: { id: string; document: string; pedidoConfirmado: boolean }): Promise<void> {
+  const { id, ...body } = input
+  await api.post(`/clientes/${id}/excluir`, body)
+}
+
 export async function buscarClientePorCpf(cpf: string): Promise<Cliente | null> {
   const cpfLimpo = limparCpf(cpf)
   if (cpfLimpo.length !== 11) return null

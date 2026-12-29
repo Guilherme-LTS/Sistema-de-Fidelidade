@@ -1,4 +1,4 @@
-import { FastifyInstance } from "fastify";
+import { FastifyInstance, FastifyRequest } from "fastify";
 import { db } from "../../infra/database/db.js";
 import { consumerProfiles, tenants, customers, transactions, rewards, cashbackLedger, tenantCashbackSettings } from "../../infra/database/schema.js";
 import { eq, sql, and, desc } from "drizzle-orm";
@@ -6,7 +6,16 @@ import { successResponse, errorResponse } from "../../shared/http/response.js";
 import { requireConsumerAuth } from "../../shared/security/require-consumer-auth.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { normalizeBrazilianPhone } from "../captacao/otp.utils.js";
+import { exclusaoDadosService } from "../clientes/exclusao-dados.service.js";
+import { AppError } from "../../shared/errors/app-error.js";
 import { z } from "zod";
+
+/** Só o IP conta: a chave global usa cabeçalhos que quem chama pode trocar a cada tentativa. */
+const limiteDeSenha = {
+  max: 5,
+  timeWindow: "1 minute",
+  keyGenerator: (request: FastifyRequest) => `senha-consumidor:${request.ip}`,
+};
 
 export async function consumerRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireConsumerAuth);
@@ -184,7 +193,7 @@ export async function consumerRoutes(app: FastifyInstance) {
     }
   });
 
-  app.post("/verify-password", async (request, reply) => {
+  app.post("/verify-password", { config: { rateLimit: limiteDeSenha } }, async (request, reply) => {
     const userId = request.consumer?.authUserId;
     if (!userId) {
       return reply.status(401).send(errorResponse("Não autorizado.", "UNAUTHORIZED"));
@@ -213,6 +222,25 @@ export async function consumerRoutes(app: FastifyInstance) {
       return reply.status(500).send(errorResponse("Erro interno.", "INTERNAL_ERROR"));
     }
   });
+
+  // LGPD: a própria pessoa apaga a conta e o histórico em todas as lojas.
+  app.post(
+    "/account/delete",
+    { config: { rateLimit: limiteDeSenha } },
+    async (request) => {
+      const { authUserId, email } = request.consumer!;
+      const { currentPassword } = z
+        .object({ currentPassword: z.string().min(1, "Digite sua senha para confirmar.") })
+        .parse(request.body);
+
+      if (!email || !(await supabaseAuthGateway.verifyPassword(email, currentPassword))) {
+        throw new AppError("A senha informada está incorreta. Nada foi excluído.", 400);
+      }
+
+      await exclusaoDadosService.excluirContaDoConsumidor({ authUserId, email });
+      return successResponse(null, "Seus dados foram excluídos.");
+    }
+  );
 
   app.get("/tenant/:slug", async (request, reply) => {
     const userId = request.consumer?.authUserId;
