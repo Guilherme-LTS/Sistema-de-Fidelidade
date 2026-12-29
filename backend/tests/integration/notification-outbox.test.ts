@@ -271,11 +271,10 @@ describe("Transactional Notification Outbox Integration", () => {
       ["sms", slowSmsMock],
     ]);
 
+    const ids = await tenantOutboxIds();
     const [worker1, worker2] = await Promise.all([
-      outboxService.processPendingBatch({
-      ids: await tenantOutboxIds(), limit: 2, channels }),
-      outboxService.processPendingBatch({
-      ids: await tenantOutboxIds(), limit: 2, channels }),
+      outboxService.processPendingBatch({ ids, limit: 2, channels }),
+      outboxService.processPendingBatch({ ids, limit: 2, channels }),
     ]);
 
     expect(worker1.claimed + worker2.claimed).toBe(4);
@@ -344,7 +343,6 @@ describe("Transactional Notification Outbox Integration", () => {
 
     // P1-1: Processar apenas insertedIds[0] não deve consumir insertedIds[1], mantendo campanha 'queued'
     const firstPass = await outboxService.processPendingBatch({
-      ids: await tenantOutboxIds(),
       limit: 10,
       ids: [insertedIds[0]],
       channels,
