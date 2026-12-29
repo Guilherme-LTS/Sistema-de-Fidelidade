@@ -80,6 +80,9 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Dominios-DNS-e-Roteamento]]
 - Cabeçalho global `X-Robots-Tag: noindex, nofollow` em todas as respostas da API.
 - `@fastify/helmet` global + `@fastify/cors`.
 - `@fastify/rate-limit` (janela de 1 minuto):
-  - **300 req/min** para requisições identificadas por `x-tenant-id` ou `Authorization: Bearer` (permite múltiplos caixas no mesmo IP de restaurante).
-  - **100 req/min** para acessos anônimos por IP.
+  - Conta por conexão. `request.ip` vem de `shared/http/client-ip.ts`, que só aceita endereços acrescentados pela Render e pela Cloudflare; em IPv6, um bloco `/64` conta como uma conexão. Limite novo com chave própria deve usar `connectionKey(request.ip)`.
+  - Se a Cloudflare mudar a lista em `https://www.cloudflare.com/ips`, atualize o arquivo.
+  - **300 req/min** para o painel e a área logada (`x-tenant-id` ou `Authorization: Bearer`), somando os caixas da mesma conexão.
+  - **100 req/min** para acessos anônimos.
+  - Rotas com limite próprio (login, senhas, códigos, consulta de saldo) usam só a conexão, sem olhar os cabeçalhos.
   - **Allowlist (sem limite)**: `/health`, `/billing/webhook*`, `/webhooks/*`.

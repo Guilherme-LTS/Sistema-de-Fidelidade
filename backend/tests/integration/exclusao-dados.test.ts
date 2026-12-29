@@ -91,6 +91,7 @@ function excluirNaLoja(id: number, payload: object = { document: CPF, pedidoConf
   return app.inject({
     method: "POST",
     url: `/clientes/${id}/excluir`,
+    remoteAddress: `10.9.2.${++pedido % 250}`,
     headers: auth(),
     payload,
   });

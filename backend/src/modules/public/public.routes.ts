@@ -7,6 +7,7 @@ import { successResponse, errorResponse } from "../../shared/http/response.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
 import { consumerSignupService } from "./consumer-signup.service.js";
+import { connectionKey } from "../../shared/http/client-ip.js";
 
 const signupRequestSchema = z.object({
   name: z.string().trim().min(3).max(255),
@@ -71,7 +72,7 @@ export async function publicRoutes(app: FastifyInstance) {
       rateLimit: {
         max: 30,
         timeWindow: "10 minutes",
-        keyGenerator: (request: FastifyRequest) => `saldo-por-cpf:${request.ip}`,
+        keyGenerator: (request: FastifyRequest) => `saldo-por-cpf:${connectionKey(request.ip)}`,
       },
     },
   }, async (request, reply) => {
