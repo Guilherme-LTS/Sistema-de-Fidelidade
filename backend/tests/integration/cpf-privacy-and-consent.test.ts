@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { app } from "../../src/app.js";
 import { db } from "../../src/infra/database/db.js";
@@ -6,10 +6,13 @@ import {
   cashbackLedger,
   cashbackLots,
   consumerProfiles,
+  contactVerifications,
   customers,
+  tenantReviews,
   tenants,
   transactions,
 } from "../../src/infra/database/schema.js";
+import { EmailService } from "../../src/infra/email/email.service.js";
 import { captacaoService } from "../../src/modules/captacao/captacao.service.js";
 import { cashbackService } from "../../src/modules/cashback/cashback.service.js";
 import { clientesService } from "../../src/modules/clientes/clientes.service.js";
@@ -39,6 +42,8 @@ describe("Privacidade por CPF e consentimento no primeiro vínculo", () => {
   const cleanup = async () => {
     await db.delete(cashbackLedger).where(inArray(cashbackLedger.tenantId, TENANTS));
     await db.delete(cashbackLots).where(inArray(cashbackLots.tenantId, TENANTS));
+    await db.delete(contactVerifications).where(inArray(contactVerifications.tenantId, TENANTS));
+    await db.delete(tenantReviews).where(inArray(tenantReviews.tenantId, TENANTS));
     await db.delete(transactions).where(inArray(transactions.tenantId, TENANTS));
     await db.delete(customers).where(inArray(customers.tenantId, TENANTS));
     await db.delete(tenants).where(inArray(tenants.id, TENANTS));
@@ -134,6 +139,89 @@ describe("Privacidade por CPF e consentimento no primeiro vínculo", () => {
     expect(status).toMatchObject({ nome: NAME, isGlobalOnly: false });
     const wallet = await cashbackService.getCustomerWallet(HOME_TENANT, CPF);
     expect(wallet).toMatchObject({ status: "local", hasVerifiedEmail: true, customer: { nome: NAME } });
+  });
+
+  describe("captação responde igual para CPF com e sem conta", () => {
+    const NEW_CPF = "11144477735";
+    const body = { tenantSlug: "loja-marina-ci", lgpdConsent: true };
+    const post = (path: string, payload: Record<string, unknown>) =>
+      app.inject({ method: "POST", url: `/public/captacao/${path}`, payload });
+    const removeNewCpf = async () => {
+      const [row] = await db
+        .select({ id: consumerProfiles.id })
+        .from(consumerProfiles)
+        .where(eq(consumerProfiles.document, NEW_CPF));
+      if (!row) return;
+      await db.delete(contactVerifications).where(eq(contactVerifications.consumerProfileId, row.id));
+      await db.delete(tenantReviews).where(eq(tenantReviews.consumerProfileId, row.id));
+      await db.delete(customers).where(eq(customers.consumerProfileId, row.id));
+      await db.delete(consumerProfiles).where(eq(consumerProfiles.id, row.id));
+    };
+
+    beforeEach(async () => {
+      await removeNewCpf();
+      await db
+        .update(consumerProfiles)
+        .set({ authUserId: "66666666-6666-4000-8000-000000000099" })
+        .where(eq(consumerProfiles.id, PROFILE_ID));
+    });
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      await removeNewCpf();
+    });
+
+    it("pedido, espera e código errado por e-mail", async () => {
+      const send = vi.spyOn(EmailService.getInstance(), "sendOtpEmail").mockResolvedValue(true);
+      const run = async (cpf: string) => {
+        const payload = { ...body, cpf, email: "curioso@example.com" };
+        const replies = [
+          await post("email/request-otp", payload),
+          await post("email/request-otp", payload),
+          await post("email/verify-otp", { ...payload, code: "000000" }),
+        ];
+        return replies.map((r) => [r.statusCode, r.json()]);
+      };
+      const withoutAccount = await run(NEW_CPF);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(withoutAccount.map(([status]) => status)).toEqual([200, 429, 400]);
+      expect(await run(CPF)).toEqual(withoutAccount);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("telefone", async () => {
+      const payload = { ...body, phone: "11988887777", whatsappOptIn: true };
+      const withoutAccount = await post("phone", { ...payload, cpf: NEW_CPF });
+      const withAccount = await post("phone", { ...payload, cpf: CPF });
+      expect(withoutAccount.statusCode).toBe(200);
+      expect(withAccount.statusCode).toBe(200);
+      expect(withAccount.json()).toEqual(withoutAccount.json());
+      expect((await getProfile()).phone).toBeNull();
+    });
+
+    it("avaliação com telefone", async () => {
+      const payload = { ...body, rating: 5, phone: "11988887777", whatsappOptIn: true };
+      const replies = [];
+      for (const cpf of [NEW_CPF, CPF]) {
+        const res = await post("avaliacao", { ...payload, cpf });
+        expect(res.statusCode).toBe(201);
+        replies.push({ ...res.json().data, reviewId: null });
+      }
+      expect(replies[1]).toEqual(replies[0]);
+    });
+
+    it.each([
+      ["email/request-otp", { email: "curioso@example.com" }],
+      ["phone", { phone: "11988887777", whatsappOptIn: true }],
+      ["avaliacao", { rating: 5 }],
+    ])("%s exige o consentimento sem revelar se o CPF existe", async (path, extra) => {
+      const replies = [];
+      for (const cpf of [NEW_CPF, CPF]) {
+        const res = await post(path, { tenantSlug: body.tenantSlug, cpf, ...extra });
+        expect(res.statusCode).toBe(400);
+        replies.push(res.json());
+      }
+      expect(replies[1]).toEqual(replies[0]);
+    });
   });
 
   describe("opt-in de SMS", () => {

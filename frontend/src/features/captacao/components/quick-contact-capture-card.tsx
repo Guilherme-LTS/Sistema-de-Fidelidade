@@ -46,6 +46,7 @@ export function QuickContactCaptureCard({
   onBonusAwarded,
 }: QuickContactCaptureCardProps) {
   const [emailInput, setEmailInput] = useState("")
+  const [emailConsent, setEmailConsent] = useState(false)
   const [otpSentTo, setOtpSentTo] = useState<string | null>(null)
   const [otpCode, setOtpCode] = useState("")
   const [sendingOtp, setSendingOtp] = useState(false)
@@ -54,16 +55,17 @@ export function QuickContactCaptureCard({
 
   const [phoneInput, setPhoneInput] = useState("")
   const [whatsappOptIn, setWhatsappOptIn] = useState(false)
+  const [smsOptIn, setSmsOptIn] = useState(false)
   const [savingPhone, setSavingPhone] = useState(false)
-  const [phoneSavedNow, setPhoneSavedNow] = useState(false)
+  const [phoneSentNow, setPhoneSentNow] = useState(false)
 
   const canCaptureEmail = Boolean(bonusOffers?.emailCaptureEnabled)
   const canCapturePhone = Boolean(bonusOffers?.phoneCaptureEnabled)
 
-  // A consulta pública não informa se o CPF tem conta ou e-mail verificado; nesses casos
-  // a própria API recusa o envio e orienta a pessoa a entrar com senha.
+  // A API responde igual para qualquer CPF, sem dizer se ele já tem conta, e-mail ou telefone.
+  // Por isso os avisos abaixo valem para todos os casos.
   const hasEmailDone = emailVerifiedNow || Boolean(bonusOffers?.emailClaimed)
-  const hasPhoneDone = phoneSavedNow || Boolean(contactStatus?.hasPhone && contactStatus?.whatsappOptIn)
+  const hasPhoneDone = phoneSentNow || Boolean(contactStatus?.hasPhone && contactStatus?.whatsappOptIn)
 
   const showEmailForm = canCaptureEmail && !hasEmailDone
   const showPhoneForm = canCapturePhone && !hasPhoneDone
@@ -76,7 +78,15 @@ export function QuickContactCaptureCard({
   const phonePoints = !bonusOffers?.phoneClaimed ? (bonusOffers?.phoneBonusPoints ?? 0) : 0
   const pointLabel = pointName.toLowerCase()
 
+  const phoneSentNotice = phoneSentNow && (
+    <div className="rounded-lg border bg-muted/60 p-3 text-xs text-muted-foreground" role="status">
+      Recebemos seu WhatsApp. Se houver bônus, ele aparece no seu saldo. Já tem conta ou quer trocar o número?
+      Entre com sua senha e altere no seu perfil.
+    </div>
+  )
+
   if (!showEmailForm && !showPhoneForm) {
+    if (phoneSentNotice) return phoneSentNotice
     return (
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 dark:bg-emerald-950/20 px-4 py-3 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
         <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -88,16 +98,20 @@ export function QuickContactCaptureCard({
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!emailInput.trim()) return
+    if (!emailConsent) {
+      toast.error("Marque a autorização para confirmar seu e-mail.")
+      return
+    }
     setSendingOtp(true)
     try {
       const res = await requestEmailOtp({
         tenantSlug,
         cpf,
         email: emailInput.trim(),
-        lgpdConsent: true,
+        lgpdConsent: emailConsent,
       })
       setOtpSentTo(res.maskedEmail)
-      toast.success(`Código de 6 dígitos enviado para ${res.maskedEmail}!`)
+      toast.success("Pedido recebido. Confira seu e-mail.")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao enviar código.")
     } finally {
@@ -140,27 +154,21 @@ export function QuickContactCaptureCard({
     e.preventDefault()
     if (!phoneInput.trim()) return
     if (!whatsappOptIn) {
-      toast.error("Marque a autorização LGPD para confirmar seu WhatsApp.")
+      toast.error("Marque a autorização para confirmar seu WhatsApp.")
       return
     }
     setSavingPhone(true)
     try {
-      const res = await capturePhonePublic({
+      await capturePhonePublic({
         tenantSlug,
         cpf,
         phone: phoneInput,
         whatsappOptIn,
-        smsOptIn: true,
-        lgpdConsent: true,
+        smsOptIn: smsOptIn || undefined,
+        lgpdConsent: whatsappOptIn,
       })
-      setPhoneSavedNow(true)
-      if (res.bonusPointsAwarded > 0) {
-        toast.success(`WhatsApp salvo! Você ganhou +${res.bonusPointsAwarded} ${pointLabel}!`)
-      } else if (res.requiresPurchaseForBonus) {
-        toast.success("WhatsApp cadastrado! O bônus requer 1ª compra no estabelecimento.")
-      } else {
-        toast.success("WhatsApp cadastrado com sucesso!")
-      }
+      setPhoneSentNow(true)
+      toast.success("Recebemos seu WhatsApp.")
       onBonusAwarded()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao cadastrar WhatsApp.")
@@ -205,24 +213,40 @@ export function QuickContactCaptureCard({
           </div>
 
           {!otpSentTo ? (
-            <form onSubmit={handleRequestOtp} className="flex gap-2">
-              <Input
-                id="quick-email-input"
-                type="email"
-                placeholder="seu@email.com"
-                value={emailInput}
-                onChange={(e) => setEmailInput(e.target.value)}
-                className="h-9 text-sm"
-                required
-              />
-              <Button type="submit" size="sm" disabled={sendingOtp} className="shrink-0">
-                {sendingOtp ? <Spinner /> : <>Enviar código <ArrowRight className="w-3.5 h-3.5 ml-1" /></>}
-              </Button>
+            <form onSubmit={handleRequestOtp} className="space-y-2.5">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id="quick-email-input"
+                  type="email"
+                  placeholder="seu@email.com"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  className="h-9 text-sm"
+                  required
+                />
+                <Button type="submit" size="sm" disabled={sendingOtp} className="shrink-0">
+                  {sendingOtp ? <Spinner /> : <>Enviar código <ArrowRight className="w-3.5 h-3.5 ml-1" /></>}
+                </Button>
+              </div>
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="quick-email-consent"
+                  checked={emailConsent}
+                  onCheckedChange={(v) => setEmailConsent(v === true)}
+                />
+                <Label
+                  htmlFor="quick-email-consent"
+                  className="text-[11px] leading-snug text-muted-foreground font-normal cursor-pointer"
+                >
+                  Autorizo o uso do meu e-mail neste programa de fidelidade para avisos de pontos e novidades (LGPD).
+                </Label>
+              </div>
             </form>
           ) : (
             <form onSubmit={handleVerifyOtp} className="space-y-2">
               <p className="text-[11px] text-muted-foreground">
-                Código enviado para <strong>{otpSentTo}</strong>. Digite abaixo:
+                Se este CPF puder usar <strong>{otpSentTo}</strong>, o código chega em instantes. Não chegou? Você
+                pode já ter uma conta ou outro e-mail confirmado: entre com sua senha.
               </p>
               <div className="flex gap-2">
                 <Input
@@ -289,11 +313,26 @@ export function QuickContactCaptureCard({
               htmlFor="quick-whatsapp-optin"
               className="text-[11px] leading-snug text-muted-foreground font-normal cursor-pointer"
             >
-              Autorizo receber avisos de pontos e novidades pelo WhatsApp/SMS (LGPD).
+              Autorizo o uso do meu número neste programa de fidelidade para avisos de pontos e novidades pelo
+              WhatsApp (LGPD).
+            </Label>
+          </div>
+          <div className="flex items-start gap-2">
+            <Checkbox
+              id="quick-sms-optin"
+              checked={smsOptIn}
+              onCheckedChange={(v) => setSmsOptIn(v === true)}
+            />
+            <Label
+              htmlFor="quick-sms-optin"
+              className="text-[11px] leading-snug text-muted-foreground font-normal cursor-pointer"
+            >
+              Também aceito receber por SMS (opcional).
             </Label>
           </div>
         </form>
       )}
+      {phoneSentNotice}
     </div>
   )
 }

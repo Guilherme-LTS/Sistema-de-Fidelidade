@@ -271,7 +271,7 @@ describe("HTTP Routes Hardening & LGPD Privacy Integration", () => {
     expect(cleared.whatsappOptIn).toBe(false);
     expect(cleared.smsOptIn).toBe(false);
 
-    // Unauthenticated phone injection against authenticated account with NULL phone must return 409 CONFLICT
+    // Unauthenticated phone injection against authenticated account with NULL phone gets the neutral reply and changes nothing
     const hijackRes = await app.inject({
       method: "POST",
       url: "/public/captacao/phone",
@@ -280,10 +280,16 @@ describe("HTTP Routes Hardening & LGPD Privacy Integration", () => {
         cpf: TEST_CPF,
         phone: "11988887777",
         whatsappOptIn: true,
+        lgpdConsent: true,
       },
     });
-    expect(hijackRes.statusCode).toBe(409);
-    expect(hijackRes.json().error?.code).toBe("CONFLICT");
+    expect(hijackRes.statusCode).toBe(200);
+    expect(hijackRes.json().data).toEqual({ received: true, maskedPhone: "(11) *****-7777" });
+    const [untouched] = await db
+      .select({ phone: consumerProfiles.phone })
+      .from(consumerProfiles)
+      .where(eq(consumerProfiles.id, PROFILE_ID));
+    expect(untouched.phone).toBeNull();
 
     // Insert bonus transactions and verify human-readable descriptions in consumer statement
     const [cust] = await db
