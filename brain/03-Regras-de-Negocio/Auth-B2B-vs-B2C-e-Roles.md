@@ -7,7 +7,7 @@ tags:
   - roles
   - b2b
   - b2c
-updated: 2026-12-28
+updated: 2026-12-29
 summary: Separação entre autenticação de lojistas (B2B) e consumidores (B2C), papéis de equipe e regras de bloqueio por assinatura.
 ---
 
@@ -55,6 +55,24 @@ O vínculo entre CPF e login é feito **só pelo backend** (`consumer-signup.ser
 - **Consulta pública (`quick-check`) não informa** se o CPF tem conta ou e-mail verificado (`hasAuthAccount` e `hasVerifiedEmail` foram removidos).
 - **Opt-in por canal**: autorizar WhatsApp não autoriza SMS. `sms_opt_in` só muda quando `smsOptIn` vem explícito.
 
+### Exclusão de dados (LGPD)
+Rotina em `clientes/exclusao-dados.service.ts`. Vale na hora e não tem volta.
+
+| Quem pede | Onde | O que acontece |
+| :--- | :--- | :--- |
+| Loja, a pedido do cliente (só `admin`) | Clientes → lixeira → `POST /clientes/:id/excluir` (CPF digitado e pedido confirmado) | Tira a pessoa **desta loja**. Outras lojas e a conta pessoal continuam. Sem conta e sem outra loja, o perfil global também some. |
+| O próprio cliente | Meu Perfil → `POST /consumer/account/delete` (senha) | Apaga a pessoa de **todas as lojas**, o perfil global e o login. Se o login também é de equipe de loja, fica o acesso ao painel. |
+
+- **Some**: nome, CPF, contatos, consentimento, avisos, códigos, comentários, motivos digitados pela loja, referências externas e os dados da pessoa em `audit_logs`.
+- **Fica, sem identificação**: valores e datas de compras e resgates e a nota das avaliações. O vínculo passa ao perfil neutro `document = 'EXCLUIDO'`, único para todos, com `customers.deleted_at` preenchido.
+- **Saldo**: pontos e cashback são encerrados como expiração. Estorno em cliente excluído é recusado.
+- **Registro**: `DELETE_CUSTOMER` na auditoria, só com o id interno e a origem (`loja` ou `cliente`).
+- **Voltar ao programa**: o mesmo CPF pode se cadastrar de novo, do zero e com novo aceite.
+- **Assinatura vencida não bloqueia** a exclusão feita pela loja (sem `requireSubscription`).
+- **Pedido por e-mail**: não há tela interna do Pontus. Quem tem conta exclui em Meu Perfil; quem não tem, a loja exclui.
+- **Coluna nova com dado de cliente?** Trate na rotina. O teste `exclusao-dados.test.ts` falha até ela ser incluída na lista. Vale para `orders.customer_document_snapshot`, do PDV.
+- **Log do Supabase Auth** (`auth.audit_log_entries`): guarda o e-mail mesmo depois de apagar o login. Em produção está vazio (29/12/2026). Se for ligado, inclua a limpeza na rotina.
+
 ---
 
 ## 2. Roles B2B (`tenant_users.role`)
@@ -63,7 +81,7 @@ O middleware `requireRole(["admin", ...])` controla o que cada membro da equipe 
 
 1. **`admin` (Proprietário / Administrador do Restaurante)**:
    - Acesso total ao painel `/admin/*`.
-   - Único que pode gerenciar **Assinatura/Stripe** (`/billing/*`), **Configurações do Restaurante**, **Convidar/Remover Equipe** (`/usuarios/*`) e visualizar **Auditoria**.
+   - Único que pode gerenciar **Assinatura/Stripe** (`/billing/*`), **Configurações do Restaurante**, **Convidar/Remover Equipe** (`/usuarios/*`) e visualizar **Auditoria**. Também é o único que pode **excluir os dados de um cliente**.
 2. **`operador` (Atendente / Caixa)**:
    - Focado na operação rápida de balcão/caixa: lançar pontos (`/transacoes`), resgatar recompensas (`/resgates`), cadastrar/consultar clientes (`/clientes`).
    - Sujeito ao limite de operadores do plano (`PlanLimitService.checkOperatorLimit`: máx. 10 no plano Pro/Trial, somando operadores ativos + convites pendentes).
@@ -77,4 +95,4 @@ O middleware `requireRole(["admin", ...])` controla o que cada membro da equipe 
 
 Aplicado nos módulos operacionais (`clientes`, `transacoes`, `recompensas`, `resgates`, `usuarios`):
 - **Leituras (`GET`)**: Sempre liberadas, mesmo com assinatura vencida/cancelada, para que o lojista não perca visibilidade dos seus dados.
-- **Mutações (`POST`, `PUT`, `PATCH`, `DELETE`)**: Exigem `subscriptionStatus === "active"` ou `"trialing"` dentro da validade de 14 dias. Caso contrário, retorna **HTTP `402 Payment Required`**, acionando o modal/aviso de regularização no frontend.
+- **Mutações (`POST`, `PUT`, `PATCH`, `DELETE`)**: Exigem `subscriptionStatus === "active"` ou `"trialing"` dentro da validade de 14 dias. Exceção: excluir dados de cliente. Caso contrário, retorna **HTTP `402 Payment Required`**, acionando o modal/aviso de regularização no frontend.

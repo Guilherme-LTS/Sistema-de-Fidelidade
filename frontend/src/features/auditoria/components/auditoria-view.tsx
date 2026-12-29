@@ -164,6 +164,22 @@ function renderLogDetailsFriendly(log: any, pointName: string = "Pontos") {
     )
   }
 
+  // 4c. DELETE_CUSTOMER
+  if (log.action === "DELETE_CUSTOMER") {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-2 border-b pb-3">
+          <div className="w-2 h-2 rounded-full bg-destructive"></div>
+          <h4 className="text-sm font-semibold text-foreground uppercase tracking-wider">Dados Excluídos</h4>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 gap-x-8">
+          <DetailItem label="Quem excluiu" value={metadata.origem === "cliente" ? "O próprio cliente, pela conta dele" : "O estabelecimento"} />
+          <DetailItem label="ID no Sistema" value={metadata.clienteId || "-"} />
+        </div>
+      </div>
+    )
+  }
+
   // 5. UPDATE_CONFIG
   if (log.action === "UPDATE_CONFIG") {
     const isFidelidade = metadata.action === "UPDATE_FIDELIDADE"

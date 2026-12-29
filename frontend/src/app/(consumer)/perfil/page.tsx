@@ -18,6 +18,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getPasswordStrength } from "@/lib/masks"
 import { Eye, EyeOff } from "lucide-react"
+import { ExcluirContaCard } from "@/features/consumer/components/excluir-conta-card"
 import { ConsumerPreferencesCard } from "@/features/notificacoes/components/consumer-preferences-card"
 import {
   AlertDialog,
@@ -357,6 +358,8 @@ export default function PerfilPage() {
       </Card>
 
       <ConsumerPreferencesCard />
+
+      <ExcluirContaCard lojas={dashboardData?.memberships.map((m) => m.tenant_name) ?? []} />
 
       <AlertDialog open={showConfirmModal} onOpenChange={setShowConfirmModal}>
         <AlertDialogContent>

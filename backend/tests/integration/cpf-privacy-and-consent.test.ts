@@ -163,7 +163,7 @@ describe("Privacidade por CPF e consentimento no primeiro vínculo", () => {
   });
 
   describe("captação responde igual para CPF com e sem conta", () => {
-    const NEW_CPF = "11144477735";
+    const NEW_CPF = "38417092650";
     const body = { tenantSlug: "loja-marina-ci", lgpdConsent: true };
     const post = (path: string, payload: Record<string, unknown>) =>
       app.inject({ method: "POST", url: `/public/captacao/${path}`, payload });

@@ -4,7 +4,7 @@ tags:
   - pontus
   - arquitetura
   - modulos
-updated: 2026-12-26
+updated: 2026-12-29
 summary: Localização exata de cada módulo e responsabilidade no backend Fastify e no frontend Next.js.
 ---
 
@@ -36,7 +36,7 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 | :--- | :--- | :--- |
 | `auth` | `/auth` | `/me` (dados do usuário + limites do plano + lazy init do Stripe Customer), `/change-password`, `/profile`, registro de tenant e aceite de convites. |
 | `billing` | `/billing` | Checkout Stripe (`/checkout`), sincronização (`/sync-checkout`), portal de faturamento (`/portal`), troca/cancelamento/retomada de plano e webhook (`/webhook`). |
-| `clientes` | `/clientes` | Busca por CPF (local no tenant e global em `consumer_profiles`), cadastro com aceite LGPD, consulta de saldo e extrato. |
+| `clientes` | `/clientes` | Busca por CPF (local no tenant e global em `consumer_profiles`), cadastro com aceite LGPD, consulta de saldo e extrato, exclusão de dados LGPD (`exclusao-dados.service.ts`). |
 | `transacoes` | `/transacoes` | Lançamento de pontos por CPF + valor gasto em R$, cálculo de conversão, carência e expiração. |
 | `recompensas` | `/recompensas` | CRUD de prêmios do restaurante + upload de imagem no bucket `tenant-rewards`. |
 | `resgates` | `/resgates` | Resgate de prêmio por CPF com lock `FOR UPDATE` no cliente e dedução **FIFO** nas transações. |
@@ -45,7 +45,7 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 | `usuarios` | `/usuarios` | Gestão de equipe (`tenant_users`) e envio/revogação de convites (`invitations`), respeitando limite de operadores do plano (`PlanLimitService`). |
 | `dashboard` | `/dashboard` | KPIs do restaurante, gráficos de pontuação/resgates, top clientes e atividades recentes. |
 | `auditoria` | `/auditoria` | Listagem paginada e filtrada de `audit_logs` do tenant. |
-| `consumer` | `/consumer` | Portal autenticado do consumidor final (`/dashboard` multi-restaurantes, `/profile`, `/tenant/:slug`). |
+| `consumer` | `/consumer` | Portal autenticado do consumidor final (`/dashboard` multi-restaurantes, `/profile`, `/tenant/:slug`, `/account/delete`). |
 | `public` | `/public` | Consulta pública de pontos/extrato por CPF e dados públicos de parceiros. |
 | `notificacoes` | `/notificacoes`, `/consumer/notificacoes` | Central B2B de notificações automáticas e campanhas segmentadas via Outbox Transacional (`outbox.service.ts`), métricas de alcance por canal, preferências B2C (LGPD), sininho e gatilhos em transações/resgates. |
 | `captacao` | `/captacao`, `/public/captacao` | Regras configuráveis de bônus por restaurante, verificação rápida de e-mail por OTP 6 dígitos (sem senha), captação WhatsApp com opt-in LGPD e avaliações 1–5 estrelas QR/NFC com cooldown. |

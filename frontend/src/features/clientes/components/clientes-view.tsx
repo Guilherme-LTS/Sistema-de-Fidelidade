@@ -8,6 +8,7 @@ import { useClientes, useClienteComExtrato } from "../hooks/use-clientes"
 import { Cliente, limparCpf } from "../clientes.api"
 import { ClienteModal } from "./cliente-modal"
 import { ConfirmarAcessoModal } from "./confirmar-acesso-modal"
+import { ExcluirClienteModal } from "./excluir-cliente-modal"
 import { ResgateModal } from "@/features/resgates/components/resgate-modal"
 
 import {
@@ -38,6 +39,7 @@ import {
   AlertTriangle,
   FileText,
   Edit2,
+  Trash2,
   ArrowLeft,
   AlertCircle
 } from "lucide-react"
@@ -75,6 +77,7 @@ export function ClientesView() {
   // Modal de edição
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isAcessoOpen, setIsAcessoOpen] = useState(false)
+  const [isExcluirOpen, setIsExcluirOpen] = useState(false)
   
   // Resetar página quando a busca mudar
   useEffect(() => {
@@ -294,9 +297,14 @@ export function ClientesView() {
                     )}
                     <CardTitle className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2 flex-wrap">
                       <span className="truncate">{clienteAtivo.nome || `CPF ${clienteAtivo.document}`}</span>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-primary shrink-0" onClick={() => setIsModalOpen(true)}>
+                      <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-primary shrink-0" onClick={() => setIsModalOpen(true)} aria-label="Editar cliente">
                         <Edit2 className="h-4 w-4" />
                       </Button>
+                      {user?.role === "admin" && (
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive shrink-0" onClick={() => setIsExcluirOpen(true)} aria-label="Excluir dados do cliente" title="Excluir dados do cliente">
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      )}
                     </CardTitle>
                     <CardDescription className="text-xs md:text-sm mt-1 truncate">
                       CPF: <span className="font-mono">{clienteAtivo.document}</span> • ID: #{clienteAtivo.id}
@@ -466,6 +474,16 @@ export function ClientesView() {
         onOpenChange={setIsModalOpen} 
         cliente={clienteAtivo} 
       />
+
+      {clienteAtivo && (
+        <ExcluirClienteModal
+          key={clienteAtivo.id}
+          cliente={clienteAtivo}
+          open={isExcluirOpen}
+          onOpenChange={setIsExcluirOpen}
+          onExcluido={() => setSelectedDoc(null)}
+        />
+      )}
     </div>
   )
 }

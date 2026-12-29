@@ -11,7 +11,7 @@ export class ClientesService {
     const { busca, page, limit } = params;
     const offset = (page - 1) * limit;
 
-    const baseConditions = [eq(customers.tenantId, tenantId)];
+    const baseConditions = [eq(customers.tenantId, tenantId), isNull(customers.deletedAt)];
     
     if (busca) {
       const searchTerm = `%${busca}%`;

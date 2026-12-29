@@ -152,7 +152,7 @@ class PlanLimitService {
     const customersResult = await queryExecutor
       .select({ val: count() })
       .from(customers)
-      .where(eq(customers.tenantId, tenantId));
+      .where(and(eq(customers.tenantId, tenantId), isNull(customers.deletedAt)));
     const dbCustomersCount = customersResult[0]?.val || 0;
 
     return {

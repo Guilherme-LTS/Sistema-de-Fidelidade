@@ -12,6 +12,7 @@ import {
 } from "../../infra/database/schema.js";
 import { EmailService } from "../../infra/email/email.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
+import { DOCUMENTO_EXCLUIDO } from "../clientes/exclusao-dados.service.js";
 import { AppError, ConflictError, NotFoundError } from "../../shared/errors/app-error.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
@@ -218,7 +219,9 @@ export class CaptacaoService {
         bonusPointsAwarded: row.bonusPointsAwarded,
         createdAt: row.createdAt,
         customerFirstName: row.customerName ? row.customerName.split(" ")[0] : "Cliente",
-        maskedCpf: `***.${row.customerDocument.slice(3, 6)}.***-${row.customerDocument.slice(9)}`,
+        maskedCpf: row.customerDocument === DOCUMENTO_EXCLUIDO
+          ? "cadastro excluído"
+          : `***.${row.customerDocument.slice(3, 6)}.***-${row.customerDocument.slice(9)}`,
       })),
       summary: {
         totalReviews,

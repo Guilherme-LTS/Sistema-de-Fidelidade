@@ -20,3 +20,18 @@ export async function clientesRoutes(app: FastifyInstance) {
   app.get("/:document/saldo", clientesController.saldo);
   app.get("/documento/:document", clientesController.buscarPorCpf);
 }
+
+/**
+ * Exclusão de dados (LGPD). Fica fora do bloqueio de assinatura: uma loja com pagamento pendente
+ * continua obrigada a atender o pedido do cliente.
+ */
+export async function clientesExclusaoRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", requireAuth);
+  app.addHook("preHandler", requireRole(["admin"]));
+
+  app.post(
+    "/:id/excluir",
+    { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
+    clientesController.excluir
+  );
+}

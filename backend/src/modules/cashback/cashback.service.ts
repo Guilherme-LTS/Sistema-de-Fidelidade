@@ -1228,6 +1228,18 @@ export class CashbackService {
   // Estornos Cirúrgicos (Admin Only) & Ajuste Manual
   // ---------------------------------------------------------------------------
 
+  /** Quem pediu exclusão de dados não tem mais saldo: estornar criaria crédito para ninguém. */
+  private async lockActiveCustomerInTx(tx: Pick<typeof db, "select">, customerId: number) {
+    const [customer] = await tx
+      .select({ deletedAt: customers.deletedAt })
+      .from(customers)
+      .where(eq(customers.id, customerId))
+      .for("update");
+    if (!customer || customer.deletedAt) {
+      throw new AppError("Este cliente teve os dados excluídos. Não é possível estornar.", 400);
+    }
+  }
+
   async reverseCreditLot(
     tenantId: string,
     lotId: string,
@@ -1259,7 +1271,7 @@ export class CashbackService {
         throw new AppError("Não é possível estornar um lote já expirado.", 400);
       }
 
-      await tx.execute(sql`SELECT id FROM customers WHERE id = ${lot.customerId} FOR UPDATE`);
+      await this.lockActiveCustomerInTx(tx, lot.customerId);
 
       const nowIso = new Date().toISOString();
       const clawbackCents = lot.remainingCents;
@@ -1372,7 +1384,7 @@ export class CashbackService {
         throw new ConflictError("Este resgate de cashback já foi estornado anteriormente.");
       }
 
-      await tx.execute(sql`SELECT id FROM customers WHERE id = ${redemption.customerId} FOR UPDATE`);
+      await this.lockActiveCustomerInTx(tx, redemption.customerId);
 
       const items = await tx
         .select()
@@ -1684,6 +1696,7 @@ export class CashbackService {
           createdAt: cashbackLedger.createdAt,
           customerName: consumerProfiles.name,
           customerDocument: consumerProfiles.document,
+          customerDeletedAt: customers.deletedAt,
           lotStatus: cashbackLots.status,
           lotRemainingCents: cashbackLots.remainingCents,
           lotAmountCents: cashbackLots.amountCents,
@@ -1720,14 +1733,16 @@ export class CashbackService {
         metadata: r.metadata,
         createdAt: r.createdAt,
         customerName: r.customerName || "Cliente",
-        customerDocument: r.customerDocument,
+        customerDocument: r.customerDeletedAt ? "" : r.customerDocument,
         canReverseLot:
+          !r.customerDeletedAt &&
           r.entryType === "CREDIT_EARN" &&
           Boolean(r.lotId) &&
           (r.lotStatus === "active" || r.lotStatus === "consumed"),
         lotRemainingCents: r.lotRemainingCents,
         lotAmountCents: r.lotAmountCents,
         canReverseRedemption:
+          !r.customerDeletedAt &&
           r.entryType === "DEBIT_REDEMPTION" &&
           Boolean(r.redemptionId) &&
           r.redemptionStatus === "completed",
