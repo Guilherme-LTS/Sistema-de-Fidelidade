@@ -4,7 +4,7 @@ tags:
   - pontus
   - operacao
   - changelog
-updated: 2026-12-28
+updated: 2026-12-29
 summary: Registro cronológico enxuto do que foi feito em cada sessão de desenvolvimento com IA.
 ---
 
@@ -16,6 +16,35 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-29 — Publicação do site novo e dos textos legais
+- O fundador confirmou a revisão do advogado e o uso do próprio CNPJ para vender software.
+- `vigencia` e `TERMOS_VERSAO` passam a 29/12/2026 (`legal.ts`). Migration `0014` aplicada em produção antes do merge do PR 29.
+
+## 2026-12-29 — Ensaio da loja nova
+Jornada completa em ambiente local isolado (cadastro → prêmio → pontos → saldo do cliente → resgate). Corrigido o que travava quem usa pela primeira vez:
+- Dashboard mostra três passos para o administrador até haver prêmio e 5 clientes (`primeiros-passos.tsx`).
+- Página da loja consultava todas as lojas em vez de só a dela (`fidelidade/[slug]/page.tsx`); link e QR dela agora aparecem no painel.
+- Lançamento aceita o nome do cliente; cadastro de prêmio mostra quanto o cliente precisa gastar; textos de validade, carência e nome da loja corrigidos.
+- Endereço da loja troca acentos em vez de apagá-los (`0014_record_terms_acceptance.sql`). Lojas existentes mantêm o endereço atual.
+- Não ensaiado: envio de foto e logo, criação da conta do cliente, pagamento. Como operador, só foi conferida a exibição do Dashboard e da tela de pontos.
+
+## 2026-12-29 — Consentimento por loja e medição por visita
+- Cadastrar em outra loja um CPF que já consentiu não substitui mais o consentimento original; o aceite de cada loja vai para a auditoria dela (`clientes.service.ts`, teste em `cpf-privacy-and-consent.test.ts`).
+- `click-tracker.tsx`: eventos únicos voltam a contar a cada visita à página.
+
+## 2026-12-28 — Identificação de quem opera o Pontus
+- `legal.ts` preenchido com o CNPJ do fundador (provisório). Termos, Privacidade e a caixa de aceite aparecem no próximo deploy do site.
+- Antes de publicar: revisão do advogado, migration `0014` em produção e confirmação do contador sobre tipo de empresa e atividade.
+- Ao trocar de CNPJ: atualizar `LEGAL`, `vigencia` e `TERMOS_VERSAO`.
+
+## 2026-12-28 — Textos legais revisados e aceite dos Termos no cadastro da loja
+- Termos: papéis da LGPD e compromissos do Pontus como operador, aviso de incidente em 48 horas, limite de indenização para lojas (12 meses de assinatura), cópia dos dados no encerramento e 30 dias de aviso para mudanças. **Limite de indenização e regras para menores aguardam validação de advogado.**
+- Privacidade: seção "Dados fora do Brasil" (Res. CD/ANPD 19/2024), base legal de campanhas e SMS, nome atual da ANPD.
+- Site, portal do cliente e tela de assinatura deixaram de contradizer a Política (`content.ts`, `painel/[slug]/page.tsx`, `assinatura-view.tsx`, `cliente-modal.tsx`).
+- Cadastro da loja exige o aceite e envia `termsVersion`; o gatilho grava `ACCEPT_TERMS` na auditoria (`0014_record_terms_acceptance.sql`). A caixa só aparece quando `legal.ts` está completo.
+- Editar um cliente não troca mais a data nem o operador do consentimento original (`clientes.service.ts`).
+- Testes: `consumer-signup-takeover.test.ts`, `cpf-privacy-and-consent.test.ts`.
+
 ## 2026-12-28 — Captação com respostas neutras e consentimento explícito
 - `captacao.service.ts`: mesma resposta para qualquer CPF (código por e-mail, telefone e avaliação) e consentimento LGPD obrigatório em todas; envio do código em segundo plano.
 - Telas: caixa de autorização no e-mail, caixa separada e opcional para SMS e avisos que valem para todos os casos (`quick-contact-capture-card.tsx`, `nfc-review-form.tsx`).
@@ -24,10 +53,10 @@ Relacionado: [[00-INDEX]]
 
 ## 2026-12-28 — Novo cadastro do consumidor em etapas
 - Cadastro em etapas com código por e-mail e, para CPF com histórico, confirmação no caixa da loja mais antiga (`consumer-signup.service.ts`, tabela `consumer_signup_requests`, modal em Clientes).
-- Gatilho `handle_new_user` deixa de criar ou vincular perfil de consumidor (`0013`). **Migrations 0012 e 0013 escritas, não aplicadas**; ordem em [[05-Operacao/Dividas-Tecnicas-e-Auditorias]].
+- Gatilho `handle_new_user` deixa de criar ou vincular perfil de consumidor (`0013`). **Migrations 0012 e 0013 aplicadas em produção**; ver [[05-Operacao/Dividas-Tecnicas-e-Auditorias]].
 - Limite de requisições (`@fastify/rate-limit`) voltou a responder `429`; respondia `500`.
 - Recuperação de senha passou a responder sempre a mesma mensagem e não altera mais o vínculo do login.
-- Testes: `consumer-signup-takeover.test.ts`.
+- Testes: `consumer-signup-takeover.test.ts`. Página de Privacidade do site ajustada ao novo comportamento.
 
 ## 2026-12-28 — Privacidade por CPF, consentimento no vínculo e opt-in de SMS
 - Consulta pública por CPF sem `hasAuthAccount`/`hasVerifiedEmail`; loja sem vínculo não recebe nome nem e-mail (`clientes.service.ts`, `cashback.service.ts`); PIN de resgate só para clientes da loja.
@@ -35,6 +64,47 @@ Relacionado: [[00-INDEX]]
 - `captacao.service.ts` não grava mais `sms_opt_in` quando só WhatsApp foi autorizado.
 - `ON CONFLICT` de `customers` passou a citar o predicado do índice parcial (falhava em banco criado por `drizzle-kit push`; em produção há também um índice único não parcial).
 - Testes: `cpf-privacy-and-consent.test.ts`.
+
+## 2026-12-28 — Proposta do Site V2 (`feat/site-institucional`)
+- **Feedback do fundador**: textos confusos e longos, poucos elementos visuais, planos extensos e navegação que mistura páginas com rolagem.
+- **Entregue**: diagnóstico medido, estudo de referências e protótipo navegável em [[04-Produto-e-Design/Site-V2-Proposta-UI-UX]]. Aprovado pelo fundador.
+- **Implementado**: sete páginas (novas: `/recursos`, `/simulador`, `/duvidas`), menu só com páginas, planos em dois cartões, ilustrações próprias e nova imagem de compartilhamento. Rotas, sitemap e middleware atualizados. Regressão em [[05-Operacao/QA-Site-Institucional]].
+
+## 2026-12-28 — Fechamento do QA do site (`feat/site-institucional`)
+- **Decisões do fundador**: lançar só o site a partir da `main`; Termos e Privacidade redigidos pela IA; e-mail e WhatsApp pessoais como contato provisório; Vercel no plano grátis por enquanto.
+- **Últimos ajustes**: foco visível em todos os links, botões e controles; tabela acessível pelo teclado; simulador que sempre fecha a conta; cabeçalho sem sobra em 320px.
+- **Regressão na versão de produção local aprovada.** Problemas, causas e soluções em [[05-Operacao/QA-Site-Institucional]].
+- **Pendente**: razão social, CNPJ e endereço; revisão por advogado; plano da Vercel (Hobby não permite uso comercial); achados do sistema registrados fora do repositório.
+
+## 2026-12-28 — Auditoria do site institucional, rodada 3 (`feat/site-institucional`)
+- **Privacidade**: textos alinhados ao que o sistema faz. Bases legais em lista.
+- **Visual**: foco escuro nos botões da regra de pontos, botão da demonstração fixo também com barra de rolagem e lista do plano sem corte em 360px com letra de 32px.
+- **Trava legal**: `TEXTO_LEGAL_APROVADO` já é `true`. Preencher os dados da empresa publica Termos e Privacidade sem esperar o advogado. O fundador decide se volta para `false`.
+- **Pendente no sistema**: achados registrados fora do repositório.
+
+## 2026-12-28 — Auditoria do site institucional, rodada 2 (`feat/site-institucional`)
+- **Letra grande no celular**: sem rolagem lateral nem palavra partida em 320, 375 e 412px com letra de até 24px, e em 375 e 412px com 32px. Só o e-mail quebra; a tabela comparativa rola por dentro. Os ajustes usam `max-[20rem]`, que não muda nada na letra padrão.
+- **Menu do celular** fecha também ao voltar entre âncoras da mesma página. Foco com contorno escuro no seletor de modos e nas perguntas.
+- **Termos e Privacidade**: consentimento só no primeiro cadastro do CPF, SMS não é enviado, exclusão de dados explicada uma vez e base legal de avisos e campanhas.
+- **Pendente**: advogado validar as bases legais (vínculos seguintes ao primeiro cadastro, avisos e campanhas) e confirmar que o SMS está desligado em produção antes de publicar.
+
+## 2026-12-28 — Auditoria do site institucional, rodada 1 (`feat/site-institucional`)
+- **Site**: botão de teste no cabeçalho do celular e após o simulador, simulador mais conservador (ticket R$ 40, retorno 20%), WhatsApp nas dúvidas e em Sobre, menu que fecha ao trocar de página ou perder o foco, foco visível nos botões laranja e suporte a letra maior do navegador.
+- **404 em português** para o app inteiro em `frontend/src/app/not-found.tsx`.
+- **Termos e Privacidade** ajustados ao que o código faz: bases legais, mapas de terceiros, saída só de promoções, desistência em 7 dias, dados dos clientes e suspensão com aviso.
+- **Pendente no sistema**: achados registrados fora do repositório.
+
+## 2026-12-28 — Nova Landing Page (`feat/site-institucional`)
+- **Landing refeita** em `frontend/src/app/(public)/(marketing)/` + `frontend/src/features/marketing/`: demonstração interativa no topo, seletor Pontos/Cashback/Os dois, simulador de retorno, QR/NFC, comparativo, plano único real (R$ 99/mês ou R$ 948/ano) e FAQ. Cabeçalho com menu no celular e rodapé próprios.
+- **PDV oculto por decisão do fundador**: seção pronta, controlada por `MOSTRAR_PDV` em `content.ts`.
+- **`globals.css`**: escopo `.force-light` mantém o site claro mesmo com o painel em modo escuro.
+- **Páginas `/como-funciona` e `/planos`** criadas, com canonical próprio (`lib/page-metadata.ts`), entrada no `sitemap.ts` e no `middleware.ts` (rotas B2C, `app.` redireciona para `www.`). A cobrança descrita segue o código: só cartão, e o limite de 10 pessoas não conta o administrador.
+- **Página `/sobre`** publicada sem história do fundador (texto não fornecido). **`/termos` e `/privacidade`** em rascunho, escritos a partir do que o código faz e travados por `legal.ts` (404 em produção até aprovação).
+- **Cadastro do consumidor**: o link "Termos de Uso" apontava para `/regulamento` (inexistente) e agora vai para `/termos`. Os dois links do aceite só funcionam em produção após a aprovação dos textos.
+- **Pendente no sistema**: achados registrados fora do repositório.
+- **SEO e medição**: canonical removido do layout raiz, JSON-LD com preços reais só na home (antes, preço "0" em todas as páginas), imagem de compartilhamento 1200x630 e cliques medidos no Vercel Analytics. Ver [[02-Infra-e-Integracoes/Tags-SEO-e-Analytics]].
+- **Verificação final**: build, tipos e lint sem erros; nenhum link interno quebrado; axe sem violações nas 4 páginas, nos rascunhos legais e na seção PDV; sem rolagem lateral a partir de 320px. Celular simulado (4G lento, CPU 4x): conteúdo principal em 2,2s na home e até 1,5s nas demais, sem saltos de layout.
+- **Pendente**: dados da empresa e aprovação jurídica dos textos legais; contato comercial; medir cadastro concluído e assinatura. Ver [[04-Produto-e-Design/Landing-Page-Plano-de-Implementacao]].
 
 ## 2026-12-26 — Implementação Completa do Sistema de Cashback Closed-Loop (`feat/sistema-cashback`)
 - **Banco & RLS (`backend/drizzle/0011_add_cashback_module.sql`)**:

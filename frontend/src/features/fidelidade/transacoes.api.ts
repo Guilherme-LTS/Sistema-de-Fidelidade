@@ -4,6 +4,7 @@ export interface LancarPontosInput {
   document: string
   valor: number
   nome?: string
+  lgpdConsentimento?: boolean
 }
 
 export interface LancarPontosResponse {

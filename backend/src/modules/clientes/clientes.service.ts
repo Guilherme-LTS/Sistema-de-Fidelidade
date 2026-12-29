@@ -1,4 +1,4 @@
-import { eq, and, or, ilike, desc, count, sql } from "drizzle-orm";
+import { eq, and, or, ilike, desc, count, isNull, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import { customers, consumerProfiles, tenants } from "../../infra/database/schema.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
@@ -95,6 +95,7 @@ export class ClientesService {
 
     const cleanedDoc = cpfValidation.cleaned;
 
+    let novoVinculo = false;
     const result = await db.transaction(async (tx) => {
       // 1. Lock do Tenant para evitar condições de corrida (Race Conditions)
       await tx
@@ -103,7 +104,15 @@ export class ClientesService {
         .where(eq(tenants.id, tenantId))
         .for("update");
 
-      // 2. Criar ou atualizar consumer_profile
+      // 2. Criar ou atualizar consumer_profile. O perfil é global e guarda o primeiro consentimento:
+      // nem uma edição nem o cadastro em outra loja podem trocar a data e o operador, que são a prova dele.
+      // O aceite dado a cada loja fica na auditoria dela (passo 4).
+      const [jaConsentiu] = await tx
+        .select({ id: consumerProfiles.id })
+        .from(consumerProfiles)
+        .where(and(eq(consumerProfiles.document, cleanedDoc), eq(consumerProfiles.lgpdConsent, true)))
+        .limit(1);
+
       const [profile] = await tx.insert(consumerProfiles).values({
         document: cleanedDoc,
         name: input.nome,
@@ -114,9 +123,11 @@ export class ClientesService {
         target: [consumerProfiles.document],
         set: {
           name: input.nome,
-          lgpdConsent: input.lgpdConsentimento,
-          consentDate: new Date().toISOString(),
-          consentOperatorId: operatorId && operatorId !== "SISTEMA" ? operatorId : null,
+          ...(jaConsentiu ? {} : {
+            lgpdConsent: input.lgpdConsentimento,
+            consentDate: new Date().toISOString(),
+            consentOperatorId: operatorId && operatorId !== "SISTEMA" ? operatorId : null,
+          }),
           updatedAt: new Date().toISOString(),
         }
       }).returning();
@@ -125,11 +136,11 @@ export class ClientesService {
       const existingCustomer = await tx.query.customers.findFirst({
         where: and(
           eq(customers.tenantId, tenantId),
-          eq(customers.consumerProfileId, profile.id)
+          eq(customers.consumerProfileId, profile.id),
+          isNull(customers.deletedAt)
         ),
       });
-
-
+      novoVinculo = !existingCustomer;
 
       const [cliente] = await tx.insert(customers).values({
         tenantId,
@@ -158,6 +169,8 @@ export class ClientesService {
       entityType: "CUSTOMER",
       entityId: String(result.id),
       metadata: {
+        // Só o primeiro vínculo registra um aceite novo; edições também passam por aqui.
+        consentimentoLgpd: novoVinculo,
         clienteId: result.id,
         clienteNome: result.nome,
         clienteCpf: result.document,
@@ -269,6 +282,8 @@ export class ClientesService {
       entityType: "CUSTOMER",
       entityId: String(result.id),
       metadata: {
+        // Quem chama só vincula depois de exigir o aceite.
+        consentimentoLgpd: true,
         clienteId: result.id,
         clienteNome: result.nome,
         clienteCpf: result.document,

@@ -29,7 +29,7 @@ export function TopCustomers({ customers }: Props) {
                     {index + 1}
                   </div>
                   <div className="min-w-0">
-                    <p className="font-medium text-sm leading-none truncate">{c.nome}</p>
+                    <p className="font-medium text-sm leading-none truncate">{c.nome || "Cliente sem nome"}</p>
                   </div>
                 </div>
                 <div className="shrink-0 flex items-center gap-1 font-semibold text-primary ml-4">

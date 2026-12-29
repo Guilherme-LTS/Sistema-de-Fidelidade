@@ -16,7 +16,7 @@ import { Separator } from "@/components/ui/separator"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/lib/auth/auth-context"
-import { getPointName } from "@/lib/utils"
+import { formatPoints, getPointName, getPointNameSingular } from "@/lib/utils"
 
 const applyMoneyMask = (value: string) => {
   let v = value.replace(/\D/g, "")
@@ -33,7 +33,7 @@ const unmaskMoney = (value: string) => {
 
 const formSchema = z.object({
   carenciaPontos: z.coerce.number().min(0, "Mínimo 0 dias").max(365, "Máximo 1 ano"),
-  expiracaoPontos: z.coerce.number().min(0, "Mínimo 0 dias").max(1825, "Máximo 5 anos"),
+  expiracaoPontos: z.coerce.number().min(1, "Mínimo 1 dia").max(1825, "Máximo 5 anos"),
   valorConversaoFormatado: z.string().min(4, "Informe um valor válido."),
   regulationNotes: z.string().optional(),
   pointName: z.string().max(50, "Máximo 50 caracteres.").optional(),
@@ -56,6 +56,7 @@ export function ProgramaFidelidadeTab() {
 
   const currentPointName = getPointName(form.watch("pointName"))
   const currentPointNameLower = currentPointName.toLowerCase()
+  const onePoint = formatPoints(1, currentPointName)
 
   useEffect(() => {
     if (query.data) {
@@ -133,8 +134,7 @@ export function ProgramaFidelidadeTab() {
                         <Input type="number" {...field} />
                       </FormControl>
                       <FormDescription>
-                        Número de dias após a compra para o {currentPointNameLower} ficar disponível para resgate.
-                        Use 0 para disponibilidade imediata.
+                        Dias entre a compra e a liberação para resgate. Use 0 para liberar na hora.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -150,7 +150,7 @@ export function ProgramaFidelidadeTab() {
                         <Input type="number" {...field} />
                       </FormControl>
                       <FormDescription>
-                        Prazo total de validade dos {currentPointNameLower} após a carência antes de sumirem da carteira do cliente.
+                        Validade em dias, contada a partir da compra. Depois disso, o cliente perde o saldo não usado.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -196,7 +196,7 @@ export function ProgramaFidelidadeTab() {
                   name="valorConversaoFormatado"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Valor gasto para 1 {currentPointNameLower}</FormLabel>
+                      <FormLabel>Valor gasto para ganhar {onePoint}</FormLabel>
                       <FormControl>
                         <Input 
                           placeholder="R$ 1,00" 
@@ -206,8 +206,7 @@ export function ProgramaFidelidadeTab() {
                         />
                       </FormControl>
                       <FormDescription>
-                        Insira o valor em Reais (R$) necessário para o cliente acumular exatamente 1 {currentPointNameLower}.
-                        Exemplo: R$ 5,00 gastos = 1 {currentPointNameLower} ganho.
+                        Exemplo: com R$ 5,00, uma compra de R$ 50,00 rende {formatPoints(10, currentPointName)}.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>

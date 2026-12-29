@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { useRouter, useSearchParams, usePathname } from "next/navigation"
+import { LEGAL_VISIVEL } from "@/features/marketing/legal"
 import Link from "next/link"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -81,7 +82,7 @@ const signupSchema = z.object({
     .regex(/[0-9]/, "A senha deve conter pelo menos um número."),
   confirmPassword: z.string(),
   termsConsent: z.boolean().refine((val) => val === true, {
-    message: "Você deve aceitar a Política de Privacidade.",
+    message: "Marque esta opção para criar sua conta.",
   }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "As senhas não coincidem.",
@@ -509,11 +510,16 @@ export function ConsumerAuthForm({ tenantName, tenantSlug }: ConsumerAuthFormPro
                 htmlFor="signup-terms" 
                 className="text-xs text-muted-foreground font-normal leading-relaxed select-none cursor-pointer"
               >
-                Declaro que li e concordo com os{" "}
-                <Link href="/regulamento" className="text-primary font-medium hover:underline">Termos de Uso</Link>{" "}
-                e{" "}
-                <Link href="/privacidade" className="text-primary font-medium hover:underline">Política de Privacidade</Link>{" "}
-                da plataforma.
+                {LEGAL_VISIVEL ? (
+                  <span>
+                    Autorizo o uso dos meus dados para criar minha conta. Li e aceito os{" "}
+                    <Link href="/termos" target="_blank" rel="noopener noreferrer" className="text-primary font-medium hover:underline">Termos de Uso</Link>{" "}
+                    e a{" "}
+                    <Link href="/privacidade" target="_blank" rel="noopener noreferrer" className="text-primary font-medium hover:underline">Política de Privacidade</Link>.
+                  </span>
+                ) : (
+                  <span>Autorizo o uso do meu CPF, nome e e-mail para criar minha conta e ver meus pontos.</span>
+                )}
               </Label>
               {signupForm.formState.errors.termsConsent && (
                 <p className="text-xs text-destructive">{signupForm.formState.errors.termsConsent.message}</p>

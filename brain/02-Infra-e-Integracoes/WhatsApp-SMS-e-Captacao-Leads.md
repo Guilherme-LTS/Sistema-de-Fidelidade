@@ -6,7 +6,7 @@ tags:
   - whatsapp
   - sms
   - captacao
-updated: 2026-12-28
+updated: 2026-12-29
 summary: Decisões arquiteturais, conformidade Meta Cloud API, custos de mensageria no Brasil e plano de captação de leads sem atrito (e-mail/telefone + pontos bônus configuráveis).
 ---
 
@@ -24,7 +24,8 @@ No balcão/caixa presencial, exigir que o operador peça o e-mail completo do cl
    - Cadastro de telefone/WhatsApp com consentimento explícito **LGPD** (`opt-in`).
 2. **QR Code / Tag NFC na Mesa (`/fidelidade/[slug]/avaliar`)**:
    - Cliente escaneia o QR/NFC na mesa, dá nota de **1 a 5 estrelas** (+ comentário opcional), informa CPF + telefone/e-mail e ganha pontos bônus de avaliação (com **cooldown configurável** por dias para evitar abuso).
-3. **Trava Anti-Fraude Configurável**:
+3. **Página da loja (`/fidelidade/[slug]`)**: link e QR Code ficam em Configurações → Captação & Bônus (`qr-link-card.tsx`), ao lado do QR de avaliação. A consulta por essa página mostra só o saldo daquela loja.
+4. **Trava Anti-Fraude Configurável**:
    - Cada restaurante define se libera bônus para qualquer CPF novo ou exige pelo menos **1 compra anterior** (`requirePurchaseBeforeBonus`) e limites individuais de pontos por ação.
 
 ---

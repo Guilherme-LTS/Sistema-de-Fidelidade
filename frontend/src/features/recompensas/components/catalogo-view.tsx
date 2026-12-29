@@ -32,8 +32,9 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
 import { PageContainer } from "@/components/layout/page-container"
 import { supabaseAdminClient as supabase } from "@/lib/supabase-clients"
+import { useFidelidadeConfig } from "@/features/configuracoes/hooks/use-configuracoes"
 import { useAuth } from "@/lib/auth/auth-context"
-import { getPointName } from "@/lib/utils"
+import { formatPoints, getPointName } from "@/lib/utils"
 import { toast } from "sonner"
 
 const recompensaSchema = z.object({
@@ -49,6 +50,8 @@ type RecompensaForm = z.infer<typeof recompensaSchema>
 export function CatalogoView() {
   const { user } = useAuth()
   const pointName = getPointName(user?.point_name)
+  const { query: fidelidadeConfig } = useFidelidadeConfig()
+  const conversao = fidelidadeConfig.data?.pointsConversionReal
   const { recompensas, isLoading, criar, atualizar, excluir } = useRecompensas()
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingRecompensa, setEditingRecompensa] = useState<Recompensa | null>(null)
@@ -69,6 +72,8 @@ export function CatalogoView() {
       isActive: true,
     },
   })
+
+  const custoDigitado = Number(form.watch("pointsCost")) || 0
 
   const openNewModal = () => {
     setEditingRecompensa(null)
@@ -246,8 +251,8 @@ export function CatalogoView() {
                     <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
                   </>
                 ) : (
-                  <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-primary/10 flex flex-col items-center justify-center">
-                    <Gift className="w-16 h-16 text-primary/20 mb-4" />
+                  <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-primary/10 flex items-start justify-end p-4">
+                    <Gift className="w-14 h-14 text-primary/20" />
                   </div>
                 )}
                 
@@ -255,7 +260,7 @@ export function CatalogoView() {
                   <div className="absolute top-4 left-4 right-4 flex justify-between items-start gap-4">
                     <Badge variant="secondary" className={`${r.imageUrl ? 'bg-black/60 text-white hover:bg-black/80' : 'bg-primary/10 text-primary hover:bg-primary/20'} font-bold border-none px-3 py-1.5 text-sm flex items-center gap-1.5 backdrop-blur-md shadow-sm`}>
                       <Award className="w-4 h-4" />
-                      {r.pointsCost} {pointName}
+                      {formatPoints(r.pointsCost, pointName)}
                     </Badge>
                     {!r.isActive && (
                       <Badge variant="secondary" className="bg-destructive/90 text-white hover:bg-destructive font-semibold text-xs px-2.5 py-1 border-none shadow-sm">
@@ -340,12 +345,12 @@ export function CatalogoView() {
                     <div className="flex flex-col items-center justify-center pt-5 pb-6 text-muted-foreground">
                       <ImageIcon className="w-8 h-8 mb-2 opacity-50" />
                       <p className="text-sm font-medium">Clique para enviar uma foto</p>
-                      <p className="text-xs opacity-70">PNG, JPG até 5MB</p>
+                      <p className="text-xs opacity-70">PNG, JPG ou WebP até 2MB</p>
                     </div>
                     <Input 
                       id="image-upload" 
                       type="file" 
-                      accept="image/*" 
+                      accept="image/png,image/jpeg,image/webp"
                       className="hidden" 
                       onChange={handleFileSelect}
                     />
@@ -355,24 +360,33 @@ export function CatalogoView() {
             </div>
 
             <div className="space-y-2">
-              <Label>Nome do Prêmio</Label>
-              <Input {...form.register("name")} placeholder="Ex: Casquinha Trufada" />
+              <Label htmlFor="reward-name">Nome do Prêmio</Label>
+              <Input id="reward-name" {...form.register("name")} placeholder="Ex: Casquinha Trufada" />
               {form.formState.errors.name && (
                 <p className="text-sm text-destructive">{form.formState.errors.name.message}</p>
               )}
             </div>
 
             <div className="space-y-2">
-              <Label>Custo em Pontos</Label>
-              <Input type="number" {...form.register("pointsCost")} />
+              <Label htmlFor="reward-cost">Custo em {pointName}</Label>
+              <Input id="reward-cost" type="number" min={1} aria-describedby="reward-cost-hint" {...form.register("pointsCost")} />
+              {conversao && custoDigitado > 0 ? (
+                <p id="reward-cost-hint" className="text-sm text-muted-foreground">
+                  O cliente chega a {formatPoints(custoDigitado, pointName)} gastando{" "}
+                  <strong className="text-foreground">
+                    {(custoDigitado * conversao).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+                  </strong>{" "}
+                  na sua loja.
+                </p>
+              ) : null}
               {form.formState.errors.pointsCost && (
                 <p className="text-sm text-destructive">{form.formState.errors.pointsCost.message}</p>
               )}
             </div>
 
             <div className="space-y-2">
-              <Label>Descrição (Opcional)</Label>
-              <Input {...form.register("description")} placeholder="Ex: Válido para qualquer sabor tradicional." />
+              <Label htmlFor="reward-description">Descrição (Opcional)</Label>
+              <Input id="reward-description" {...form.register("description")} placeholder="Ex: Válido para qualquer sabor tradicional." />
             </div>
 
             <div className="flex items-center space-x-2 pt-2">

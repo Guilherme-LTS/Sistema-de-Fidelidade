@@ -6,7 +6,7 @@ tags:
   - fidelidade
   - fifo
   - pontos
-updated: 2026-11-23
+updated: 2026-12-29
 summary: Como funcionam o cálculo de pontos, prazo de carência, expiração, dedução FIFO em resgates e o cronjob de expiração.
 ---
 
@@ -24,12 +24,12 @@ Quando o operador ou admin lança uma compra para um cliente via CPF:
    - Se `pontosGanhos === 0`, retorna erro informando o valor mínimo de compra do estabelecimento.
 3. **Carência e Validade**:
    - `availableAt = now + loyaltyGracePeriodDays` (padrão: `0` dias → disponível na hora).
-   - `expiresAt = now + loyaltyExpirationDays` (padrão: `90` dias).
+   - `expiresAt = now + loyaltyExpirationDays` (padrão: `90` dias; a tela exige no mínimo `1`). Conta a partir da compra, não do fim da carência.
 4. **Resolução Automática de Cliente + LGPD**:
    - Se o CPF já é cliente do restaurante (`customers`), lança direto.
    - Se não é cliente do restaurante, busca na base global (`consumer_profiles`):
-     - **Já existe em `consumer_profiles`**: vincula automaticamente ao restaurante (`vincularPerfilExistente`) sem exigir novo aceite LGPD.
-     - **Não existe em `consumer_profiles`**: exige `lgpdConsentimento === true` na requisição; cria o `consumer_profile` global (o nome é opcional, podendo ser preenchido depois pelo próprio consumidor no portal) e o vínculo em `customers`.
+     - **Já existe em `consumer_profiles`**: exige `lgpdConsentimento === true` e vincula ao restaurante (`vincularPerfilExistente`). Vale o nome que o perfil já tem; o digitado no caixa é ignorado.
+     - **Não existe em `consumer_profiles`**: exige `lgpdConsentimento === true` na requisição; cria o `consumer_profile` global (o nome é opcional: o caixa pode digitá-lo no lançamento ou o consumidor preenche depois no portal) e o vínculo em `customers`.
 5. **Registro e Auditoria**:
    - Insere em `transactions` com `pointsEarned = pontosGanhos` e `remainingPoints = pontosGanhos`.
    - Grava `ADD_POINTS` em `audit_logs`.

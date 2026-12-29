@@ -3,7 +3,8 @@
 
 @custom-variant dark (&:is(.dark *));
 
-:root {
+:root,
+.force-light {
   /* Updated theme colors to match the green and white dashboard design */
   --background: #F4FAF6;
   --foreground: #0D1F16;
@@ -132,6 +133,22 @@
   }
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-plus-jakarta, var(--font-heading));
+  }
+  .force-light {
+    color-scheme: light;
+  }
+  /* A barra de rolagem segue o html, onde o tema do painel grava o color-scheme no atributo style. */
+  html:has(.force-light) {
+    color-scheme: light !important;
+  }
+  /* O Tailwind v4 deixa botões com o cursor padrão. No site, tudo que é clicável mostra a mãozinha. */
+  .force-light :is(button, summary, [role="button"]):not(:disabled) {
+    cursor: pointer;
+  }
+  /* O contorno de foco acompanha a cor do texto: escuro no fundo claro, branco no verde. */
+  .force-light :is(a, button, input, summary):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
   }
   /* Estilo visual padronizado para ícones (estilo outline, stroke de 1.5px) */
   .lucide {

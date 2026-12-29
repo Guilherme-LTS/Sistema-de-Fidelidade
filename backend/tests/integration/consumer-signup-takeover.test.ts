@@ -20,7 +20,7 @@ const NEW_CPF = "12345678909";
 // Réplica mínima de auth.users com o gatilho real (o Postgres da CI não tem o schema auth).
 const SHADOW_SCHEMA = "signup_takeover_auth";
 const TRIGGER_SQL = readFileSync(
-  resolve(process.cwd(), "drizzle/0013_consumer_signup_no_cpf_autolink.sql"),
+  resolve(process.cwd(), "drizzle/0014_record_terms_acceptance.sql"),
   "utf-8"
 );
 
@@ -125,6 +125,37 @@ describe("Tomada de conta por CPF no cadastro do consumidor", () => {
     vi.restoreAllMocks();
     await cleanup();
     await pool.query(`DROP SCHEMA IF EXISTS ${SHADOW_SCHEMA} CASCADE`);
+  });
+
+  it("cadastro da loja grava o aceite dos Termos na auditoria só quando a versão é informada", async () => {
+    const signup = (termsVersion?: string) =>
+      insertAuthUser("dono@example.com", { tenantName: "Loja Aceite", adminName: "Dono", termsVersion });
+    const semAceite = await signup();
+    const comAceite = await signup("2026-12-28");
+    try {
+      const logs = await db.select().from(auditLogs).where(inArray(auditLogs.tenantId, [semAceite, comAceite]));
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatchObject({ tenantId: comAceite, operatorId: comAceite, action: "ACCEPT_TERMS" });
+      expect(JSON.parse(logs[0].metadata!)).toEqual({ termsVersion: "2026-12-28", source: "signup" });
+      expect(logs[0].createdAt).toBeTruthy();
+    } finally {
+      await db.delete(tenants).where(inArray(tenants.id, [semAceite, comAceite]));
+    }
+  });
+
+  it("endereço público da loja troca letras acentuadas em vez de apagá-las", async () => {
+    const nomes = { "Café do Zé": "cafe-do-ze", "AÇAÍ & Pão": "acai-pao", "Cafe\u0301 Sol": "cafe-sol", "★★★": "loja" };
+    const ids: string[] = [];
+    try {
+      for (const [tenantName, esperado] of Object.entries(nomes)) {
+        const id = await insertAuthUser("dono@example.com", { tenantName, adminName: "Dono" });
+        ids.push(id);
+        const [loja] = await db.select({ slug: tenants.slug }).from(tenants).where(eq(tenants.id, id));
+        expect(loja.slug).toBe(`${esperado}-${id.slice(0, 8)}`);
+      }
+    } finally {
+      await db.delete(tenants).where(inArray(tenants.id, ids));
+    }
   });
 
   it("formato antigo do cadastro, só com CPF e e-mail, não cria conta", async () => {

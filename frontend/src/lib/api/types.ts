@@ -46,7 +46,7 @@ export interface ChartDataItem {
 
 export interface TopCustomer {
   id: number
-  nome: string
+  nome: string | null
   saldo: number
 }
 

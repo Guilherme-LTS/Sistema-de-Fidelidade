@@ -16,7 +16,7 @@ import { useClienteComExtrato } from "@/features/clientes/hooks/use-clientes"
 import { ResgateModal } from "@/features/resgates/components/resgate-modal"
 
 import { useAuth } from "@/lib/auth/auth-context"
-import { getPointName } from "@/lib/utils"
+import { formatPoints } from "@/lib/utils"
 
 const resgateSearchSchema = z.object({
   document: z.string().refine((val) => isValidCpf(val), "CPF inválido"),
@@ -24,7 +24,6 @@ const resgateSearchSchema = z.object({
 
 export function ResgateRapidoPanel() {
   const { user } = useAuth()
-  const pointName = getPointName(user?.point_name)
   const [searchedCpf, setSearchedCpf] = useState<string | null>(null)
 
   const form = useForm<z.infer<typeof resgateSearchSchema>>({
@@ -103,11 +102,11 @@ export function ResgateRapidoPanel() {
                 {(cliente.nome || "C")[0].toUpperCase()}
               </div>
               <h3 className="text-xl font-bold">{cliente.nome || "Cliente sem nome"}</h3>
-              <p className="text-sm text-muted-foreground mb-6">CPF: {cliente.document}</p>
+              <p className="text-sm text-muted-foreground mb-6">CPF: {applyCpfMask(cliente.document)}</p>
               
               <div className="bg-card border shadow-sm rounded-lg w-full p-4 mb-6 flex justify-between items-center">
                 <span className="text-muted-foreground text-sm font-medium">Saldo Disponível</span>
-                <span className="text-2xl font-bold text-emerald-600">{cliente.pontosDisponiveis ?? 0} {pointName}</span>
+                <span className="text-2xl font-bold text-emerald-600">{formatPoints(cliente.pontosDisponiveis ?? 0, user?.point_name)}</span>
               </div>
 
               <ResgateModal 

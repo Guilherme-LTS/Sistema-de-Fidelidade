@@ -5,40 +5,22 @@ import { Analytics } from "@vercel/analytics/next"
 import { ThemeProvider } from "@/components/theme-provider"
 import { QueryProvider } from "@/components/query-provider"
 import { Toaster } from "@/components/ui/sonner"
+import { SHARE_IMAGE, SITE_URL } from "@/features/marketing/lib/page-metadata"
 import "./globals.css"
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" })
 const plusJakartaSans = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-plus-jakarta" })
 
+const title = "Pontus | Programa de fidelidade e cashback"
+const description = "Pontos, cashback e avaliações para bares, cafés, lanchonetes e restaurantes."
+
+// Sem canonical aqui: ele seria herdado por todas as páginas e apontaria para a home.
 export const metadata: Metadata = {
-  title: "Pontus | Fidelidade de Resultados",
-  description: "A plataforma de fidelidade feita para quem tem estabelecimento comercial, não para quem tem TI.",
-  metadataBase: new URL("https://www.usepontus.com.br"),
-  alternates: {
-    canonical: "https://www.usepontus.com.br",
-  },
-  openGraph: {
-    title: "Pontus | Fidelidade de Resultados",
-    description: "A plataforma de fidelidade feita para quem tem estabelecimento comercial, não para quem tem TI.",
-    url: "https://www.usepontus.com.br",
-    siteName: "Pontus",
-    images: [
-      {
-        url: "/logo-dark.png",
-        width: 1200,
-        height: 630,
-        alt: "Plataforma Pontus",
-      },
-    ],
-    locale: "pt_BR",
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Pontus | Fidelidade de Resultados",
-    description: "A plataforma de fidelidade feita para quem tem estabelecimento comercial, não para quem tem TI.",
-    images: ["/logo-dark.png"],
-  },
+  title,
+  description,
+  metadataBase: new URL(SITE_URL),
+  openGraph: { title, description, siteName: "Pontus", images: [SHARE_IMAGE], locale: "pt_BR", type: "website" },
+  twitter: { card: "summary_large_image", title, description, images: [SHARE_IMAGE] },
 }
 
 export default function RootLayout({
@@ -48,27 +30,6 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR" suppressHydrationWarning>
-      <head>
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
-              "@context": "https://schema.org",
-              "@type": "SoftwareApplication",
-              "name": "Pontus",
-              "operatingSystem": "All",
-              "applicationCategory": "BusinessApplication",
-              "offers": {
-                "@type": "Offer",
-                "price": "0",
-                "priceCurrency": "BRL",
-              },
-              "description":
-                "A plataforma de fidelidade feita para quem tem estabelecimento comercial, não para quem tem TI.",
-            }),
-          }}
-        />
-      </head>
       <body className={`${inter.variable} ${plusJakartaSans.variable} font-sans antialiased`}>
         <ThemeProvider defaultTheme="light" storageKey="tasko-theme">
           <QueryProvider>

@@ -3,6 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { app } from "../../src/app.js";
 import { db } from "../../src/infra/database/db.js";
 import {
+  auditLogs,
   cashbackLedger,
   cashbackLots,
   consumerProfiles,
@@ -40,6 +41,7 @@ async function getProfile() {
 
 describe("Privacidade por CPF e consentimento no primeiro vínculo", () => {
   const cleanup = async () => {
+    await db.delete(auditLogs).where(inArray(auditLogs.tenantId, TENANTS));
     await db.delete(cashbackLedger).where(inArray(cashbackLedger.tenantId, TENANTS));
     await db.delete(cashbackLots).where(inArray(cashbackLots.tenantId, TENANTS));
     await db.delete(contactVerifications).where(inArray(contactVerifications.tenantId, TENANTS));
@@ -132,6 +134,25 @@ describe("Privacidade por CPF e consentimento no primeiro vínculo", () => {
       expect(res.cashbackEarnedCents).toBeGreaterThan(0);
       await expect(cashbackService.processOrder(input)).resolves.toBeDefined();
     });
+  });
+
+  it("edição e cadastro em outra loja preservam o consentimento original, e cada loja registra o seu", async () => {
+    const original = "2026-01-10T12:00:00.000Z";
+    await db.update(consumerProfiles).set({ consentDate: original }).where(eq(consumerProfiles.id, PROFILE_ID));
+
+    await clientesService.cadastrarCliente(HOME_TENANT, "SISTEMA", { nome: "Marina Souza", document: CPF, lgpdConsentimento: true });
+    const editado = await getProfile();
+    expect(editado.name).toBe("Marina Souza");
+    expect(new Date(editado.consentDate!).toISOString()).toBe(original);
+
+    await clientesService.cadastrarCliente(OTHER_TENANT, "SISTEMA", { nome: "Marina Souza", document: CPF, lgpdConsentimento: true });
+    expect(new Date((await getProfile()).consentDate!).toISOString()).toBe(original);
+
+    const logs = await db.select().from(auditLogs).where(inArray(auditLogs.tenantId, TENANTS));
+    const aceite = (tenantId: string) =>
+      logs.filter((l) => l.tenantId === tenantId).map((l) => JSON.parse(l.metadata!).consentimentoLgpd);
+    expect(aceite(HOME_TENANT)).toEqual([false]);
+    expect(aceite(OTHER_TENANT)).toEqual([true]);
   });
 
   it("loja com vínculo continua vendo o nome do cliente", async () => {

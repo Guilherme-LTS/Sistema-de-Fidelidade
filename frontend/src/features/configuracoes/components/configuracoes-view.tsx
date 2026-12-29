@@ -26,23 +26,23 @@ export function ConfiguracoesView() {
   return (
     <div className="w-full">
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="bg-muted/50 p-1">
-          <TabsTrigger value="restaurante" className="data-[state=active]:bg-background">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 bg-muted/50 p-1 lg:inline-flex lg:w-fit">
+          <TabsTrigger value="restaurante" className="min-h-11 whitespace-normal data-[state=active]:bg-background lg:min-h-0 lg:whitespace-nowrap">
             <Building2 className="w-4 h-4 mr-2" />
             Perfil do Estabelecimento
           </TabsTrigger>
 
-          <TabsTrigger value="fidelidade" className="data-[state=active]:bg-background">
+          <TabsTrigger value="fidelidade" className="min-h-11 whitespace-normal data-[state=active]:bg-background lg:min-h-0 lg:whitespace-nowrap">
             <Gift className="w-4 h-4 mr-2" />
             Programa de Fidelidade
           </TabsTrigger>
 
-          <TabsTrigger value="captacao" className="data-[state=active]:bg-background">
+          <TabsTrigger value="captacao" className="min-h-11 whitespace-normal data-[state=active]:bg-background lg:min-h-0 lg:whitespace-nowrap">
             <Sparkles className="w-4 h-4 mr-2" />
             Captação &amp; Bônus
           </TabsTrigger>
 
-          <TabsTrigger value="cashback" className="data-[state=active]:bg-background">
+          <TabsTrigger value="cashback" className="min-h-11 whitespace-normal data-[state=active]:bg-background lg:min-h-0 lg:whitespace-nowrap">
             <Wallet className="w-4 h-4 mr-2" />
             Programas &amp; Cashback
           </TabsTrigger>

@@ -41,10 +41,13 @@ summary: Ponto de entrada obrigatório para humanos e agentes de IA antes de pla
 ### 04. Produto e Design (`04-Produto-e-Design/`)
 - [[04-Produto-e-Design/Identidade-Visual-e-UI|Identidade-Visual-e-UI]]: Paleta oficial verde/laranja (`#006323`, `#2E9B4F`, `#E8762C`, `#F4FAF6`, `#0D1F16`), fontes `Plus Jakarta Sans` + `Inter` (⚠️ ignorar `DESIGN_SYSTEM.md` legado Teal/Gold).
 - [[04-Produto-e-Design/Roadmap-e-Ideias-Futuras|Roadmap-e-Ideias-Futuras]]: Ideias mapeadas (PDV/ERP, cashback, novos canais e melhorias comerciais).
+- [[04-Produto-e-Design/Site-V2-Proposta-UI-UX|Site-V2-Proposta-UI-UX]]: *(Aprovada e implementada em `feat/site-institucional`, sem commit)* Estrutura atual do site, diagnóstico e decisões. Consultar antes de mudar o site. Nova abordagem com menos texto, ilustrações, uma página por item do menu e planos em dois cartões. Inclui protótipo.
+- [[04-Produto-e-Design/Landing-Page-Plano-de-Implementacao|Landing-Page-Plano-de-Implementacao]]: *(Histórico da primeira versão, substituída pelo Site V2)* *(Landing, Como funciona, Planos e Sobre implementadas em `feat/site-institucional`; Termos e Privacidade ficam fora de produção até preencher os dados da empresa em `legal.ts`)* Diagnóstico da landing anterior, nova estrutura, páginas de apoio, etapas e decisões abertas.
 - [[04-Produto-e-Design/Cashback-Plano-Estrategico-e-Arquitetura|Cashback-Plano-Estrategico-e-Arquitetura]]: *(Documento Mestre — 13 seções)* Plano estratégico, arquitetura proposta, schema de dados, riscos, roadmap em etapas e decisões abertas antes do código.
 - [[04-Produto-e-Design/Cashback-Pesquisa-de-Mercado|Cashback-Pesquisa-de-Mercado]]: Pesquisa em fontes oficiais (BACEN Res. 150, CRMBonus, FideliZii, Donuz, Méliuz, Square, Toast, Voucherify, Talon.One, Shopify Store Credit).
 - [[04-Produto-e-Design/Cashback-Estrategia-Comercial-e-Marketing|Cashback-Estrategia-Comercial-e-Marketing]]: Posicionamento, simulador de ROI, KPIs de prova de valor e monetização em 2 fases via Stripe.
 
 ### 05. Operação e Qualidade (`05-Operacao/`)
 - [[05-Operacao/Dividas-Tecnicas-e-Auditorias|Dividas-Tecnicas-e-Auditorias]]: Resumo acionável das Due Diligences (P0/P1/P2: RLS `appDb`, CI `npm run check`, Node 22 no CI, clock skew no Stripe).
+- [[05-Operacao/QA-Site-Institucional|QA-Site-Institucional]]: Problemas encontrados no site com causa, solução e como evitar, resultado da regressão e o que não foi testado.
 - [[05-Operacao/Log-de-Sessoes|Log-de-Sessoes]]: Histórico enxuto de decisões e implementações para continuidade entre sessões.

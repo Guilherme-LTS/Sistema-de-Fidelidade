@@ -25,12 +25,17 @@ import { DashboardCharts } from "@/components/dashboard/dashboard-charts"
 import { SmartInsights } from "@/components/dashboard/smart-insights"
 import { TopCustomers } from "@/components/dashboard/top-customers"
 import { RecentActivity } from "@/components/dashboard/recent-activity"
+import { PrimeirosPassos } from "@/components/dashboard/primeiros-passos"
 import { SkeletonDashboard } from "@/components/dashboard/skeleton-dashboard"
 import { CashbackRoiSection } from "@/features/cashback/components/cashback-roi-section"
+import { useRecompensas } from "@/features/recompensas/hooks/use-recompensas"
+
+const CLIENTES_PARA_CONCLUIR_PASSOS = 5
 
 export default function DashboardPage() {
   const { user } = useAuth()
   const pointName = getPointName(user?.point_name)
+  const { recompensas, isLoading: carregandoPremios, isError: erroPremios } = useRecompensas()
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
   const [period, setPeriod] = useState<string>("30")
@@ -61,6 +66,17 @@ export default function DashboardPage() {
   const primaryActionLabel = isCashbackOnly ? "Lançar Cashback" : `Lançar ${pointName}`
   const isEmpty = stats && stats.clientes.total === 0 && stats.pontos.emitidos === 0 && !user?.cashback_enabled;
 
+  // Só quem administra a loja cadastra prêmios e divulga a página; some com prêmio cadastrado e os primeiros clientes
+  const temPremio = recompensas.length > 0
+  const totalClientes = stats?.clientes.total ?? 0
+  const mostrarPassos =
+    user?.role === "admin" &&
+    user.loyalty_enabled !== false &&
+    stats !== null &&
+    !carregandoPremios &&
+    !erroPremios &&
+    !(temPremio && totalClientes >= CLIENTES_PARA_CONCLUIR_PASSOS)
+
   return (
     <AuthGuard allowedRoles={["admin", "operador"]}>
       <PageContainer
@@ -85,9 +101,13 @@ export default function DashboardPage() {
         }
       >
 
+      {!loading && mostrarPassos && (
+        <PrimeirosPassos temPremio={temPremio} temCliente={totalClientes > 0} pointName={user?.point_name} />
+      )}
+
       {loading ? (
         <SkeletonDashboard />
-      ) : isEmpty ? (
+      ) : isEmpty && mostrarPassos ? null : isEmpty ? (
         <div className="mt-8 flex flex-col items-center justify-center p-12 text-center rounded-xl border border-dashed bg-muted/30">
           <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-4">
             <Gift className="w-8 h-8 text-primary" />
