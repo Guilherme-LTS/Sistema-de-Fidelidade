@@ -18,6 +18,15 @@ import { outboxService } from "../../src/modules/notificacoes/outbox.service.js"
 const TENANT_ID = "ffffffff-ffff-4000-8000-000000000001";
 const PROFILE_ID = "ffffffff-ffff-4000-8000-000000000021";
 
+/** Só os avisos deste arquivo: outros testes rodam ao mesmo tempo e também enchem a fila. */
+async function tenantOutboxIds() {
+  const rows = await db
+    .select({ id: notificationOutbox.id })
+    .from(notificationOutbox)
+    .where(eq(notificationOutbox.tenantId, TENANT_ID));
+  return rows.map((row) => row.id);
+}
+
 describe("Transactional Notification Outbox Integration", () => {
   const cleanupTestData = async () => {
     await db.delete(notificationOutbox).where(eq(notificationOutbox.tenantId, TENANT_ID));
@@ -135,6 +144,7 @@ describe("Transactional Notification Outbox Integration", () => {
     };
 
     const res = await outboxService.processPendingBatch({
+      ids: await tenantOutboxIds(),
       limit: 10,
       campaignId: campaign.id,
       channels: new Map<NotificationChannelName, INotificationChannel>([
@@ -202,6 +212,7 @@ describe("Transactional Notification Outbox Integration", () => {
     };
 
     const res = await outboxService.processPendingBatch({
+      ids: await tenantOutboxIds(),
       limit: 10,
       channels: new Map<NotificationChannelName, INotificationChannel>([
         ["whatsapp", mockWhatsappTransientFail],
@@ -261,8 +272,10 @@ describe("Transactional Notification Outbox Integration", () => {
     ]);
 
     const [worker1, worker2] = await Promise.all([
-      outboxService.processPendingBatch({ limit: 2, channels }),
-      outboxService.processPendingBatch({ limit: 2, channels }),
+      outboxService.processPendingBatch({
+      ids: await tenantOutboxIds(), limit: 2, channels }),
+      outboxService.processPendingBatch({
+      ids: await tenantOutboxIds(), limit: 2, channels }),
     ]);
 
     expect(worker1.claimed + worker2.claimed).toBe(4);
@@ -331,6 +344,7 @@ describe("Transactional Notification Outbox Integration", () => {
 
     // P1-1: Processar apenas insertedIds[0] não deve consumir insertedIds[1], mantendo campanha 'queued'
     const firstPass = await outboxService.processPendingBatch({
+      ids: await tenantOutboxIds(),
       limit: 10,
       ids: [insertedIds[0]],
       channels,
@@ -346,6 +360,7 @@ describe("Transactional Notification Outbox Integration", () => {
 
     // P1-2: Processar o restante promove automaticamente a campanha de 'queued' para 'sent'
     const secondPass = await outboxService.processPendingBatch({
+      ids: await tenantOutboxIds(),
       limit: 10,
       campaignId: queuedCampaign.id,
       channels,
