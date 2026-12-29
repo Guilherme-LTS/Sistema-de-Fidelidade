@@ -4,6 +4,7 @@ import { Sidebar } from "@/components/dashboard/sidebar"
 import { AuthGuard } from "@/features/auth/components/auth-guard"
 import { AuthProvider } from "@/lib/auth/auth-context"
 import { PendingInvitations } from "@/components/dashboard/pending-invitations"
+import { ClosureBanner } from "@/components/dashboard/closure-banner"
 import { BillingBanner } from "@/components/dashboard/billing-banner"
 import { AdminHeader } from "@/components/dashboard/admin-header"
 import { TrialOnboardingModal } from "@/features/configuracoes/components/trial-onboarding-modal"
@@ -29,6 +30,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             <AdminHeader />
             <div className="flex-1 p-3 md:p-4 lg:p-5">
               <PendingInvitations />
+              <ClosureBanner />
               <BillingBanner />
               <TrialOnboardingModal />
               {children}

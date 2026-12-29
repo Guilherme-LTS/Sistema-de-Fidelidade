@@ -785,6 +785,21 @@ class StripeService {
   }
 
   /**
+   * Encerra na hora toda assinatura do cliente, sem gerar nova cobrança. Consulta a Stripe em vez do banco local
+   * para alcançar também uma assinatura cujo webhook ainda não chegou.
+   */
+  async cancelAllSubscriptionsNow(customerId: string): Promise<void> {
+    const stripe = this.getStripe();
+    try {
+      for await (const subscription of stripe.subscriptions.list({ customer: customerId, limit: 100 })) {
+        await stripe.subscriptions.cancel(subscription.id, { invoice_now: false, prorate: false });
+      }
+    } catch (err) {
+      if ((err as { code?: string }).code !== "resource_missing") throw err;
+    }
+  }
+
+  /**
    * Cancela uma assinatura duplicada imediatamente com reembolso (prorated).
    * Utilizado pelo Webhook para proteção contra múltiplas assinaturas.
    */

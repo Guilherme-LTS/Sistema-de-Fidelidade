@@ -42,6 +42,7 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 | `recompensas` | `/recompensas` | CRUD de prêmios do restaurante + upload de imagem no bucket `tenant-rewards`. |
 | `resgates` | `/resgates` | Resgate de prêmio por CPF com lock `FOR UPDATE` no cliente e dedução **FIFO** nas transações. |
 | `configuracoes` | `/configuracoes` | Dados do restaurante, logo (`tenant-logos`), regras de pontos (`pointsConversionReal`, carência, validade, `pointName`), **feature flags de módulos (`/modulos`)**, horário de funcionamento e links sociais. |
+| `encerramento` | `/encerramento` | Encerramento da conta da loja com 7 dias para desistir e cópia dos dados em CSV. Regras em [[03-Regras-de-Negocio/Auth-B2B-vs-B2C-e-Roles]]. |
 | `cashback` | `/cashback` | Subledger closed-loop em centavos BRL/bps (`cashback.calculator.ts`): config, consulta de carteira, PIN OTP opcional, pedido híbrido ACID (`/orders` com FIFO + `FOR UPDATE` + idempotência), extrato, métricas ROI (`/metrics`), estorno de lote/resgate e ajuste manual. |
 | `usuarios` | `/usuarios` | Gestão de equipe (`tenant_users`) e envio/revogação de convites (`invitations`), respeitando limite de operadores do plano (`PlanLimitService`). |
 | `dashboard` | `/dashboard` | KPIs do restaurante, gráficos de pontuação/resgates, top clientes e atividades recentes. |
@@ -50,7 +51,7 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 | `public` | `/public` | Consulta pública de pontos/extrato por CPF e dados públicos de parceiros. |
 | `notificacoes` | `/notificacoes`, `/consumer/notificacoes` | Central B2B de notificações automáticas e campanhas segmentadas via Outbox Transacional (`outbox.service.ts`), métricas de alcance por canal, preferências B2C (LGPD), sininho e gatilhos em transações/resgates. |
 | `captacao` | `/captacao`, `/public/captacao` | Regras configuráveis de bônus por restaurante, verificação rápida de e-mail por OTP 6 dígitos (sem senha), captação WhatsApp com opt-in LGPD e avaliações 1–5 estrelas QR/NFC com cooldown. |
-| `cron` | `/webhooks/cron` | Webhooks protegidos por `CRON_SECRET` para expirar pontos vencidos (`/expire`), lembrar pontos a vencer (`/notify-expiring`) e drenar a fila multicanal (`/process-outbox`) via `SKIP LOCKED`. |
+| `cron` | `/webhooks/cron` | Webhooks protegidos por `CRON_SECRET` para expirar pontos vencidos (`/expire`), lembrar pontos a vencer (`/notify-expiring`) drenar a fila multicanal (`/process-outbox`) via `SKIP LOCKED` e encerrar lojas com prazo vencido (`/close-tenants`). |
 
 ---
 

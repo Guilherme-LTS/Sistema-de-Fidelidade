@@ -22,6 +22,7 @@ export interface UsuarioPerfil {
   trial_onboarding_shown?: boolean
   loyalty_enabled?: boolean
   cashback_enabled?: boolean
+  closure_scheduled_at?: string | null
   usage?: {
     operators: number
     max_operators: number

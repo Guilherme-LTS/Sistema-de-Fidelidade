@@ -6,10 +6,17 @@ import { stripeService } from "./stripe.service.js";
 import { db } from "../../infra/database/db.js";
 import { tenants, stripeWebhookEvents, stripeInvoices } from "../../infra/database/schema.js";
 import { eq } from "drizzle-orm";
-import { AppError } from "../../shared/errors/app-error.js";
+import { AppError, ConflictError } from "../../shared/errors/app-error.js";
 import { env } from "../../config/env.js";
 import Stripe from "stripe";
 import { planLimitService } from "./plan-limit.service.js";
+
+/** Com o encerramento marcado, contratar ou religar a renovação geraria cobrança por uma conta que vai sumir. */
+async function impedirDuranteEncerramento(request: FastifyRequest) {
+  if (request.user?.closureScheduledAt) {
+    throw new ConflictError("O encerramento desta conta está marcado. Cancele o encerramento em Configurações antes de assinar.");
+  }
+}
 
 export async function billingRoutes(app: FastifyInstance) {
   // Sobrescreve o parser de JSON nesta rota/plugin para capturar o raw body (Buffer) necessário para a assinatura do Stripe Webhook
@@ -34,7 +41,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post(
     "/checkout",
     {
-      preHandler: [requireAuth, requireRole(["admin"])],
+      preHandler: [requireAuth, requireRole(["admin"]), impedirDuranteEncerramento],
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user!;
@@ -171,7 +178,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post(
     "/change-plan",
     {
-      preHandler: [requireAuth, requireRole(["admin"])],
+      preHandler: [requireAuth, requireRole(["admin"]), impedirDuranteEncerramento],
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user!;
@@ -222,7 +229,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post(
     "/resume",
     {
-      preHandler: [requireAuth, requireRole(["admin"])],
+      preHandler: [requireAuth, requireRole(["admin"]), impedirDuranteEncerramento],
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user!;

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Building2, Gift, Sparkles, Wallet } from "lucide-react"
 
+import { EncerrarContaCard } from "./encerrar-conta-card"
 import { PerfilRestauranteTab } from "./tabs/perfil-restaurante-tab"
 import { ProgramaFidelidadeTab } from "./tabs/programa-fidelidade-tab"
 import { CaptacaoBonusTab } from "@/features/captacao/components/captacao-bonus-tab"
@@ -48,8 +49,9 @@ export function ConfiguracoesView() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="restaurante" className="focus-visible:outline-none">
+        <TabsContent value="restaurante" className="space-y-6 focus-visible:outline-none">
           <PerfilRestauranteTab />
+          <EncerrarContaCard />
         </TabsContent>
 
         <TabsContent value="fidelidade" className="focus-visible:outline-none">

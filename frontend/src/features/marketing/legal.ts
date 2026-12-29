@@ -20,7 +20,7 @@ export const LEGAL: Record<"razaoSocial" | "cnpj" | "endereco" | "emailContato" 
  * Versão gravada no aceite de quem cria a conta da loja. Mude junto com a
  * `vigencia` sempre que o conteúdo dos Termos mudar.
  */
-export const TERMOS_VERSAO = "2026-12-29"
+export const TERMOS_VERSAO = "2026-12-29.2"
 
 export const LEGAL_PUBLICADO = TEXTO_LEGAL_APROVADO && Object.values(LEGAL).every(Boolean)
 

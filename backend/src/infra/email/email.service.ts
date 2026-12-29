@@ -3,6 +3,7 @@ import { env } from '../../config/env.js';
 import { invitationTemplate } from './templates/invitation.js';
 import { notificationEmailTemplate, NotificationEmailTemplateParams } from './templates/notification.js';
 import { otpEmailTemplate } from './templates/otp.js';
+import { tenantNoticeTemplate } from './templates/tenant-notice.js';
 
 export class EmailService {
   private static instance: EmailService;
@@ -164,6 +165,31 @@ export class EmailService {
   /**
    * Envia código OTP de 6 dígitos para verificação rápida de e-mail do consumidor sem senha.
    */
+  /** Nunca lança: quem chama já concluiu o que o aviso conta. */
+  async sendTenantNotice(
+    to: string,
+    aviso: { tenantName: string; titulo: string; corpo: string; comLink?: boolean }
+  ): Promise<boolean> {
+    if (env.NODE_ENV === 'test') return true;
+
+    try {
+      const { error } = await this.resend.emails.send({
+        from: 'Pontus <no-reply@usepontus.com.br>',
+        to,
+        subject: `${aviso.titulo}: ${aviso.tenantName}`,
+        html: tenantNoticeTemplate({
+          ...aviso,
+          ctaUrl: aviso.comLink ? `${env.FRONTEND_URL}/admin/configuracoes` : undefined,
+        }),
+      });
+      if (error) console.error('[EmailService] Erro ao enviar aviso à loja:', error);
+      return !error;
+    } catch (error) {
+      console.error('[EmailService] Exceção ao enviar aviso à loja:', error);
+      return false;
+    }
+  }
+
   async sendOtpEmail(to: string, tenantName: string, code: string, expiresInMinutes = 15): Promise<boolean> {
     if (env.NODE_ENV === 'test') {
       return true;
