@@ -134,6 +134,19 @@ describe("Privacidade por CPF e consentimento no primeiro vínculo", () => {
     });
   });
 
+  it("editar cliente da loja preserva a prova do consentimento original", async () => {
+    const original = "2026-01-10T12:00:00.000Z";
+    await db.update(consumerProfiles).set({ consentDate: original }).where(eq(consumerProfiles.id, PROFILE_ID));
+
+    await clientesService.cadastrarCliente(HOME_TENANT, "SISTEMA", { nome: "Marina Souza", document: CPF, lgpdConsentimento: true });
+    const editado = await getProfile();
+    expect(editado.name).toBe("Marina Souza");
+    expect(new Date(editado.consentDate!).toISOString()).toBe(original);
+
+    await clientesService.cadastrarCliente(OTHER_TENANT, "SISTEMA", { nome: "Marina Souza", document: CPF, lgpdConsentimento: true });
+    expect(new Date((await getProfile()).consentDate!).toISOString()).not.toBe(original);
+  });
+
   it("loja com vínculo continua vendo o nome do cliente", async () => {
     const status = await clientesService.obterStatusClientePorCpf(HOME_TENANT, CPF);
     expect(status).toMatchObject({ nome: NAME, isGlobalOnly: false });

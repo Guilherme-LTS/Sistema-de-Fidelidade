@@ -799,7 +799,7 @@ export function AssinaturaView() {
           <div className="space-y-1">
             <h4 className="font-semibold text-xs text-foreground uppercase tracking-wider">Pagamento Seguro</h4>
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Transações criptografadas ponta-a-ponta e processadas globalmente com padrão PCI Compliance via Stripe.
+              O pagamento é processado pela Stripe, em conexão criptografada. O Pontus não guarda o número do seu cartão.
             </p>
           </div>
         </div>

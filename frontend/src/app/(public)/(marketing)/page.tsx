@@ -139,7 +139,7 @@ export default function LandingPage() {
               <IconList
                 className="mt-6"
                 iconClassName="text-white"
-                items={["O saldo fica guardado no CPF", "Você vê quem compra e quem sumiu", "Você avisa por e-mail quem aceitou receber"].map((text) => ({ icon: Check, text }))}
+                items={["O saldo fica guardado no CPF", "Você vê quem compra e quem sumiu", "Você manda avisos por e-mail"].map((text) => ({ icon: Check, text }))}
               />
             </div>
           </div>

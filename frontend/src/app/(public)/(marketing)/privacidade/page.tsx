@@ -44,7 +44,7 @@ const secoes: LegalSection[] = [
           <li>CPF e, quando informados, nome, telefone e e-mail.</li>
           <li>Valor e data das compras registradas, pontos, cashback e resgates.</li>
           <li>Notas e comentários que você deixa nas avaliações.</li>
-          <li>Suas preferências de aviso.</li>
+          <li>Suas preferências de aviso e as autorizações que você deu para e-mail, WhatsApp e SMS.</li>
           <li>Registro do seu consentimento, que pode incluir data, endereço IP, navegador e quem fez o cadastro.</li>
         </ul>
         <p>
@@ -69,8 +69,8 @@ const secoes: LegalSection[] = [
           <li>Calcular saldos, registrar resgates e mostrar seu histórico no programa de que você participa.</li>
           <li>Criar e proteger sua conta.</li>
           <li>
-            Enviar avisos do programa e campanhas do estabelecimento por e-mail. Os e-mails de campanha
-            começam ligados para quem cria conta ou confirma o e-mail, e você pode desligar quando quiser.
+            Enviar avisos do programa e campanhas do estabelecimento por e-mail. Os e-mails de campanha começam ligados para quem cria conta ou
+            confirma o e-mail, e você pode desligar quando quiser.
           </li>
           <li>Evitar fraudes e manter registro das ações.</li>
           <li>Cobrar a assinatura dos estabelecimentos e cumprir obrigações legais.</li>
@@ -81,8 +81,11 @@ const secoes: LegalSection[] = [
         <ul>
           <li>Seu primeiro cadastro em cada estabelecimento: seu consentimento.</li>
           <li>Sua conta, a assinatura e os avisos do programa: o contrato com você.</li>
-          <li>Campanhas por e-mail: legítimo interesse do estabelecimento em falar com quem já é cliente dele.</li>
-          <li>Contato por WhatsApp: sua autorização.</li>
+          <li>
+            Campanhas por e-mail: sua autorização, quando você cadastra o e-mail na tela de pontos ou de avaliação. Para quem cria conta,
+            legítimo interesse do estabelecimento em falar com quem já é cliente dele.
+          </li>
+          <li>Contato por WhatsApp ou SMS: sua autorização.</li>
           <li>Registros fiscais: obrigação legal.</li>
           <li>Prevenção de fraudes e registro das ações: legítimo interesse em manter o serviço seguro.</li>
         </ul>
@@ -128,11 +131,35 @@ const secoes: LegalSection[] = [
             navegador.
           </li>
         </ul>
-        <p>
-          Alguns desses fornecedores podem tratar dados fora do Brasil. Pelo nosso e-mail, você pode perguntar quais são, em que país atuam e
-          qual garantia da LGPD usamos em cada caso.
-        </p>
         <p>Também podemos compartilhar dados quando a lei ou uma ordem de autoridade exigir.</p>
+      </>
+    ),
+  },
+  {
+    id: "fora-do-brasil",
+    titulo: "Dados fora do Brasil",
+    conteudo: (
+      <>
+        <p>O banco de dados e o servidor principal ficam em São Paulo, mas alguns fornecedores são empresas de outros países:</p>
+        <ul>
+          <li>
+            Estados Unidos: Supabase, Render, Vercel, Cloudflare, Resend, Stripe e Google. Eles podem tratar dados lá para hospedar o serviço,
+            entregar páginas e e-mails, cobrar assinaturas, mostrar mapas e dar suporte.
+          </li>
+          <li>Reino Unido: OpenStreetMap, para mostrar mapas.</li>
+        </ul>
+        <p>
+          Isso acontece pela internet, de forma contínua, só para essas finalidades e enquanto usarmos cada fornecedor. Vercel e Cloudflare também
+          podem entregar as páginas por servidores em outros países, mais perto de você.
+        </p>
+        <p>
+          O Pontus escolhe os fornecedores e responde pelo uso que faz deles. Cada fornecedor responde pela segurança do próprio serviço. As
+          medidas que adotamos estão em &ldquo;Segurança&rdquo;, e seus direitos, em &ldquo;Seus direitos&rdquo;.
+        </p>
+        <p>
+          Pelo e-mail <Dado campo="emailContato" nome="e-mail de contato" />, você pode perguntar qual garantia da LGPD se aplica a cada
+          fornecedor e pedir as cláusulas do contrato que tratam disso. Respondemos em até 15 dias, sem revelar segredos comerciais.
+        </p>
       </>
     ),
   },
@@ -146,8 +173,9 @@ const secoes: LegalSection[] = [
           recebe. Se não tem conta, peça pelo nosso e-mail e desligamos os avisos para você.
         </p>
         <p>
-          O estabelecimento só pode falar com você pelo WhatsApp se você autorizar, e você pode retirar essa autorização quando quiser. Hoje não enviamos
-          SMS.
+          O estabelecimento só pode falar com você por WhatsApp ou SMS se você autorizar, e você pode retirar essa autorização quando quiser.
+          Hoje não enviamos SMS. Se você já autorizou, guardamos essa escolha para quando o envio existir, e esta política será atualizada antes
+          disso.
         </p>
       </>
     ),
@@ -207,7 +235,7 @@ const secoes: LegalSection[] = [
           declaração completa sobre seus dados é entregue em até 15 dias. Podemos confirmar sua identidade antes de responder. Se o pedido for sobre o
           programa de um estabelecimento, você também pode falar direto com ele.
         </p>
-        <p>Se não ficar satisfeito, você pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+        <p>Se não ficar satisfeito, você pode reclamar à Agência Nacional de Proteção de Dados (ANPD).</p>
       </>
     ),
   },

@@ -40,7 +40,7 @@ export function ClienteModal({ open, onOpenChange, cliente }: ClienteModalProps)
       if (cliente) {
         setNome(cliente.nome || "")
         setDocument(cliente.document || "")
-        setLgpdConsentimento(true) // Assumimos que se já existe, tem consentimento ou atualizaremos
+        setLgpdConsentimento(true) // A API exige o campo, mas preserva o consentimento já registrado
       } else {
         setNome("")
         setDocument("")
@@ -121,7 +121,7 @@ export function ClienteModal({ open, onOpenChange, cliente }: ClienteModalProps)
                 />
                 <div className="grid gap-1.5 leading-none">
                   <Label htmlFor="lgpd" className="text-sm font-normal">
-                    O cliente aceita os termos de uso e política de privacidade (LGPD).
+                    O cliente autorizou o cadastro do CPF neste programa, conforme a LGPD.
                   </Label>
                 </div>
               </div>

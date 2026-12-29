@@ -23,7 +23,15 @@ const secoes: LegalSection[] = [
         <p>
           O Pontus é operado por <Dado campo="razaoSocial" nome="razão social" />, CNPJ <Dado campo="cnpj" nome="CNPJ" />, com sede em{" "}
           <Dado campo="endereco" nome="endereço" />. Estes termos valem
-          para os estabelecimentos que assinam o Pontus, para suas equipes e para os clientes que participam dos programas.
+          para os estabelecimentos que usam o Pontus, no teste ou com assinatura, para suas equipes e para os clientes que participam dos
+          programas.
+        </p>
+        <p>
+          As partes sobre teste, assinatura, cancelamento, dados dos clientes e limite de indenização valem só para os estabelecimentos. A
+          parte &ldquo;Pontos, cashback e prêmios&rdquo; explica as regras para quem participa como cliente.
+        </p>
+        <p>
+          Ao criar a conta do estabelecimento, você marca que leu e aceita estes termos. Guardamos a data e a versão aceita.
         </p>
         <p>
           O uso dos dados pessoais está explicado na <Link href="/privacidade">Política de Privacidade</Link>.
@@ -55,6 +63,7 @@ const secoes: LegalSection[] = [
         <li>Informe dados verdadeiros e mantenha-os atualizados.</li>
         <li>Guarde sua senha. Cada pessoa da equipe deve usar o próprio acesso.</li>
         <li>Quem cria a conta de um estabelecimento declara que pode representá-lo.</li>
+        <li>O estabelecimento responde pelo que a equipe dele faz no Pontus.</li>
         <li>Para contratar o Pontus é preciso ter 18 anos ou mais.</li>
         <li>Avise a gente se suspeitar de uso indevido.</li>
       </ul>
@@ -132,15 +141,25 @@ const secoes: LegalSection[] = [
     conteudo: (
       <>
         <p>
-          Nos dados do seu programa, você decide como usar e o Pontus trata os dados para prestar o serviço, seguindo suas instruções e a lei.
+          Nos dados do seu programa, você é o controlador: decide como usar. O Pontus é o operador: trata os dados para prestar o serviço,
+          enquanto sua conta existir, seguindo suas instruções e a lei. As configurações que você faz no painel valem como instruções.
         </p>
+        <p>São dados de cadastro, contato, consentimento, compras, saldos, resgates e avaliações dos seus clientes. O Pontus se compromete a:</p>
+        <ul>
+          <li>Não vender esses dados nem usá-los para fins próprios que não estejam na Política de Privacidade.</li>
+          <li>Manter sigilo e dar acesso só a quem precisa dele para trabalhar.</li>
+          <li>Adotar medidas de segurança adequadas ao tipo de dado.</li>
+          <li>
+            Usar os fornecedores listados na <Link href="/privacidade">Política de Privacidade</Link> e avisar antes de incluir um novo que
+            trate dados dos seus clientes. Se não concordar, você pode cancelar.
+          </li>
+          <li>Avisar você em até 48 horas depois de confirmar um incidente que afete esses dados, com o que já soubermos.</li>
+          <li>Ajudar você a responder aos pedidos dos seus clientes e às perguntas da ANPD.</li>
+          <li>Mostrar, quando você pedir, as informações necessárias para comprovar que cumprimos estas regras.</li>
+        </ul>
         <p>
-          Nós protegemos esses dados, usamos apenas os fornecedores listados na <Link href="/privacidade">Política de Privacidade</Link> e
-          avisamos você sem demora se houver um incidente que os afete. Também ajudamos a responder aos pedidos dos seus clientes.
-        </p>
-        <p>
-          Quando você pede o encerramento da conta, pode receber uma cópia desses dados. Depois nós os apagamos, no prazo e com as exceções da
-          Política de Privacidade.
+          Ao pedir o encerramento da conta, você pode pedir também uma cópia desses dados em planilha. Entregamos a cópia antes de apagá-los.
+          Depois nós os apagamos, no prazo e com as exceções da Política de Privacidade.
         </p>
       </>
     ),
@@ -184,8 +203,18 @@ const secoes: LegalSection[] = [
           conexão com a internet.
         </p>
         <p>
-          Cada parte responde pelos danos que causar, nos limites da lei. Nada nestes termos retira direitos garantidos pelo Código de Defesa do
-          Consumidor.
+          Cada parte responde pelos danos que causar, nos limites da lei.
+        </p>
+        <p>
+          <strong>
+            Limite para estabelecimentos: a indenização total devida pelo Pontus ao estabelecimento fica limitada ao valor que ele pagou pela
+            assinatura nos 12 meses anteriores ao problema. O Pontus não responde por lucro que o estabelecimento deixou de ter.
+          </strong>
+        </p>
+        <p>
+          Esse limite não vale para dano causado de propósito ou por culpa grave, para violação das regras de proteção de dados nem quando a lei
+          não permitir. Ele também não se aplica aos clientes dos programas. Nada nestes termos retira direitos garantidos pelo Código de Defesa
+          do Consumidor.
         </p>
       </>
     ),
@@ -204,7 +233,8 @@ const secoes: LegalSection[] = [
         </p>
         <p>
           O saldo dos clientes é um compromisso do seu estabelecimento. Antes de encerrar o programa, avise seus clientes e dê um prazo razoável
-          para usarem pontos e cashback.
+          para usarem pontos e cashback. Sem assinatura ativa, o painel não registra resgates: o estabelecimento continua responsável por
+          cumprir o que prometeu.
         </p>
       </>
     ),
@@ -225,7 +255,9 @@ const secoes: LegalSection[] = [
     conteudo: (
       <>
         <p>
-          Podemos atualizar estes termos. A data no topo mostra a versão atual, e mudanças importantes serão avisadas por e-mail ou no painel.
+          Podemos atualizar estes termos. A data no topo mostra a versão atual. Mudanças importantes serão avisadas por e-mail ou no painel com
+          pelo menos 30 dias de antecedência, salvo quando a lei ou a segurança exigir prazo menor. Se não concordar, você pode cancelar antes de
+          elas valerem.
         </p>
         <p>
           Vale a lei brasileira. Antes de qualquer processo, fale com a gente para tentarmos resolver. Se for preciso, o consumidor pode escolher

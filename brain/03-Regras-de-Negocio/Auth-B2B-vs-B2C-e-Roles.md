@@ -42,7 +42,13 @@ O vínculo entre CPF e login é feito **só pelo backend** (`consumer-signup.ser
 - E-mail verificado pela captação **não** dispensa o caixa.
 - Loja com assinatura vencida não consegue confirmar (`402`), como qualquer outra escrita.
 
+### Aceite dos Termos pelo lojista
+- `cadastro-form.tsx` exige o aceite e envia `termsVersion` (`TERMOS_VERSAO` em `features/marketing/legal.ts`). O gatilho `handle_new_user` grava `ACCEPT_TERMS` em `audit_logs`, com a data do servidor (migration `0014`).
+- Enquanto `legal.ts` não tiver razão social, CNPJ e endereço, a caixa não aparece em produção, porque `/termos` responde 404.
+- Mudou o conteúdo dos Termos? Atualize `vigencia` e `TERMOS_VERSAO` juntos. Lojas criadas antes do aceite não têm registro e precisam ser avisadas por e-mail.
+
 ### Privacidade por CPF e consentimento
+- Editar um cliente já vinculado preserva `consent_date` e `consent_operator_id` originais.
 - **Loja sem vínculo não vê dados do perfil global**: `GET /clientes/documento/:cpf` e a carteira de cashback devolvem `nome: null` (e nenhum e-mail) enquanto o CPF não for cliente daquela loja. PIN de resgate só é enviado para clientes da loja.
 - **Primeiro vínculo exige `lgpdConsentimento: true`** em pontos e cashback, mesmo que o CPF já exista em outra loja. Depois do vínculo, não se pede de novo.
 - **Consulta pública (`quick-check`) não informa** se o CPF tem conta ou e-mail verificado (`hasAuthAccount` e `hasVerifiedEmail` foram removidos).

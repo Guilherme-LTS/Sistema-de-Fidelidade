@@ -15,7 +15,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
+import { Checkbox } from "@/components/ui/checkbox"
 import { routes } from "@/config/routes"
+import { DOMAINS } from "@/config/domains"
+import { LEGAL_VISIVEL, TERMOS_VERSAO } from "@/features/marketing/legal"
 import { formatCNPJ, formatPhone, isValidCNPJ, getPasswordStrength } from "@/lib/masks"
 
 const signupSchema = z.object({
@@ -29,6 +32,10 @@ const signupSchema = z.object({
     .regex(/[A-Z]/, { message: "A senha deve conter pelo menos uma letra maiúscula." })
     .regex(/[0-9]/, { message: "A senha deve conter pelo menos um número." }),
   confirmPassword: z.string(),
+  // Sem os textos publicados não há o que aceitar: a caixa some e nada é exigido.
+  termsAccepted: z.boolean().refine((aceito) => aceito || !LEGAL_VISIVEL, {
+    message: "Para criar a conta, aceite os Termos de Uso.",
+  }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "As senhas não coincidem.",
   path: ["confirmPassword"],
@@ -58,7 +65,8 @@ export function CadastroForm() {
       phone: "",
       document: "",
       password: "", 
-      confirmPassword: "" 
+      confirmPassword: "",
+      termsAccepted: false,
     },
     mode: "onChange",
   })
@@ -96,6 +104,8 @@ export function CadastroForm() {
             adminName: values.adminName,
             phone: cleanPhone,
             document: cleanDocument,
+            // O gatilho de auth.users grava o aceite na auditoria, com a data do servidor.
+            ...(LEGAL_VISIVEL && { termsVersion: TERMOS_VERSAO }),
           }
         }
       })
@@ -304,6 +314,30 @@ export function CadastroForm() {
               )}
             </div>
           </div>
+
+          {LEGAL_VISIVEL && (
+            <div className="space-y-1 pt-2">
+              <div className="flex items-start gap-2.5">
+                <Checkbox
+                  id="termsAccepted"
+                  className="mt-0.5"
+                  checked={form.watch("termsAccepted")}
+                  onCheckedChange={(checked) => form.setValue("termsAccepted", checked === true, { shouldValidate: true })}
+                  aria-invalid={!!form.formState.errors.termsAccepted}
+                  aria-describedby={form.formState.errors.termsAccepted ? "termsAccepted-erro" : undefined}
+                />
+                <Label htmlFor="termsAccepted" className="block text-sm font-normal leading-relaxed text-muted-foreground">
+                  Li e aceito os{" "}
+                  <a href={`${DOMAINS.landing}/termos`} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-4">Termos de Uso</a>{" "}
+                  e li a{" "}
+                  <a href={`${DOMAINS.landing}/privacidade`} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-4">Política de Privacidade</a>.
+                </Label>
+              </div>
+              {form.formState.errors.termsAccepted && (
+                <p id="termsAccepted-erro" className="text-xs text-destructive">{form.formState.errors.termsAccepted.message}</p>
+              )}
+            </div>
+          )}
 
           <Button
             type="submit"

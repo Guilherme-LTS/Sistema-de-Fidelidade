@@ -1,4 +1,4 @@
-import { eq, and, or, ilike, desc, count, sql } from "drizzle-orm";
+import { eq, and, or, ilike, desc, count, isNull, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import { customers, consumerProfiles, tenants } from "../../infra/database/schema.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
@@ -103,7 +103,22 @@ export class ClientesService {
         .where(eq(tenants.id, tenantId))
         .for("update");
 
-      // 2. Criar ou atualizar consumer_profile
+      // 2. Criar ou atualizar consumer_profile. Editar um cliente que já está nesta loja não pode
+      // trocar a data nem o operador do consentimento original: eles são a prova dele.
+      const [jaConsentiu] = await tx
+        .select({ id: customers.id })
+        .from(customers)
+        .innerJoin(consumerProfiles, eq(customers.consumerProfileId, consumerProfiles.id))
+        .where(
+          and(
+            eq(customers.tenantId, tenantId),
+            isNull(customers.deletedAt),
+            eq(consumerProfiles.document, cleanedDoc),
+            eq(consumerProfiles.lgpdConsent, true)
+          )
+        )
+        .limit(1);
+
       const [profile] = await tx.insert(consumerProfiles).values({
         document: cleanedDoc,
         name: input.nome,
@@ -114,9 +129,11 @@ export class ClientesService {
         target: [consumerProfiles.document],
         set: {
           name: input.nome,
-          lgpdConsent: input.lgpdConsentimento,
-          consentDate: new Date().toISOString(),
-          consentOperatorId: operatorId && operatorId !== "SISTEMA" ? operatorId : null,
+          ...(jaConsentiu ? {} : {
+            lgpdConsent: input.lgpdConsentimento,
+            consentDate: new Date().toISOString(),
+            consentOperatorId: operatorId && operatorId !== "SISTEMA" ? operatorId : null,
+          }),
           updatedAt: new Date().toISOString(),
         }
       }).returning();

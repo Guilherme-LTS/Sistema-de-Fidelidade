@@ -16,6 +16,14 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-28 — Textos legais revisados e aceite dos Termos no cadastro da loja
+- Termos: papéis da LGPD e compromissos do Pontus como operador, aviso de incidente em 48 horas, limite de indenização para lojas (12 meses de assinatura), cópia dos dados no encerramento e 30 dias de aviso para mudanças. **Limite de indenização e regras para menores aguardam validação de advogado.**
+- Privacidade: seção "Dados fora do Brasil" (Res. CD/ANPD 19/2024), base legal de campanhas e SMS, nome atual da ANPD.
+- Site, portal do cliente e tela de assinatura deixaram de contradizer a Política (`content.ts`, `painel/[slug]/page.tsx`, `assinatura-view.tsx`, `cliente-modal.tsx`).
+- Cadastro da loja exige o aceite e envia `termsVersion`; o gatilho grava `ACCEPT_TERMS` na auditoria (`0014_record_terms_acceptance.sql`, **ainda não aplicada em produção**). A caixa só aparece quando `legal.ts` está completo.
+- Editar um cliente não troca mais a data nem o operador do consentimento original (`clientes.service.ts`).
+- Testes: `consumer-signup-takeover.test.ts`, `cpf-privacy-and-consent.test.ts`.
+
 ## 2026-12-28 — Captação com respostas neutras e consentimento explícito
 - `captacao.service.ts`: mesma resposta para qualquer CPF (código por e-mail, telefone e avaliação) e consentimento LGPD obrigatório em todas; envio do código em segundo plano.
 - Telas: caixa de autorização no e-mail, caixa separada e opcional para SMS e avisos que valem para todos os casos (`quick-contact-capture-card.tsx`, `nfc-review-form.tsx`).

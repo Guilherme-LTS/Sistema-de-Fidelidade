@@ -61,7 +61,7 @@ export const FAQ_USO: Pergunta[] = [
   },
   {
     q: "Quantas campanhas posso enviar?",
-    a: "Até 5 a cada 24 horas, por e-mail, para quem aceitou receber.",
+    a: "Até 5 a cada 24 horas, por e-mail, para clientes com e-mail confirmado que não desligaram as promoções.",
   },
   {
     q: "O QR Code e a etiqueta NFC estão inclusos?",

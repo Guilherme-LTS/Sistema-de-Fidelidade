@@ -22,6 +22,7 @@ export const actionTranslations: Record<string, string> = {
   DEACTIVATE_USER: "Operador Desativado",
   DELETE_USER: "Operador Removido",
   UPDATE_PASSWORD: "Senha Alterada",
+  ACCEPT_TERMS: "Termos de Uso Aceitos",
   POINTS_EXPIRED: "Pontos Expirados",
   UPDATE_MODULES_CONFIG: "Módulos do Programa Alterados",
   UPDATE_CASHBACK_CONFIG: "Regras de Cashback Alteradas",

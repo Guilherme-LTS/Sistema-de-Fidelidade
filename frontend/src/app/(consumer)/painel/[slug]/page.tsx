@@ -14,6 +14,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { getPointName } from "@/lib/utils"
+import { LEGAL_VISIVEL } from "@/features/marketing/legal"
+import { CONTATO } from "@/features/marketing/content"
 
 interface PageProps {
   params: Promise<{
@@ -794,14 +796,20 @@ export default function TenantDashboardPage(props: PageProps) {
                           <Lock className="w-3.5 h-3.5 text-primary" /> Como cuidamos dos seus dados pessoais:
                         </h4>
                         <p>
-                          Para que o programa de fidelidade funcione, o estabelecimento **{tenant.name}** (na qualidade de Controlador de Dados) e a plataforma **Pontus** (na qualidade de Operador de Tecnologia) coletam e tratam o seu CPF, seu nome e seu histórico de compras/pontuação.
+                          <strong>{tenant.name}</strong> decide as regras deste programa e é o controlador dos dados dele. O <strong>Pontus</strong> trata esses dados em nome do estabelecimento. Usamos seu CPF, nome, contatos que você informou, compras, saldos e resgates.
                         </p>
                         <p>
-                          A base jurídica utilizada para o processamento de seus saldos e concessão de benefícios é a **Execução de Contrato (Art. 7, V da LGPD)**. Seus dados são armazenados de forma segura, criptografados no banco de dados e nunca serão comercializados.
+                          Seu primeiro cadastro aqui depende do seu consentimento. Depois, usamos os dados para calcular saldos e entregar os benefícios do programa. A conexão é criptografada e não vendemos seus dados.
                         </p>
                         <p>
-                          Você tem o direito de solicitar a confirmação do tratamento, o acesso aos seus dados, a retificação de inconsistências ou a exclusão da sua conta a qualquer momento. Para exercer seus direitos, você pode contatar o encarregado de dados Pontus pelo canal de privacidade no portal do cliente ou falar diretamente com o estabelecimento parceiro.
+                          Você pode pedir para ver, corrigir ou excluir seus dados e retirar seu consentimento. Fale com o estabelecimento ou escreva para{" "}
+                          <a href={`mailto:${CONTATO.email}`} className="break-words font-medium text-primary underline underline-offset-4">{CONTATO.email}</a>.
                         </p>
+                        {LEGAL_VISIVEL && (
+                          <p>
+                            <Link href="/privacidade" target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-4">Ler a Política de Privacidade</Link>
+                          </p>
+                        )}
                       </div>
                     </TabsContent>
                   </Tabs>

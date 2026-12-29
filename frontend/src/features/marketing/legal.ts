@@ -16,6 +16,12 @@ export const LEGAL: Record<"razaoSocial" | "cnpj" | "endereco" | "emailContato" 
   vigencia: "28 de dezembro de 2026",
 }
 
+/**
+ * Versão gravada no aceite de quem cria a conta da loja. Mude junto com a
+ * `vigencia` sempre que o conteúdo dos Termos mudar.
+ */
+export const TERMOS_VERSAO = "2026-12-28"
+
 export const LEGAL_PUBLICADO = TEXTO_LEGAL_APROVADO && Object.values(LEGAL).every(Boolean)
 
 /** Fora de produção o rascunho fica visível para revisão. */

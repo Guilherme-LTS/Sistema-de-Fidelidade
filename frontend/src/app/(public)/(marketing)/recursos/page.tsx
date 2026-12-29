@@ -31,7 +31,7 @@ const recursos = [
     id: "avisos",
     icon: Mail,
     titulo: "Avisos e campanhas",
-    texto: "E-mails para quem aceitou receber.",
+    texto: "E-mails que o cliente pode desligar quando quiser.",
     itens: ["Prêmio liberado", "Saldo perto de vencer", "Mensagem para quem sumiu"],
   },
   {
