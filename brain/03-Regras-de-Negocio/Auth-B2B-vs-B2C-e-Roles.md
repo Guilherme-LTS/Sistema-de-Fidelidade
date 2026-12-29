@@ -48,7 +48,8 @@ O vínculo entre CPF e login é feito **só pelo backend** (`consumer-signup.ser
 - Mudou o conteúdo dos Termos? Atualize `vigencia` e `TERMOS_VERSAO` juntos. Lojas criadas antes do aceite não têm registro e precisam ser avisadas por e-mail.
 
 ### Privacidade por CPF e consentimento
-- Editar um cliente já vinculado preserva `consent_date` e `consent_operator_id` originais.
+- `consumer_profiles` é global e guarda o **primeiro** consentimento: editar o cliente ou cadastrá-lo pelo painel em outra loja não troca `consent_date` nem `consent_operator_id`. Exceção: criar a conta de consumidor grava o aceite dado pelo próprio cliente.
+- O aceite de **cada loja** tem a data em `customers.created_at`. No cadastro pelo painel e em pontos, a auditoria da loja também grava `consentimentoLgpd: true` com o operador.
 - **Loja sem vínculo não vê dados do perfil global**: `GET /clientes/documento/:cpf` e a carteira de cashback devolvem `nome: null` (e nenhum e-mail) enquanto o CPF não for cliente daquela loja. PIN de resgate só é enviado para clientes da loja.
 - **Primeiro vínculo exige `lgpdConsentimento: true`** em pontos e cashback, mesmo que o CPF já exista em outra loja. Depois do vínculo, não se pede de novo.
 - **Consulta pública (`quick-check`) não informa** se o CPF tem conta ou e-mail verificado (`hasAuthAccount` e `hasVerifiedEmail` foram removidos).

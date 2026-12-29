@@ -1,5 +1,6 @@
 "use client"
 
+import { usePathname } from "next/navigation"
 import { useEffect } from "react"
 import { track } from "@vercel/analytics"
 
@@ -9,7 +10,10 @@ import { track } from "@vercel/analytics"
  * Nunca envia texto digitado nem valores do simulador. Fora da Vercel não envia nada.
  */
 export function ClickTracker() {
+  const pathname = usePathname()
+
   useEffect(() => {
+    // O layout não desmonta entre páginas: cada visita começa uma contagem nova.
     const contados = new Set<string>()
 
     const medir = (event: Event) => {
@@ -22,9 +26,8 @@ export function ClickTracker() {
 
       const { evento, local } = alvo.dataset
       if ("eventoUnico" in alvo.dataset) {
-        const chave = `${window.location.pathname}:${evento}`
-        if (contados.has(chave)) return
-        contados.add(chave)
+        if (contados.has(evento)) return
+        contados.add(evento)
       }
       track(evento, local ? { local } : undefined)
     }
@@ -35,7 +38,7 @@ export function ClickTracker() {
       document.removeEventListener("click", medir)
       document.removeEventListener("change", medir)
     }
-  }, [])
+  }, [pathname])
 
   return null
 }

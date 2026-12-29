@@ -16,6 +16,10 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-29 — Consentimento por loja e medição por visita
+- Cadastrar em outra loja um CPF que já consentiu não substitui mais o consentimento original; o aceite de cada loja vai para a auditoria dela (`clientes.service.ts`, teste em `cpf-privacy-and-consent.test.ts`).
+- `click-tracker.tsx`: eventos únicos voltam a contar a cada visita à página.
+
 ## 2026-12-28 — Identificação de quem opera o Pontus
 - `legal.ts` preenchido com o CNPJ do fundador (provisório). Termos, Privacidade e a caixa de aceite aparecem no próximo deploy do site.
 - Antes de publicar: revisão do advogado, migration `0014` em produção e confirmação do contador sobre tipo de empresa e atividade.
