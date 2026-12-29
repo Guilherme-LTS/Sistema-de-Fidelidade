@@ -1,18 +1,11 @@
 import { api } from "@/lib/api/client"
 
-export interface QuickCheckContactStatus {
-  hasPhone: boolean
-  whatsappOptIn: boolean
-}
-
 export interface QuickCheckBonusOffers {
   emailCaptureEnabled?: boolean
   phoneCaptureEnabled?: boolean
   emailBonusPoints: number
   phoneBonusPoints: number
   reviewBonusPoints: number
-  emailClaimed: boolean
-  phoneClaimed: boolean
 }
 
 export interface ConsumerMembership {
@@ -157,17 +150,6 @@ export async function carregarExtratoConsumer(
   return response.data
 }
 
-export interface QuickCheckGlobalResult {
-  firstName: string
-  contactStatus?: QuickCheckContactStatus
-  memberships: ConsumerMembership[]
-}
-
-export async function checkPointsGlobally(cpf: string): Promise<QuickCheckGlobalResult> {
-  const response = await api.get<{ success: boolean; data: QuickCheckGlobalResult }>(`/public/consumer/quick-check/${cpf}`)
-  return response.data
-}
-
 export interface QuickCheckTenantResult {
   tenant: {
     name: string
@@ -176,7 +158,6 @@ export interface QuickCheckTenantResult {
     loyaltyEnabled?: boolean
     cashbackEnabled?: boolean
   }
-  firstName: string
   points: number
   cashback?: {
     availableCents: number
@@ -187,7 +168,6 @@ export interface QuickCheckTenantResult {
     minRedemptionCents: number
     expirationDays: number
   }
-  contactStatus?: QuickCheckContactStatus
   bonusOffers?: QuickCheckBonusOffers | null
   rewards: {
     id: number

@@ -1,8 +1,8 @@
-import { FastifyInstance } from "fastify";
+import { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { db } from "../../infra/database/db.js";
-import { consumerProfiles, tenants, customers, rewards, tenantBonusSettings, customerBonusClaims, tenantCashbackSettings } from "../../infra/database/schema.js";
-import { eq, sql, and, desc, inArray } from "drizzle-orm";
+import { consumerProfiles, tenants, customers, rewards, tenantBonusSettings, tenantCashbackSettings } from "../../infra/database/schema.js";
+import { eq, sql, and, desc, isNull } from "drizzle-orm";
 import { successResponse, errorResponse } from "../../shared/http/response.js";
 import { supabaseAuthGateway } from "../../infra/auth/supabase-auth.gateway.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
@@ -62,208 +62,16 @@ export async function publicRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get("/consumer/quick-check/:cpf", {
-    config: {
-      rateLimit: {
-        max: 20,
-        timeWindow: "1 minute",
-      },
-    },
-  }, async (request, reply) => {
-    const paramsSchema = z.object({
-      cpf: z.string().min(1),
-    });
-
-    const parsedParams = paramsSchema.safeParse(request.params);
-    if (!parsedParams.success) {
-      return reply.status(400).send(errorResponse("CPF inválido.", "VALIDATION_ERROR"));
-    }
-
-    const cpfValidation = validateAndCleanCPF(parsedParams.data.cpf);
-    if (!cpfValidation.isValid) {
-      return reply.status(400).send(errorResponse(cpfValidation.error || "CPF inválido.", "VALIDATION_ERROR"));
-    }
-
-    const document = cpfValidation.cleaned;
-
-    try {
-      const [profile] = await db
-        .select({
-          id: consumerProfiles.id,
-          name: consumerProfiles.name,
-          phone: consumerProfiles.phone,
-          whatsappOptIn: consumerProfiles.whatsappOptIn,
-        })
-        .from(consumerProfiles)
-        .where(eq(consumerProfiles.document, document))
-        .limit(1);
-
-      if (!profile) {
-        return reply.status(404).send(errorResponse("CPF não encontrado.", "NOT_FOUND"));
-      }
-
-      const nowAt = new Date().toISOString();
-
-      const { rows } = await db.execute(sql`
-        WITH app_clock AS (SELECT ${nowAt}::timestamptz AS now_at),
-        customer_points AS (
-          SELECT 
-            t.id AS tenant_id,
-            t.name AS tenant_name,
-            t.slug AS tenant_slug,
-            t.logo_url AS tenant_logo,
-            t.point_name AS tenant_point_name,
-            t.loyalty_enabled AS loyalty_enabled,
-            t.cashback_enabled AS cashback_enabled,
-            c.id AS customer_id,
-            COALESCE(SUM(CASE
-              WHEN tr.available_at <= (SELECT now_at FROM app_clock) AND tr.expires_at > (SELECT now_at FROM app_clock)
-              THEN tr.remaining_points
-              ELSE 0
-            END), 0)::int AS pontos_disponiveis,
-            COALESCE(SUM(CASE
-              WHEN tr.available_at > (SELECT now_at FROM app_clock)
-              THEN tr.remaining_points
-              ELSE 0
-            END), 0)::int AS pontos_pendentes,
-            COALESCE(SUM(CASE
-              WHEN tr.available_at <= (SELECT now_at FROM app_clock) 
-                   AND tr.expires_at > (SELECT now_at FROM app_clock) 
-                   AND tr.expires_at <= (SELECT now_at FROM app_clock) + INTERVAL '30 days'
-              THEN tr.remaining_points
-              ELSE 0
-            END), 0)::int AS pontos_expirando
-          FROM customers c
-          INNER JOIN tenants t ON c.tenant_id = t.id
-          LEFT JOIN transactions tr ON tr.customer_id = c.id
-          WHERE c.consumer_profile_id = ${profile.id}
-            AND c.deleted_at IS NULL
-            AND t.is_active = true
-          GROUP BY t.id, t.name, t.slug, t.logo_url, t.point_name, t.loyalty_enabled, t.cashback_enabled, c.id
-        ),
-        customer_cashback AS (
-          SELECT
-            cl.customer_id,
-            COALESCE(SUM(CASE
-              WHEN cl.status = 'active' AND cl.available_at <= (SELECT now_at FROM app_clock) AND cl.expires_at > (SELECT now_at FROM app_clock)
-              THEN cl.remaining_cents
-              ELSE 0
-            END), 0)::int AS cashback_disponivel_cents,
-            COALESCE(SUM(CASE
-              WHEN cl.status = 'active' AND cl.available_at > (SELECT now_at FROM app_clock) AND cl.expires_at > (SELECT now_at FROM app_clock)
-              THEN cl.remaining_cents
-              ELSE 0
-            END), 0)::int AS cashback_pendente_cents,
-            COALESCE(SUM(CASE
-              WHEN cl.status = 'active'
-                   AND cl.available_at <= (SELECT now_at FROM app_clock)
-                   AND cl.expires_at > (SELECT now_at FROM app_clock)
-                   AND cl.expires_at <= (SELECT now_at FROM app_clock) + INTERVAL '30 days'
-              THEN cl.remaining_cents
-              ELSE 0
-            END), 0)::int AS cashback_expirando_cents
-          FROM cashback_lots cl
-          INNER JOIN customers c ON c.id = cl.customer_id
-          WHERE c.consumer_profile_id = ${profile.id}
-            AND c.deleted_at IS NULL
-          GROUP BY cl.customer_id
-        )
-        SELECT 
-          cp.*,
-          COALESCE(cc.cashback_disponivel_cents, 0)::int AS cashback_disponivel_cents,
-          COALESCE(cc.cashback_pendente_cents, 0)::int AS cashback_pendente_cents,
-          COALESCE(cc.cashback_expirando_cents, 0)::int AS cashback_expirando_cents,
-          EXISTS (
-            SELECT 1 FROM rewards r 
-            WHERE r.tenant_id = cp.tenant_id 
-              AND r.is_active = true 
-              AND r.deleted_at IS NULL
-              AND r.points_cost <= cp.pontos_disponiveis
-          ) AS has_redeemable_reward,
-          COALESCE(
-            (
-              SELECT json_agg(json_build_object(
-                'id', r.id,
-                'name', r.name,
-                'pointsCost', r.points_cost,
-                'imageUrl', r.image_url
-              ) ORDER BY r.points_cost ASC)
-              FROM rewards r
-              WHERE r.tenant_id = cp.tenant_id
-                AND r.is_active = true
-                AND r.deleted_at IS NULL
-            ), 
-            '[]'::json
-          ) AS rewards
-        FROM customer_points cp
-        LEFT JOIN customer_cashback cc ON cc.customer_id = cp.customer_id
-      `);
-
-      const firstName = profile.name ? profile.name.split(" ")[0] : "Cliente";
-
-      const tenantIds = (rows as Array<{ tenant_id: string }>).map((r) => r.tenant_id);
-      const [bonusSettingsRows, claimRows] = tenantIds.length > 0
-        ? await Promise.all([
-            db
-              .select()
-              .from(tenantBonusSettings)
-              .where(inArray(tenantBonusSettings.tenantId, tenantIds)),
-            db
-              .select({
-                tenantId: customerBonusClaims.tenantId,
-                bonusType: customerBonusClaims.bonusType,
-              })
-              .from(customerBonusClaims)
-              .where(
-                and(
-                  eq(customerBonusClaims.consumerProfileId, profile.id),
-                  inArray(customerBonusClaims.tenantId, tenantIds)
-                )
-              ),
-          ])
-        : [[], []];
-
-      const bonusByTenant = new Map(bonusSettingsRows.map((s) => [s.tenantId, s]));
-      const claimsSet = new Set(claimRows.map((c) => `${c.tenantId}:${c.bonusType}`));
-
-      const membershipsWithOffers = (rows as Array<Record<string, unknown>>).map((m) => {
-        const tId = String(m.tenant_id);
-        const s = bonusByTenant.get(tId);
-        return {
-          ...m,
-          bonusOffers: s
-            ? {
-                emailCaptureEnabled: Boolean(s.emailCaptureEnabled),
-                phoneCaptureEnabled: Boolean(s.phoneCaptureEnabled),
-                emailBonusPoints: s.emailCaptureEnabled ? s.emailCaptureBonusPoints : 0,
-                phoneBonusPoints: s.phoneCaptureEnabled ? s.phoneCaptureBonusPoints : 0,
-                reviewBonusPoints: s.reviewCaptureEnabled ? s.reviewCaptureBonusPoints : 0,
-                emailClaimed: claimsSet.has(`${tId}:email_verified`),
-                phoneClaimed: claimsSet.has(`${tId}:phone_verified`),
-              }
-            : null,
-        };
-      });
-
-      return successResponse({
-        firstName,
-        contactStatus: {
-          hasPhone: Boolean(profile.phone && profile.phone.trim() !== ""),
-          whatsappOptIn: Boolean(profile.whatsappOptIn),
-        },
-        memberships: membershipsWithOffers,
-      });
-    } catch (error) {
-      request.log.error(error);
-      return reply.status(500).send(errorResponse("Erro interno ao buscar pontos.", "INTERNAL_ERROR"));
-    }
-  });
-
+  /**
+   * Saldo sem senha, só da loja em que a pessoa está. Não diz de quem é o CPF: quem não é cliente recebe a mesma
+   * resposta de quem está sem saldo, depois das mesmas consultas ao banco. Ver as outras lojas exige login.
+   */
   app.get("/tenants/:slug/quick-check/:cpf", {
     config: {
       rateLimit: {
-        max: 20,
-        timeWindow: "1 minute",
+        max: 30,
+        timeWindow: "10 minutes",
+        keyGenerator: (request: FastifyRequest) => `saldo-por-cpf:${request.ip}`,
       },
     },
   }, async (request, reply) => {
@@ -308,36 +116,19 @@ export async function publicRoutes(app: FastifyInstance) {
         return reply.status(403).send(errorResponse("Estabelecimento inativo.", "FORBIDDEN"));
       }
 
-      const [profile] = await db
-        .select({
-          id: consumerProfiles.id,
-          name: consumerProfiles.name,
-          phone: consumerProfiles.phone,
-          whatsappOptIn: consumerProfiles.whatsappOptIn,
-        })
-        .from(consumerProfiles)
-        .where(eq(consumerProfiles.document, document))
-        .limit(1);
-
-      if (!profile) {
-        return reply.status(404).send(errorResponse("CPF não encontrado.", "NOT_FOUND"));
-      }
-
       const [customer] = await db
         .select({ id: customers.id })
         .from(customers)
+        .innerJoin(consumerProfiles, eq(customers.consumerProfileId, consumerProfiles.id))
         .where(
           and(
+            eq(consumerProfiles.document, document),
             eq(customers.tenantId, tenant.id),
-            eq(customers.consumerProfileId, profile.id),
-            sql`deleted_at IS NULL`
+            isNull(customers.deletedAt)
           )
         )
         .limit(1);
-
-      if (!customer) {
-        return reply.status(404).send(errorResponse("CPF não possui vínculo com este estabelecimento.", "NOT_FOUND"));
-      }
+      const customerId = customer?.id ?? null;
 
       const activeRewards = await db
         .select({
@@ -366,28 +157,17 @@ export async function publicRoutes(app: FastifyInstance) {
             ELSE 0
           END), 0)::int AS pontos_disponiveis
         FROM transactions
-        WHERE customer_id = ${customer.id}
+        WHERE customer_id = ${customerId}
           AND tenant_id = ${tenant.id}
       `);
       const pontos_disponiveis = rowsDisponiveis[0]?.pontos_disponiveis || 0;
 
-      const firstName = profile.name ? profile.name.split(" ")[0] : "Cliente";
-
-      const [[bonusSettingsRow], claimsRows, cashbackBalancesRes, [cashbackSettingsRow]] = await Promise.all([
+      const [[bonusSettingsRow], cashbackBalancesRes, [cashbackSettingsRow]] = await Promise.all([
         db
           .select()
           .from(tenantBonusSettings)
           .where(eq(tenantBonusSettings.tenantId, tenant.id))
           .limit(1),
-        db
-          .select({ bonusType: customerBonusClaims.bonusType })
-          .from(customerBonusClaims)
-          .where(
-            and(
-              eq(customerBonusClaims.tenantId, tenant.id),
-              eq(customerBonusClaims.consumerProfileId, profile.id)
-            )
-          ),
         db.execute<{
           available_cents: number;
           pending_cents: number;
@@ -410,7 +190,7 @@ export async function publicRoutes(app: FastifyInstance) {
               THEN remaining_cents ELSE 0
             END), 0)::int AS expiring_cents
           FROM cashback_lots
-          WHERE customer_id = ${customer.id}
+          WHERE customer_id = ${customerId}
             AND tenant_id = ${tenant.id}
         `),
         db
@@ -424,7 +204,6 @@ export async function publicRoutes(app: FastifyInstance) {
           .where(eq(tenantCashbackSettings.tenantId, tenant.id))
           .limit(1),
       ]);
-      const claimedTypes = new Set(claimsRows.map((c) => c.bonusType));
       const cbRow = cashbackBalancesRes.rows[0];
 
       return successResponse({
@@ -435,7 +214,6 @@ export async function publicRoutes(app: FastifyInstance) {
           loyaltyEnabled: tenant.loyaltyEnabled,
           cashbackEnabled: tenant.cashbackEnabled,
         },
-        firstName,
         points: pontos_disponiveis,
         cashback: {
           availableCents: Number(cbRow?.available_cents || 0),
@@ -447,10 +225,6 @@ export async function publicRoutes(app: FastifyInstance) {
           expirationDays: cashbackSettingsRow?.expirationDays ?? 45,
         },
         rewards: activeRewards,
-        contactStatus: {
-          hasPhone: Boolean(profile.phone && profile.phone.trim() !== ""),
-          whatsappOptIn: Boolean(profile.whatsappOptIn),
-        },
         bonusOffers: bonusSettingsRow
           ? {
               emailCaptureEnabled: Boolean(bonusSettingsRow.emailCaptureEnabled),
@@ -464,8 +238,6 @@ export async function publicRoutes(app: FastifyInstance) {
               reviewBonusPoints: bonusSettingsRow.reviewCaptureEnabled
                 ? bonusSettingsRow.reviewCaptureBonusPoints
                 : 0,
-              emailClaimed: claimedTypes.has("email_verified"),
-              phoneClaimed: claimedTypes.has("phone_verified"),
             }
           : null,
       });

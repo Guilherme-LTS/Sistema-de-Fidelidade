@@ -129,6 +129,6 @@ Quando **ambos** os módulos estão ativos (`loyalty_enabled = true` e `cashback
 - **Histórico & Estornos**: tabela paginada com botão **"Estornar"** (apenas `admin`, com confirmação em modal e motivo).
 
 ### Portal & Consulta Pública B2C (`www.usepontus.com.br`)
-- **Consulta Rápida (`/acesso` e `/fidelidade/[slug]`)**: exibe saldo em **pontos** e/ou saldo em **R\$ disponíveis** (e em carência / expirando em breve), respeitando as flags ativas do estabelecimento. Zero vazamento de PII mascarada.
+- **Consulta Rápida (só em `/fidelidade/[slug]`; `/acesso` exige login)**: exibe saldo em **pontos** e/ou saldo em **R\$ disponíveis** (e em carência / expirando em breve), respeitando as flags ativas do estabelecimento. Zero vazamento de PII mascarada.
 - **Painel Autenticado (`/painel/[slug]`)**: abas limpas (*Pontos* | *Cashback* no modo híbrido; sem aba vazia quando apenas um módulo está ativo) + extrato legível por tipo de movimentação (*Cashback ganho*, *Cashback usado*, *Cashback expirado*, *Estorno*).
 - **Notificações**: reaproveita `notifications` e `notification_outbox` com novos tipos (`CASHBACK_EARNED`, `CASHBACK_REDEEMED`, `CASHBACK_EXPIRING`, `CASHBACK_REVERSED`).

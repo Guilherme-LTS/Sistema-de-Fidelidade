@@ -18,30 +18,21 @@ import {
 
 interface QuickContactCaptureCardProps {
   tenantSlug: string
-  tenantName?: string
   cpf: string
   pointName: string
-  contactStatus?: {
-    hasPhone: boolean
-    whatsappOptIn: boolean
-  }
   bonusOffers?: {
     emailCaptureEnabled?: boolean
     phoneCaptureEnabled?: boolean
     emailBonusPoints: number
     phoneBonusPoints: number
-    emailClaimed: boolean
-    phoneClaimed: boolean
   } | null
   onBonusAwarded: () => void
 }
 
 export function QuickContactCaptureCard({
   tenantSlug,
-  tenantName,
   cpf,
   pointName,
-  contactStatus,
   bonusOffers,
   onBonusAwarded,
 }: QuickContactCaptureCardProps) {
@@ -64,18 +55,15 @@ export function QuickContactCaptureCard({
 
   // A API responde igual para qualquer CPF, sem dizer se ele já tem conta, e-mail ou telefone.
   // Por isso os avisos abaixo valem para todos os casos.
-  const hasEmailDone = emailVerifiedNow || Boolean(bonusOffers?.emailClaimed)
-  const hasPhoneDone = phoneSentNow || Boolean(contactStatus?.hasPhone && contactStatus?.whatsappOptIn)
-
-  const showEmailForm = canCaptureEmail && !hasEmailDone
-  const showPhoneForm = canCapturePhone && !hasPhoneDone
+  const showEmailForm = canCaptureEmail && !emailVerifiedNow
+  const showPhoneForm = canCapturePhone && !phoneSentNow
 
   if (!canCaptureEmail && !canCapturePhone) {
     return null
   }
 
-  const emailPoints = !bonusOffers?.emailClaimed ? (bonusOffers?.emailBonusPoints ?? 0) : 0
-  const phonePoints = !bonusOffers?.phoneClaimed ? (bonusOffers?.phoneBonusPoints ?? 0) : 0
+  const emailPoints = bonusOffers?.emailBonusPoints ?? 0
+  const phonePoints = bonusOffers?.phoneBonusPoints ?? 0
   const pointLabel = pointName.toLowerCase()
 
   const phoneSentNotice = phoneSentNow && (
@@ -90,7 +78,7 @@ export function QuickContactCaptureCard({
     return (
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 dark:bg-emerald-950/20 px-4 py-3 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
         <CheckCircle2 className="w-4 h-4 shrink-0" />
-        <span>Seus contatos elegíveis para bônus já estão verificados.</span>
+        <span>E-mail confirmado.</span>
       </div>
     )
   }
@@ -188,10 +176,8 @@ export function QuickContactCaptureCard({
                 ? "Complete seus contatos e ganhe bônus!"
                 : "Mantenha seus contatos atualizados"}
             </p>
-            {tenantName && (
-              <p className="text-[11px] text-muted-foreground">
-                Bônus válido em <strong>{tenantName}</strong>
-              </p>
+            {(emailPoints > 0 || phonePoints > 0) && (
+              <p className="text-xs text-muted-foreground">Cada bônus vale uma vez por cliente.</p>
             )}
           </div>
         </div>

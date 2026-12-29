@@ -183,20 +183,10 @@ describe("HTTP Routes Hardening & LGPD Privacy Integration", () => {
     expect(profile.emailOptIn).toBe(false);
   }, 15000);
 
-  it("omits maskedEmail/maskedPhone PII from public quick-check and does not disclose account/e-mail status", async () => {
-    const res = await app.inject({
-      method: "GET",
-      url: `/public/consumer/quick-check/${TEST_CPF}`,
-    });
-
-    expect(res.statusCode).toBe(200);
-    const json = res.json();
-    expect(json.data.contactStatus).toEqual({
-      hasPhone: true,
-      whatsappOptIn: true,
-    });
-    expect(json.data.contactStatus.maskedEmail).toBeUndefined();
-    expect(json.data.contactStatus.maskedPhone).toBeUndefined();
+  it("não existe consulta pública que junte as lojas de um CPF", async () => {
+    const res = await app.inject({ method: "GET", url: `/public/consumer/quick-check/${TEST_CPF}` });
+    expect(res.statusCode).toBe(404);
+    expect(res.body).not.toContain("Bistrô");
   }, 15000);
 
   it("recuperação de senha responde igual com conta, só com pontos e sem cadastro, sem mostrar o e-mail", async () => {

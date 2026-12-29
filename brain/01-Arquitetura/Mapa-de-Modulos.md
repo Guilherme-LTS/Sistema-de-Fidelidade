@@ -48,7 +48,7 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 | `dashboard` | `/dashboard` | KPIs do restaurante, gráficos de pontuação/resgates, top clientes e atividades recentes. |
 | `auditoria` | `/auditoria` | Listagem paginada e filtrada de `audit_logs` do tenant. |
 | `consumer` | `/consumer` | Portal autenticado do consumidor final (`/dashboard` multi-restaurantes, `/profile`, `/tenant/:slug`, `/account/delete`). |
-| `public` | `/public` | Consulta pública de pontos/extrato por CPF e dados públicos de parceiros. |
+| `public` | `/public` | Saldo por CPF na página de uma loja (`/tenants/:slug/quick-check/:cpf`), cadastro e login do consumidor e dados públicos de parceiros. |
 | `notificacoes` | `/notificacoes`, `/consumer/notificacoes` | Central B2B de notificações automáticas e campanhas segmentadas via Outbox Transacional (`outbox.service.ts`), métricas de alcance por canal, preferências B2C (LGPD), sininho e gatilhos em transações/resgates. |
 | `captacao` | `/captacao`, `/public/captacao` | Regras configuráveis de bônus por restaurante, verificação rápida de e-mail por OTP 6 dígitos (sem senha), captação WhatsApp com opt-in LGPD e avaliações 1–5 estrelas QR/NFC com cooldown. |
 | `cron` | `/webhooks/cron` | Webhooks protegidos por `CRON_SECRET` para expirar pontos vencidos (`/expire`), lembrar pontos a vencer (`/notify-expiring`) drenar a fila multicanal (`/process-outbox`) via `SKIP LOCKED` e encerrar lojas com prazo vencido (`/close-tenants`). |

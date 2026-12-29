@@ -16,6 +16,12 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-29 — Saldo por CPF só na página da loja
+- Decisão do fundador: sem senha, a pessoa vê só o saldo da loja em que está. A consulta geral (`/public/consumer/quick-check`) foi removida, e `/acesso` abre no login.
+- Regras em [[03-Regras-de-Negocio/Auth-B2B-vs-B2C-e-Roles]]. Privacidade atualizada; os Termos não mudaram. Sem migration.
+- Links dos e-mails (`/painel/<loja>`) levam quem não tem sessão para `/fidelidade/<loja>`.
+- Publicar servidor e site juntos: o servidor novo não atende a consulta geral do site antigo.
+
 ## 2026-12-29 — Encerramento da conta da loja
 - O admin encerra a conta no painel, com 7 dias para desistir (prazo escolhido pelo fundador), e baixa cópia dos dados em CSV. Regras em [[03-Regras-de-Negocio/Auth-B2B-vs-B2C-e-Roles]].
 - **Aplique a migration `0015` em produção antes do deploy do backend**: ele já lê as colunas novas.
