@@ -76,15 +76,40 @@ describe("Privacidade por CPF e consentimento no primeiro vínculo", () => {
   afterAll(cleanup);
 
   describe("consulta pública por CPF", () => {
-    it.each([
-      ["global", `/public/consumer/quick-check/${CPF}`],
-      ["da loja", `/public/tenants/loja-marina-ci/quick-check/${CPF}`],
-    ])("consulta %s não revela se o CPF tem conta ou e-mail verificado", async (_label, url) => {
-      const res = await app.inject({ method: "GET", url });
-      expect(res.statusCode).toBe(200);
-      expect(res.json().data.firstName).toBe("Marina");
-      expect(res.body).not.toContain("hasAuthAccount");
-      expect(res.body).not.toContain("hasVerifiedEmail");
+    const consultar = (loja: string, cpf: string) =>
+      app.inject({ method: "GET", url: `/public/tenants/${loja}/quick-check/${cpf}`, remoteAddress: "10.9.1.1" });
+
+    it("cliente sem saldo, cliente de outra loja e CPF nunca visto recebem a mesma resposta", async () => {
+      const cliente = await consultar("loja-marina-ci", CPF);
+      const nuncaVisto = await consultar("loja-marina-ci", "98765432100");
+      expect(cliente.statusCode).toBe(200);
+      expect(nuncaVisto.statusCode).toBe(200);
+      expect(nuncaVisto.body).toBe(cliente.body);
+      expect(cliente.body).not.toContain(NAME);
+      expect(Object.keys(cliente.json().data).sort()).toEqual(["bonusOffers", "cashback", "points", "rewards", "tenant"]);
+
+      expect((await consultar("loja-curiosa-ci", CPF)).body).toBe((await consultar("loja-curiosa-ci", "98765432100")).body);
+    });
+
+    it("mostra o saldo da própria loja, e só dela", async () => {
+      await transacoesService.lancarPontos({ tenantId: HOME_TENANT, document: CPF, valor: 50 });
+      expect((await consultar("loja-marina-ci", CPF)).json().data.points).toBe(50);
+      expect((await consultar("loja-curiosa-ci", CPF)).json().data.points).toBe(0);
+    });
+
+    it("limita a quantidade de consultas seguidas", async () => {
+      const respostas = [];
+      for (let i = 0; i < 31; i++) {
+        respostas.push(
+          await app.inject({
+            method: "GET",
+            url: `/public/tenants/loja-marina-ci/quick-check/${CPF}`,
+            remoteAddress: "10.9.1.2",
+          })
+        );
+      }
+      expect(respostas[29].statusCode).toBe(200);
+      expect(respostas[30].statusCode).toBe(429);
     });
   });
 

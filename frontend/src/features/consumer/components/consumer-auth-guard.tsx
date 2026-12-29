@@ -1,7 +1,7 @@
 "use client"
 
 import { useConsumerAuth } from "@/features/consumer/contexts/consumer-auth-context"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { useEffect, ReactNode } from "react"
 import { Spinner } from "@/components/ui/spinner"
 
@@ -12,12 +12,15 @@ interface ConsumerAuthGuardProps {
 export function ConsumerAuthGuard({ children }: ConsumerAuthGuardProps) {
   const { data, loading } = useConsumerAuth()
   const router = useRouter()
+  const pathname = usePathname()
 
   useEffect(() => {
     if (!loading && !data) {
-      router.push("/acesso")
+      // Os e-mails levam a /painel/<loja>. Quem não tem conta vê o saldo na página dessa loja.
+      const loja = pathname.match(/^\/painel\/([^/]+)$/)?.[1]
+      router.push(loja ? `/fidelidade/${loja}` : "/acesso")
     }
-  }, [data, loading, router])
+  }, [data, loading, pathname, router])
 
   if (loading || !data) {
     return (

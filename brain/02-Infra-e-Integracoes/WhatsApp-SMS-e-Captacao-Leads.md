@@ -18,8 +18,8 @@ Relacionado: [[00-INDEX]] | [[02-Infra-e-Integracoes/Resend-Emails]] | [[03-Regr
 
 No balcão/caixa presencial, exigir que o operador peça o e-mail completo do cliente cria fila e atrito. Como resultado, a maioria dos clientes só fornece o CPF inicialmente. Para destravar alcance real em campanhas (e-mail e WhatsApp/SMS), adotamos captação **self-service pós-compra** impulsionada por recompensa (pontos bônus configuráveis pelo restaurante):
 
-1. **Pós-Consulta de Pontos (`/acesso` ou `/fidelidade/[slug]`)**:
-   - Cliente consulta o saldo apenas pelo CPF e vê oferta configurada pelo restaurante (ex: *"+10 pontos ao confirmar seu e-mail"*, *"+10 pontos ao cadastrar seu WhatsApp"*).
+1. **Pós-Consulta de Pontos (`/fidelidade/[slug]`)**:
+   - Cliente consulta o saldo apenas pelo CPF e vê oferta configurada pelo restaurante (ex: *"+10 pontos ao confirmar seu e-mail"*, *"+10 pontos ao cadastrar seu WhatsApp"*). A oferta aparece para qualquer CPF, para não revelar quem já ganhou; o bônus continua valendo uma vez.
    - Verificação de e-mail via código **OTP de 6 dígitos** (Resend, expiração de 15 min) sem exigir criação de senha.
    - Cadastro de telefone/WhatsApp com consentimento explícito **LGPD** (`opt-in`).
 2. **QR Code / Tag NFC na Mesa (`/fidelidade/[slug]/avaliar`)**:

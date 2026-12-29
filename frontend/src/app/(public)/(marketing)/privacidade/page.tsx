@@ -99,12 +99,12 @@ const secoes: LegalSection[] = [
     conteudo: (
       <>
         <p>
-          O Pontus permite consultar pontos digitando apenas o CPF, sem senha. Quem digitar um CPF cadastrado vê o primeiro nome, os
-          estabelecimentos em que a pessoa participa, os saldos e os prêmios disponíveis.
+          Na página de cada estabelecimento, dá para ver o saldo de pontos e cashback daquele lugar digitando apenas o CPF, sem senha. Por
+          isso, quem souber seu CPF também pode ver esse saldo.
         </p>
         <p>
-          A consulta também informa se há telefone cadastrado e autorização para WhatsApp, mas não mostra o contato, o nome completo nem se existe
-          uma conta. O número de tentativas é limitado.
+          A consulta não mostra nome, contato nem outros estabelecimentos, e não informa se existe uma conta. Ver o saldo de todos os
+          estabelecimentos juntos exige entrar com senha. O número de tentativas é limitado.
         </p>
       </>
     ),

@@ -42,7 +42,7 @@ export default function AcessoConsumidorPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-foreground">Acesse sua conta</h1>
             <p className="text-muted-foreground mt-1.5 text-sm">
-              Consulte seu saldo e resgate prêmios em parceiros.
+              Entre para ver seu saldo em todas as lojas.
             </p>
           </div>
         </div>

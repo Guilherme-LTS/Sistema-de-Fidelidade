@@ -110,7 +110,8 @@ export function ConsumerAuthForm({ tenantName, tenantSlug }: ConsumerAuthFormPro
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (searchParams.has("entrar")) return "login"
     if (searchParams.has("cadastro")) return "signup"
-    return "quick-check"
+    // Sem uma loja definida, o saldo só aparece com login.
+    return tenantSlug ? "quick-check" : "login"
   })
 
   useEffect(() => {
@@ -323,18 +324,17 @@ export function ConsumerAuthForm({ tenantName, tenantSlug }: ConsumerAuthFormPro
 
   return (
     <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-      <TabsList className="grid w-full grid-cols-3 mb-6">
-        <TabsTrigger value="quick-check" className="text-xs sm:text-sm">Pontos</TabsTrigger>
+      <TabsList className={`grid w-full mb-6 ${tenantSlug ? "grid-cols-3" : "grid-cols-2"}`}>
+        {tenantSlug && <TabsTrigger value="quick-check" className="text-xs sm:text-sm">Pontos</TabsTrigger>}
         <TabsTrigger value="login" className="text-xs sm:text-sm">Entrar</TabsTrigger>
         <TabsTrigger value="signup" className="text-xs sm:text-sm">Criar Conta</TabsTrigger>
       </TabsList>
 
-      <TabsContent value="quick-check" className="mt-0">
-        <QuickCheckPanel 
-          tenantSlug={tenantSlug} 
-          onSwitchToLogin={() => handleTabChange("login")} 
-        />
-      </TabsContent>
+      {tenantSlug && (
+        <TabsContent value="quick-check" className="mt-0">
+          <QuickCheckPanel tenantSlug={tenantSlug} onSwitchToLogin={() => handleTabChange("login")} />
+        </TabsContent>
+      )}
 
       <TabsContent value="login" className="space-y-4 mt-0">
         <form onSubmit={loginForm.handleSubmit(onLoginSubmit)} className="space-y-4">
@@ -392,6 +392,11 @@ export function ConsumerAuthForm({ tenantName, tenantSlug }: ConsumerAuthFormPro
             {loading ? <Spinner className="mr-2" /> : "Entrar"}
           </Button>
         </form>
+        {!tenantSlug && (
+          <p className="text-center text-sm text-muted-foreground">
+            Não tem conta? Abra o link ou o QR Code da loja para ver o saldo só com o CPF.
+          </p>
+        )}
       </TabsContent>
 
       <TabsContent value="signup" className="space-y-4 mt-0">

@@ -32,7 +32,7 @@ export default function AvaliarNotFound() {
             </div>
 
             <Button asChild className="w-full h-11 bg-[#006323] hover:bg-[#004f1c] text-white">
-              <Link href="/acesso">Consultar meus pontos por CPF</Link>
+              <Link href="/acesso">Entrar na minha conta</Link>
             </Button>
           </CardContent>
         </Card>

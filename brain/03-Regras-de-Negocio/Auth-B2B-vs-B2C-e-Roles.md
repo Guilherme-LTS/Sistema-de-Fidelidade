@@ -52,7 +52,7 @@ O vínculo entre CPF e login é feito **só pelo backend** (`consumer-signup.ser
 - O aceite de **cada loja** tem a data em `customers.created_at`. No cadastro pelo painel e em pontos, a auditoria da loja também grava `consentimentoLgpd: true` com o operador.
 - **Loja sem vínculo não vê dados do perfil global**: `GET /clientes/documento/:cpf` e a carteira de cashback devolvem `nome: null` (e nenhum e-mail) enquanto o CPF não for cliente daquela loja. PIN de resgate só é enviado para clientes da loja.
 - **Primeiro vínculo exige `lgpdConsentimento: true`** em pontos e cashback, mesmo que o CPF já exista em outra loja. Depois do vínculo, não se pede de novo.
-- **Consulta pública (`quick-check`) não informa** se o CPF tem conta ou e-mail verificado (`hasAuthAccount` e `hasVerifiedEmail` foram removidos).
+- **Consulta sem senha (`quick-check`)**: existe só por loja e devolve saldo, prêmios e ofertas de bônus. Não informa nome, contato, conta, bônus já ganhos nem outras lojas. CPF que não é cliente recebe a mesma resposta de quem está sem saldo. Limite: 30 consultas a cada 10 minutos por conexão. Ver todas as lojas exige login.
 - **Opt-in por canal**: autorizar WhatsApp não autoriza SMS. `sms_opt_in` só muda quando `smsOptIn` vem explícito.
 
 ### Exclusão de dados (LGPD)
