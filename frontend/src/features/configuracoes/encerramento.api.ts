@@ -8,6 +8,8 @@ export interface ResumoEncerramento {
   points: number
   cashbackCents: number
   subscriptionPeriodEnd: string | null
+  /** Fim do teste grátis de quem ainda não assinou. */
+  trialEnd: string | null
 }
 
 export const COPIAS = [

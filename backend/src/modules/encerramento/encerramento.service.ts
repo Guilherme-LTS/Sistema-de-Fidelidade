@@ -9,6 +9,7 @@ import { stripeService } from "../billing/stripe.service.js";
 import { DOCUMENTO_EXCLUIDO } from "../clientes/exclusao-dados.service.js";
 
 export const PRAZO_DESISTENCIA_DIAS = 7;
+const LOJAS_POR_EXECUCAO = 5;
 export const NOME_ENCERRADO = "Estabelecimento encerrado";
 
 const BUCKETS_DA_LOJA = ["tenant-logos", "tenant-rewards"];
@@ -74,6 +75,7 @@ export class EncerramentoService {
       points: Number(saldo.pontos),
       cashbackCents: Number(saldo.cashback),
       subscriptionPeriodEnd: loja.stripeSubscriptionId ? loja.periodEnd : null,
+      trialEnd: loja.stripeSubscriptionId ? null : loja.periodEnd,
     };
   }
 
@@ -86,21 +88,27 @@ export class EncerramentoService {
       throw new AppError("O nome digitado não é o do estabelecimento. Nada foi alterado.", 400);
     }
 
-    // Antes de marcar: se a renovação não puder ser cancelada, o pedido falha inteiro e ninguém é cobrado depois.
-    if (loja.stripeSubscriptionId && !loja.cancelAtPeriodEnd) {
-      await stripeService.cancelSubscription(input.tenantId);
-    }
-
+    // Marca primeiro: a partir daqui a cobrança recusa contratar ou religar, e só então a Stripe é consultada.
     const scheduledFor = new Date(Date.now() + PRAZO_DESISTENCIA_DIAS * 24 * 60 * 60 * 1000).toISOString();
-    await db.transaction(async (tx) => {
-      const marcadas = await tx
+    const [marcada] = await db
+      .update(tenants)
+      .set({ closureScheduledAt: scheduledFor })
+      .where(and(eq(tenants.id, input.tenantId), eq(tenants.isActive, true), isNull(tenants.closureScheduledAt)))
+      .returning();
+    if (!marcada) throw new ConflictError("O encerramento desta conta já está marcado.");
+
+    try {
+      if (marcada.stripeSubscriptionId && !marcada.cancelAtPeriodEnd) await stripeService.cancelSubscription(input.tenantId);
+      if (marcada.stripeCustomerId) await stripeService.stopFutureCharges(marcada.stripeCustomerId);
+      await db.transaction((tx) => this.registrar(tx, input, "REQUEST_TENANT_CLOSURE", { scheduledFor }));
+    } catch (error) {
+      // Sem a garantia de que nada mais será cobrado, o pedido falha inteiro.
+      await db
         .update(tenants)
-        .set({ closureScheduledAt: scheduledFor })
-        .where(and(eq(tenants.id, input.tenantId), eq(tenants.isActive, true), isNull(tenants.closureScheduledAt)))
-        .returning({ id: tenants.id });
-      if (marcadas.length === 0) throw new ConflictError("O encerramento desta conta já está marcado.");
-      await this.registrar(tx, input, "REQUEST_TENANT_CLOSURE", { scheduledFor });
-    });
+        .set({ closureScheduledAt: null })
+        .where(and(eq(tenants.id, input.tenantId), eq(tenants.closureScheduledAt, scheduledFor)));
+      throw error;
+    }
 
     await this.avisarAdministradores(await this.emailsDosAdministradores(input.tenantId), loja.name, {
       titulo: "Encerramento da conta marcado",
@@ -140,10 +148,12 @@ export class EncerramentoService {
         )
       )
       .orderBy(tenants.closureScheduledAt)
-      .limit(5);
+      .limit(100);
 
     const resultado = { closed: 0, failed: 0 };
     for (const { id } of vencidas) {
+      // Só as encerradas contam para o limite: lojas com erro não podem segurar as que vêm depois.
+      if (resultado.closed === LOJAS_POR_EXECUCAO) break;
       try {
         if (await this.encerrar(id)) resultado.closed++;
       } catch (error) {

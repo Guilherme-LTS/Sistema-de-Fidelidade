@@ -89,9 +89,9 @@ export function EncerrarContaCard() {
   if (!isAdmin) return null
 
   const marcado = resumo?.scheduledFor
-  const assinaturaAcabaAntes =
-    resumo?.subscriptionPeriodEnd &&
-    new Date(resumo.subscriptionPeriodEnd).getTime() < Date.now() + resumo.noticeDays * 24 * 60 * 60 * 1000
+  const acabaAntes = (data: string | null | undefined) =>
+    !!resumo && !!data && new Date(data).getTime() < Date.now() + resumo.noticeDays * 24 * 60 * 60 * 1000
+  const assinaturaAcabaAntes = acabaAntes(resumo?.subscriptionPeriodEnd)
 
   return (
     <Card className="border-border/60 shadow-sm">
@@ -170,13 +170,19 @@ export function EncerrarContaCard() {
                     sendo responsabilidade do estabelecimento.
                   </li>
                   <li>Apagamos clientes, compras, pontos, cashback, prêmios, avaliações, imagens e o acesso da equipe.</li>
-                  <li>Guardamos só os registros de cobrança, pelo prazo da lei, e a prova do encerramento.</li>
+                  <li>Guardamos só os registros de cobrança, pelo prazo da lei, o aceite dos Termos e a prova do encerramento.</li>
                   {resumo.subscriptionPeriodEnd && (
                     <li>
                       A renovação da assinatura é cancelada agora e não volta sozinha se você desistir. O período já pago que
                       sobrar não é devolvido: para usá-lo até o fim, cancele só a assinatura e encerre a conta depois.
                       {assinaturaAcabaAntes &&
                         ` Sua assinatura termina em ${formatarDataDoEncerramento(resumo.subscriptionPeriodEnd)}, e nesse dia os lançamentos e resgates param.`}
+                    </li>
+                  )}
+                  {resumo.trialEnd && new Date(resumo.trialEnd).getTime() > Date.now() && acabaAntes(resumo.trialEnd) && (
+                    <li>
+                      Seu teste grátis termina em {formatarDataDoEncerramento(resumo.trialEnd)}, e nesse dia os lançamentos e
+                      resgates param.
                     </li>
                   )}
                 </ul>

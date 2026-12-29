@@ -2,20 +2,18 @@ import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { requireAuth } from "../../shared/security/require-auth.js";
 import { requireRole } from "../../shared/security/require-role.js";
 import { successResponse } from "../../shared/http/response.js";
-import { stripeService } from "./stripe.service.js";
+import { impedirDuranteEncerramento, stripeService } from "./stripe.service.js";
 import { db } from "../../infra/database/db.js";
 import { tenants, stripeWebhookEvents, stripeInvoices } from "../../infra/database/schema.js";
 import { eq } from "drizzle-orm";
-import { AppError, ConflictError } from "../../shared/errors/app-error.js";
+import { AppError } from "../../shared/errors/app-error.js";
 import { env } from "../../config/env.js";
 import Stripe from "stripe";
 import { planLimitService } from "./plan-limit.service.js";
 
-/** Com o encerramento marcado, contratar ou religar a renovação geraria cobrança por uma conta que vai sumir. */
-async function impedirDuranteEncerramento(request: FastifyRequest) {
-  if (request.user?.closureScheduledAt) {
-    throw new ConflictError("O encerramento desta conta está marcado. Cancele o encerramento em Configurações antes de assinar.");
-  }
+/** Recusa cedo; o serviço confere de novo com a linha da loja travada. */
+async function recusarSeEncerrando(request: FastifyRequest) {
+  impedirDuranteEncerramento(request.user?.closureScheduledAt);
 }
 
 export async function billingRoutes(app: FastifyInstance) {
@@ -41,7 +39,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post(
     "/checkout",
     {
-      preHandler: [requireAuth, requireRole(["admin"]), impedirDuranteEncerramento],
+      preHandler: [requireAuth, requireRole(["admin"]), recusarSeEncerrando],
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user!;
@@ -178,7 +176,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post(
     "/change-plan",
     {
-      preHandler: [requireAuth, requireRole(["admin"]), impedirDuranteEncerramento],
+      preHandler: [requireAuth, requireRole(["admin"]), recusarSeEncerrando],
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user!;
@@ -229,7 +227,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post(
     "/resume",
     {
-      preHandler: [requireAuth, requireRole(["admin"]), impedirDuranteEncerramento],
+      preHandler: [requireAuth, requireRole(["admin"]), recusarSeEncerrando],
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user!;

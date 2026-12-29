@@ -33,3 +33,26 @@ describe("cancelAllSubscriptionsNow", () => {
     await expect(stripeService.cancelAllSubscriptionsNow("cus_1")).rejects.toThrow("fora do ar");
   });
 });
+
+describe("stopFutureCharges", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("fecha pagamentos abertos e tira a renovação só de quem ainda renovaria", async () => {
+    const expire = vi.fn().mockResolvedValue({});
+    const update = vi.fn().mockResolvedValue({});
+    vi.spyOn(stripeService, "getStripe").mockReturnValue({
+      checkout: { sessions: { list: async function* () { yield { id: "cs_1" }; }, expire } },
+      subscriptions: {
+        list: async function* () {
+          yield { id: "sub_viva", status: "active", cancel_at_period_end: false };
+          yield { id: "sub_ja_parada", status: "active", cancel_at_period_end: true };
+          yield { id: "sub_incompleta", status: "incomplete", cancel_at_period_end: false };
+        },
+        update,
+      },
+    } as never);
+    await stripeService.stopFutureCharges("cus_1");
+    expect(expire.mock.calls).toEqual([["cs_1"]]);
+    expect(update.mock.calls).toEqual([["sub_viva", { cancel_at_period_end: true }]]);
+  });
+});

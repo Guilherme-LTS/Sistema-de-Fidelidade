@@ -116,6 +116,7 @@ beforeEach(async () => {
   vi.spyOn(storageGateway, "removeFolder").mockResolvedValue();
   vi.spyOn(stripeService, "cancelAllSubscriptionsNow").mockResolvedValue();
   vi.spyOn(stripeService, "cancelSubscription").mockResolvedValue();
+  vi.spyOn(stripeService, "stopFutureCharges").mockResolvedValue();
 
   await db.insert(tenants).values([
     {
@@ -228,14 +229,31 @@ describe("Pedido de encerramento", () => {
     expect((await loja()).closureScheduledAt).toBeNull();
   });
 
-  it("cancela a renovação antes de marcar; se a Stripe falhar, nada é marcado", async () => {
-    await db.update(tenants).set({ stripeSubscriptionId: "sub_enc", subscriptionStatus: "active" }).where(eq(tenants.id, LOJA));
+  it("para as cobranças ao marcar; se a Stripe falhar, a marcação é desfeita", async () => {
+    await db
+      .update(tenants)
+      .set({ stripeCustomerId: "cus_enc", stripeSubscriptionId: "sub_enc", subscriptionStatus: "active" }).where(eq(tenants.id, LOJA));
     vi.mocked(stripeService.cancelSubscription).mockRejectedValueOnce(new Error("fora do ar"));
     expect((await pedir()).statusCode).toBe(500);
     expect((await loja()).closureScheduledAt).toBeNull();
+    vi.mocked(stripeService.stopFutureCharges).mockRejectedValueOnce(new Error("fora do ar"));
+    expect((await pedir()).statusCode).toBe(500);
+    expect((await loja()).closureScheduledAt).toBeNull();
 
+    // A cobrança já precisa encontrar a loja marcada quando a Stripe é consultada.
+    vi.mocked(stripeService.stopFutureCharges).mockImplementationOnce(async () => {
+      expect((await loja()).closureScheduledAt).not.toBeNull();
+    });
     expect((await pedir()).statusCode).toBe(200);
-    expect(stripeService.cancelSubscription).toHaveBeenCalledTimes(2);
+    expect(stripeService.stopFutureCharges).toHaveBeenLastCalledWith("cus_enc");
+  });
+
+  it("o serviço de cobrança confere a marcação de novo, mesmo se a rota já tiver deixado passar", async () => {
+    await db.update(tenants).set({ stripeSubscriptionId: "sub_enc" }).where(eq(tenants.id, LOJA));
+    await pedir();
+    vi.spyOn(stripeService, "getStripe").mockReturnValue({} as never);
+    await expect(stripeService.resumeSubscription(LOJA)).rejects.toThrow("encerramento desta conta está marcado");
+    await expect(stripeService.changePlan(LOJA, "pro_mensal")).rejects.toThrow("encerramento desta conta está marcado");
   });
 
   it("impede contratar enquanto está marcado e libera depois de desistir", async () => {

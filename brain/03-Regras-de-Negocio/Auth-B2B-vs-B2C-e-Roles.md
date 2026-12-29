@@ -77,9 +77,9 @@ Rotina em `clientes/exclusao-dados.service.ts`. Vale na hora e não tem volta.
 ### Encerramento da conta da loja
 Módulo `encerramento`. Só `admin`, em Configurações → Perfil do Estabelecimento, com senha e nome da loja.
 
-1. **Pedido** (`POST /encerramento`): cancela a renovação na Stripe, marca `tenants.closure_scheduled_at` para 7 dias depois e avisa os administradores por e-mail. Se a Stripe falhar, nada é marcado.
+1. **Pedido** (`POST /encerramento`): marca `tenants.closure_scheduled_at` para 7 dias depois, fecha pagamentos em aberto e cancela a renovação na Stripe, e avisa os administradores por e-mail. Se a Stripe falhar, a marcação é desfeita.
 2. **Durante os 7 dias**: a loja funciona normalmente, a equipe vê um aviso no painel, e contratar ou reativar plano é recusado (409). `POST /encerramento/desistir` cancela o pedido; a renovação da assinatura **não** volta sozinha.
-3. **Fim do prazo** (`POST /webhooks/cron/close-tenants`, chamado pelo `cron.yml`): desativa a loja, encerra as assinaturas, apaga as imagens, os dados e os logins da equipe. Se algo falhar, o banco volta atrás e a próxima execução recomeça. A execução aparece com erro no GitHub Actions.
+3. **Fim do prazo** (`POST /webhooks/cron/close-tenants`, chamado pelo `cron.yml`): desativa a loja, encerra as assinaturas, apaga as imagens, os dados e os logins da equipe. Se algo falhar, a exclusão no banco é desfeita e a próxima execução recomeça; a loja continua desativada, e o que já foi cancelado na Stripe ou apagado do armazenamento não volta. A execução aparece com erro no GitHub Actions.
 
 - **Fica**: `stripe_invoices` (prazo fiscal), a linha de `tenants` sem dados (`closed_at` preenchido) e, na auditoria, só o aceite dos Termos e os registros do encerramento.
 - **Continuam existindo**: clientes com conta própria ou de outra loja e logins de equipe que também são de outra loja ou de consumidor.
