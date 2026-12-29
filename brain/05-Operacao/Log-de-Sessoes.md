@@ -16,6 +16,12 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-28 — Captação com respostas neutras e consentimento explícito
+- `captacao.service.ts`: mesma resposta para qualquer CPF (código por e-mail, telefone e avaliação) e consentimento LGPD obrigatório em todas; envio do código em segundo plano.
+- Telas: caixa de autorização no e-mail, caixa separada e opcional para SMS e avisos que valem para todos os casos (`quick-contact-capture-card.tsx`, `nfc-review-form.tsx`).
+- Produção conferida: nenhum cliente com `sms_opt_in` ligado, nada a corrigir nos dados. Sem migration.
+- Testes: `cpf-privacy-and-consent.test.ts`, `captacao-bonus.test.ts`.
+
 ## 2026-12-28 — Novo cadastro do consumidor em etapas
 - Cadastro em etapas com código por e-mail e, para CPF com histórico, confirmação no caixa da loja mais antiga (`consumer-signup.service.ts`, tabela `consumer_signup_requests`, modal em Clientes).
 - Gatilho `handle_new_user` deixa de criar ou vincular perfil de consumidor (`0013`). **Migrations 0012 e 0013 aplicadas em produção**; ver [[05-Operacao/Dividas-Tecnicas-e-Auditorias]].
