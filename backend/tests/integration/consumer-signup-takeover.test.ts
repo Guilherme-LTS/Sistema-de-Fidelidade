@@ -143,6 +143,21 @@ describe("Tomada de conta por CPF no cadastro do consumidor", () => {
     }
   });
 
+  it("endereço público da loja troca letras acentuadas em vez de apagá-las", async () => {
+    const nomes = { "Café do Zé": "cafe-do-ze", "AÇAÍ & Pão": "acai-pao", "Cafe\u0301 Sol": "cafe-sol", "★★★": "loja" };
+    const ids: string[] = [];
+    try {
+      for (const [tenantName, esperado] of Object.entries(nomes)) {
+        const id = await insertAuthUser("dono@example.com", { tenantName, adminName: "Dono" });
+        ids.push(id);
+        const [loja] = await db.select({ slug: tenants.slug }).from(tenants).where(eq(tenants.id, id));
+        expect(loja.slug).toBe(`${esperado}-${id.slice(0, 8)}`);
+      }
+    } finally {
+      await db.delete(tenants).where(inArray(tenants.id, ids));
+    }
+  });
+
   it("formato antigo do cadastro, só com CPF e e-mail, não cria conta", async () => {
     const res = await post("", { name: "Atacante", cpf: VICTIM_CPF, email: "a@example.com", password: "Password123" });
     expect(res.status).toBe(400);

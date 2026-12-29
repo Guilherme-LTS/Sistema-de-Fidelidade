@@ -6,7 +6,7 @@ tags:
   - supabase
   - database
   - rls
-updated: 2026-12-26
+updated: 2026-12-29
 summary: Arquitetura completa do Supabase no Pontus — conexões 6543 vs 5432, schema de 28 tabelas (incluindo Cashback Closed-Loop `0011`), status real do RLS e buckets de storage.
 ---
 
@@ -31,7 +31,7 @@ Total de **28 tabelas** (incluindo notificações `0007`, captação/bônus `000
 ### Núcleo B2B (Restaurantes & Equipe)
 | Tabela | PK | Campos-Chave e Regras |
 | :--- | :--- | :--- |
-| `tenants` | `id` (`uuid`) | `name`, `slug` (único), `trading_name`, `document`, `phone`, `email`, endereço + `latitude`/`longitude`, `logo_url`, `regulation_notes`, `point_name` (nome customizado da moeda, ex: "Pontus"), `points_conversion_real` (default `1.00`), `loyalty_grace_period_days` (default `0`), `loyalty_expiration_days` (default `90`), **`loyalty_enabled`** (default `true`), **`cashback_enabled`** (default `false`), `business_hours` (jsonb), `social_links` (jsonb), campos de billing Stripe (`stripe_customer_id`, `stripe_subscription_id`, `subscription_status` default `'trialing'`, `subscription_current_period_end` default `now() + 14 days`). |
+| `tenants` | `id` (`uuid`) | `name`, `slug` (único; gerado no cadastro sem acentos + 8 caracteres do id, a partir da migration `0014`), `trading_name`, `document`, `phone`, `email`, endereço + `latitude`/`longitude`, `logo_url`, `regulation_notes`, `point_name` (nome customizado da moeda, ex: "Pontus"), `points_conversion_real` (default `1.00`), `loyalty_grace_period_days` (default `0`), `loyalty_expiration_days` (default `90`), **`loyalty_enabled`** (default `true`), **`cashback_enabled`** (default `false`), `business_hours` (jsonb), `social_links` (jsonb), campos de billing Stripe (`stripe_customer_id`, `stripe_subscription_id`, `subscription_status` default `'trialing'`, `subscription_current_period_end` default `now() + 14 days`). |
 | `tenant_users` | `id` (`uuid`) | Vínculo funcionário ↔ restaurante: `tenant_id` (FK cascade), `user_id` (FK `auth.users.id`), `name`, `phone`, `role` (`admin` \| `operador` \| `novato`), `is_active`, `status` (`active` \| `pending` \| `declined`), `deleted_at` (soft delete). |
 | `invitations` | `id` (`uuid`) | Convites de equipe: `tenant_id`, `email`, `role`, `token` (`uuid` único), `status` (`pending` \| `accepted` \| `expired` \| `revoked`), `expires_at`. |
 

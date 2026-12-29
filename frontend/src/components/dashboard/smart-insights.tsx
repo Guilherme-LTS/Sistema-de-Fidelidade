@@ -24,11 +24,11 @@ export function SmartInsights({ stats }: Props) {
               <h4 className="font-semibold text-primary">Insights Inteligentes</h4>
               <ul className="text-sm text-foreground/80 space-y-2 list-disc list-inside pt-2">
                 {stats.clientes.novosMes > 0 && (
-                  <li>Você cadastrou <strong>{stats.clientes.novosMes} novos clientes</strong> neste período. 
+                  <li>Você cadastrou <strong>{stats.clientes.novosMes} {stats.clientes.novosMes === 1 ? "novo cliente" : "novos clientes"}</strong> neste período.
                   {stats.clientes.crescimento > 0 ? " Isso é um ótimo crescimento!" : ""}</li>
                 )}
                 {stats.recompensas.topRecompensas && stats.recompensas.topRecompensas.length > 0 && (
-                  <li>A recompensa favorita é <strong>{stats.recompensas.topRecompensas[0].name}</strong> com {stats.recompensas.topRecompensas[0].resgates} resgates.</li>
+                  <li>A recompensa favorita é <strong>{stats.recompensas.topRecompensas[0].name}</strong> com {stats.recompensas.topRecompensas[0].resgates} {Number(stats.recompensas.topRecompensas[0].resgates) === 1 ? "resgate" : "resgates"}.</li>
                 )}
                 {stats.pontos.expirados > 0 && (
                   <li>Você teve <strong>{stats.pontos.expirados.toLocaleString("pt-BR")} pontos expirados</strong> recentemente. Tente engajar mais a sua base!</li>

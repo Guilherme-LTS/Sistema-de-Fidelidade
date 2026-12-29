@@ -80,7 +80,7 @@ export function DashboardStatsCards({ stats }: Props) {
           <div className="text-2xl font-bold">{stats.pontos.resgatados.toLocaleString("pt-BR")}</div>
           <p className="text-xs text-muted-foreground mt-1 flex flex-wrap items-center gap-1.5 break-words">
             <GrowthBadge growth={stats.pontos.resgatadosCrescimento} />
-            <span>({stats.recompensas.resgatesMes} prêmios)</span>
+            <span>({stats.recompensas.resgatesMes} {stats.recompensas.resgatesMes === 1 ? "prêmio" : "prêmios"})</span>
           </p>
         </CardContent>
       </Card>

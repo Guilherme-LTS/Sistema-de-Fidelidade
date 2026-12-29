@@ -16,7 +16,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { formatCPF, isValidCPF } from "@/lib/masks"
 import { checkPointsGlobally, checkPointsForTenant, QuickCheckGlobalResult, QuickCheckTenantResult } from "../consumer.api"
 import Link from "next/link"
-import { getPointName } from "@/lib/utils"
+import { formatPoints, getPointName } from "@/lib/utils"
 import { QuickContactCaptureCard } from "@/features/captacao/components/quick-contact-capture-card"
 
 const searchSchema = z.object({
@@ -89,7 +89,6 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
   // Se já buscou num contexto de restaurante (Tenant específico)
   if (tenantResult) {
     const tenantPointName = getPointName(tenantResult.tenant?.pointName)
-    const tenantPointNameLower = tenantPointName.toLowerCase()
     const unachievableRewards = tenantResult.rewards
       .filter(r => r.pointsCost > tenantResult.points)
       .sort((a, b) => a.pointsCost - b.pointsCost)
@@ -147,7 +146,7 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
                     </div>
                     {nextReward && (
                       <div className="text-right max-w-[120px]">
-                        <p className="text-xs text-muted-foreground">Faltam <strong className="text-foreground">{nextReward.pointsCost - tenantResult.points} {tenantPointNameLower}</strong> para:</p>
+                        <p className="text-xs text-muted-foreground">Faltam <strong className="text-foreground">{formatPoints(nextReward.pointsCost - tenantResult.points, tenantPointName)}</strong> para:</p>
                         <p className="text-xs font-semibold truncate" title={nextReward.name}>{nextReward.name}</p>
                       </div>
                     )}
@@ -161,8 +160,11 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
         {tenantResult.tenant?.loyaltyEnabled !== false && tenantResult.rewards.length > 0 && (
           <div className="space-y-3">
             <h3 className="font-semibold text-sm flex items-center gap-2">
-              <Gift className="h-4 w-4" /> Recompensas Disponíveis
+              <Gift className="h-4 w-4" /> Prêmios da loja
             </h3>
+            {tenantResult.rewards.some((reward) => tenantResult.points >= reward.pointsCost) && (
+              <p className="text-sm text-muted-foreground">Para trocar, informe seu CPF no caixa da loja.</p>
+            )}
             <div className="grid gap-2 animate-in fade-in duration-300">
               {tenantResult.rewards.map(reward => {
                 const percent = Math.min(100, Math.round((tenantResult.points / reward.pointsCost) * 100));
@@ -188,14 +190,14 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
                           {reward.name}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {reward.pointsCost} {tenantPointNameLower}
+                          {formatPoints(reward.pointsCost, tenantPointName)}
                         </p>
                       </div>
                       
                       {/* Status Status Text (Right) */}
                       <div className="text-right shrink-0">
                         <p className={`text-[11px] font-semibold ${isRedeemable ? "text-emerald-500" : "text-muted-foreground"}`}>
-                          {isRedeemable ? "Pronto para resgatar!" : `Faltam ${reward.pointsCost - tenantResult.points} ${tenantPointNameLower}`}
+                          {isRedeemable ? "Pronto para resgatar!" : `Faltam ${formatPoints(reward.pointsCost - tenantResult.points, tenantPointName)}`}
                         </p>
                       </div>
                     </div>
@@ -253,7 +255,6 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
           <div className="grid gap-3">
             {globalResult.memberships.map((membership) => {
               const membershipPointName = getPointName(membership.tenant_point_name)
-              const membershipPointNameLower = membershipPointName.toLowerCase()
               return (
               <div key={membership.tenant_id} className="p-4 bg-card border rounded-xl flex flex-col gap-3 relative group hover:border-primary/30 transition-colors shadow-sm">
                 
@@ -304,7 +305,7 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
                 {membership.has_redeemable_reward && (
                   <div className="mt-1 flex items-center gap-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-medium px-2.5 py-1 rounded-md border border-emerald-500/20 w-fit">
                     <Gift className="w-3.5 h-3.5" />
-                    Você já pode resgatar prêmios!
+                    Você já pode trocar por um prêmio! Informe seu CPF no caixa.
                   </div>
                 )}
 
@@ -338,7 +339,7 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
                       onClick={() => toggleTenant(membership.tenant_id)}
                       className="w-full text-xs h-8 text-muted-foreground hover:text-foreground transition-colors"
                     >
-                      {expandedTenants[membership.tenant_id] ? "Ocultar prêmios" : `Ver ${membership.rewards.length} prêmios disponíveis`}
+                      {expandedTenants[membership.tenant_id] ? "Ocultar prêmios" : (membership.rewards.length === 1 ? "Ver o prêmio da loja" : `Ver os ${membership.rewards.length} prêmios da loja`)}
                       <ChevronDown className={`ml-1 h-3 w-3 transition-transform ${expandedTenants[membership.tenant_id] ? "rotate-180" : ""}`} />
                     </Button>
 
@@ -370,14 +371,14 @@ export function QuickCheckPanel({ tenantSlug, onSwitchToLogin }: QuickCheckPanel
                                     {reward.name}
                                   </p>
                                   <p className="text-xs text-muted-foreground">
-                                    {reward.pointsCost} {membershipPointNameLower}
+                                    {formatPoints(reward.pointsCost, membershipPointName)}
                                   </p>
                                 </div>
                                 
                                 {/* Status Status Text (Right) */}
                                 <div className="text-right shrink-0">
                                   <p className={`text-[11px] font-semibold ${isRedeemable ? "text-emerald-500" : "text-muted-foreground"}`}>
-                                    {isRedeemable ? "Pronto para resgatar!" : `Faltam ${reward.pointsCost - membership.pontos_disponiveis} ${membershipPointNameLower}`}
+                                    {isRedeemable ? "Pronto para resgatar!" : `Faltam ${formatPoints(reward.pointsCost - membership.pontos_disponiveis, membershipPointName)}`}
                                   </p>
                                 </div>
                               </div>

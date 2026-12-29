@@ -4,7 +4,7 @@ tags:
   - pontus
   - operacao
   - changelog
-updated: 2026-12-28
+updated: 2026-12-29
 summary: Registro cronológico enxuto do que foi feito em cada sessão de desenvolvimento com IA.
 ---
 
@@ -15,6 +15,14 @@ Relacionado: [[00-INDEX]]
 > **Instrução para IA:** Ao finalizar uma implementação relevante, adicione uma entrada curta no topo desta lista com data, resumo do que mudou e arquivos principais afetados.
 
 ---
+
+## 2026-12-29 — Ensaio da loja nova
+Jornada completa em ambiente local isolado (cadastro → prêmio → pontos → saldo do cliente → resgate). Corrigido o que travava quem usa pela primeira vez:
+- Dashboard mostra três passos para o administrador até haver prêmio e 5 clientes (`primeiros-passos.tsx`).
+- Página da loja consultava todas as lojas em vez de só a dela (`fidelidade/[slug]/page.tsx`); link e QR dela agora aparecem no painel.
+- Lançamento aceita o nome do cliente; cadastro de prêmio mostra quanto o cliente precisa gastar; textos de validade, carência e nome da loja corrigidos.
+- Endereço da loja troca acentos em vez de apagá-los (`0014_record_terms_acceptance.sql`, **ainda não aplicada em produção**). Lojas existentes mantêm o endereço atual.
+- Não ensaiado: envio de foto e logo, criação da conta do cliente, pagamento. Como operador, só foi conferida a exibição do Dashboard e da tela de pontos.
 
 ## 2026-12-29 — Consentimento por loja e medição por visita
 - Cadastrar em outra loja um CPF que já consentiu não substitui mais o consentimento original; o aceite de cada loja vai para a auditoria dela (`clientes.service.ts`, teste em `cpf-privacy-and-consent.test.ts`).

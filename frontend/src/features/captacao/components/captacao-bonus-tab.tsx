@@ -1,18 +1,13 @@
 "use client"
 
-import { useRef, useState, useSyncExternalStore } from "react"
-import { QRCodeCanvas } from "qrcode.react"
+import { useState, useSyncExternalStore } from "react"
 import {
   Mail,
   MessageCircle,
   Star,
-  QrCode,
-  Copy,
-  Download,
   ShieldCheck,
   Save,
   Sparkles,
-  Check,
   AlertTriangle,
   RefreshCw,
   ChevronLeft,
@@ -37,6 +32,7 @@ import {
   useTenantReviews,
   useUpdateBonusConfig,
 } from "../hooks/use-captacao"
+import { QrLinkCard } from "./qr-link-card"
 import type { BonusConfig, UpdateBonusConfigPayload } from "../captacao.api"
 
 const subscribeNoop = () => () => {}
@@ -266,36 +262,10 @@ export function CaptacaoBonusTab() {
   const updateMutation = useUpdateBonusConfig(tenantId)
   const reviewsQuery = useTenantReviews(tenantId, reviewsPage, 8)
   const origin = useClientOrigin()
-  const qrWrapperRef = useRef<HTMLDivElement>(null)
-  const [copied, setCopied] = useState(false)
 
   const tenantSlug = configQuery.data?.tenantSlug
-  const reviewUrl = tenantSlug ? `${origin}/fidelidade/${tenantSlug}/avaliar` : ""
-
-  const handleCopyLink = async () => {
-    if (!reviewUrl) return
-    try {
-      await navigator.clipboard.writeText(reviewUrl)
-      setCopied(true)
-      toast.success("Link da página de avaliação copiado! Pronto para gravar na Tag NFC.")
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      toast.error("Não foi possível copiar o link automaticamente.")
-    }
-  }
-
-  const handleDownloadQr = () => {
-    const canvas = qrWrapperRef.current?.querySelector("canvas")
-    if (!canvas) {
-      toast.error("QR Code ainda não disponível para download.")
-      return
-    }
-    const pngUrl = canvas.toDataURL("image/png")
-    const link = document.createElement("a")
-    link.href = pngUrl
-    link.download = `qrcode-avaliacao-${tenantSlug || "pontus"}.png`
-    link.click()
-  }
+  const storeUrl = tenantSlug ? `${origin}/fidelidade/${tenantSlug}` : ""
+  const reviewUrl = storeUrl ? `${storeUrl}/avaliar` : ""
 
   if (configQuery.isError) {
     return (
@@ -353,57 +323,24 @@ export function CaptacaoBonusTab() {
           </CardContent>
         </Card>
 
-        {/* QR Code & Link NFC da Mesa */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <QrCode className="w-5 h-5 text-primary" />
-              Display de Mesa (QR / NFC)
-            </CardTitle>
-            <CardDescription>
-              Imprima o QR Code para o display da mesa ou grave o link em uma tag NFC.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {reviewUrl ? (
-              <>
-                <div
-                  ref={qrWrapperRef}
-                  className="mx-auto w-fit rounded-xl border bg-white p-4 shadow-sm"
-                >
-                  <QRCodeCanvas
-                    value={reviewUrl}
-                    size={176}
-                    bgColor="#FFFFFF"
-                    fgColor="#0D1F16"
-                    level="M"
-                  />
-                </div>
-                <div className="rounded-lg bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground break-all font-mono border">
-                  {reviewUrl}
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Button type="button" variant="outline" onClick={handleCopyLink}>
-                    {copied ? (
-                      <Check className="w-4 h-4 mr-2 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-4 h-4 mr-2" />
-                    )}
-                    {copied ? "Link copiado!" : "Copiar Link (para Tag NFC)"}
-                  </Button>
-                  <Button type="button" onClick={handleDownloadQr} className="bg-primary text-white">
-                    <Download className="w-4 h-4 mr-2" />
-                    Baixar PNG do QR Code
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Defina os dados do restaurante na aba &quot;Restaurante&quot; para gerar o link público.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+        <div className="order-first space-y-6 lg:order-none">
+          <QrLinkCard
+            title="Página da sua loja"
+            description="É aqui que o cliente vê o saldo e os prêmios. Envie o link ou deixe o QR Code no balcão."
+            url={storeUrl}
+            copyLabel="Copiar link"
+            copiedMessage="Link da página da sua loja copiado!"
+            downloadName={`qrcode-pontos-${tenantSlug || "pontus"}.png`}
+          />
+          <QrLinkCard
+            title="Avaliação na mesa (QR / NFC)"
+            description="Imprima o QR Code para o display da mesa ou grave o link em uma tag NFC."
+            url={reviewUrl}
+            copyLabel="Copiar Link (para Tag NFC)"
+            copiedMessage="Link da página de avaliação copiado! Pronto para gravar na Tag NFC."
+            downloadName={`qrcode-avaliacao-${tenantSlug || "pontus"}.png`}
+          />
+        </div>
       </div>
 
       {/* Avaliações Recebidas */}

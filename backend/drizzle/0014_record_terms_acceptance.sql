@@ -1,4 +1,6 @@
 -- Migration 0014: grava na auditoria o aceite dos Termos no cadastro da loja
+-- e mantém as letras acentuadas no endereço público ("Café do Zé" vira cafe-do-ze, não caf-do-z).
+-- Lojas já cadastradas não mudam de endereço: há QR Codes impressos apontando para ele.
 -- ORDEM: depois da 0013. Pode ser aplicada antes ou depois do frontend: sem termsVersion, nada muda.
 
 CREATE OR REPLACE FUNCTION public.handle_new_user()
@@ -20,10 +22,15 @@ BEGIN
 
   -- FLOW 1: B2B Signup (Restaurant Owner)
   IF v_tenant_name IS NOT NULL THEN
-    -- Generate slug: replace non-alphanumeric with hyphens, trim, and append 8 chars of id
-    v_slug := lower(regexp_replace(v_tenant_name, '[^a-zA-Z0-9]+', '-', 'g'));
+    -- Generate slug: strip accents, replace non-alphanumeric with hyphens, trim, and append 8 chars of id
+    v_slug := translate(
+      lower(normalize(v_tenant_name, NFC)),
+      'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ',
+      'aaaaaeeeeiiiiooooouuuucnaaaaaeeeeiiiiooooouuuucn'
+    );
+    v_slug := regexp_replace(v_slug, '[^a-z0-9]+', '-', 'g');
     v_slug := regexp_replace(v_slug, '^-|-$', '', 'g');
-    v_slug := v_slug || '-' || substring(NEW.id::text from 1 for 8);
+    v_slug := coalesce(nullif(v_slug, ''), 'loja') || '-' || substring(NEW.id::text from 1 for 8);
 
     -- Insert into tenants
     INSERT INTO public.tenants (id, name, slug, document, phone, email)

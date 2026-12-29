@@ -9,7 +9,7 @@ import { limparCpf, buscarClientePorCpf, Cliente } from "@/features/clientes/cli
 import { isValidCpf, applyCpfMask } from "@/lib/validators/cpf"
 import { useFidelidadeConfig } from "@/features/configuracoes/hooks/use-configuracoes"
 import { useAuth } from "@/lib/auth/auth-context"
-import { getPointName } from "@/lib/utils"
+import { formatPoints, getPointName } from "@/lib/utils"
 
 import {
   Card,
@@ -51,6 +51,7 @@ const finalFormSchema = z.object({
   document: z.string().refine((val) => isValidCpf(val), {
     message: "CPF inválido.",
   }),
+  nome: z.string().trim().max(120, "Máximo 120 caracteres.").optional(),
   valorFormatado: z.string().min(4, "Informe um valor válido."),
   lgpdConsentimento: z.boolean().optional(),
   isNewCustomer: z.boolean().default(false),
@@ -80,6 +81,7 @@ export function LancamentoPontosForm() {
     resolver: zodResolver(finalFormSchema),
     defaultValues: {
       document: "",
+      nome: "",
       valorFormatado: "",
       lgpdConsentimento: false,
       isNewCustomer: false,
@@ -125,6 +127,7 @@ export function LancamentoPontosForm() {
     const input = {
       document: limparCpf(values.document),
       valor: valorReal,
+      nome: values.isNewCustomer && values.nome ? values.nome : undefined,
       lgpdConsentimento: values.isNewCustomer ? values.lgpdConsentimento : undefined,
     }
 
@@ -132,7 +135,7 @@ export function LancamentoPontosForm() {
       onSuccess: (data) => {
         setSuccessData({
           pontos: data.pontosGanhos,
-          cliente: data.cliente.nome || data.cliente.document,
+          cliente: data.cliente.nome || `CPF ${applyCpfMask(data.cliente.document)}`,
         })
         form.reset()
         setFoundCustomer(null)
@@ -162,9 +165,9 @@ export function LancamentoPontosForm() {
             <div className="h-16 w-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mb-4">
               <CheckCircle2 className="h-8 w-8" />
             </div>
-            <h3 className="text-2xl font-bold text-foreground mb-2">+{successData.pontos} {pointName}</h3>
+            <h3 className="text-2xl font-bold text-foreground mb-2">+{formatPoints(successData.pontos, pointName)}</h3>
             <p className="text-muted-foreground max-w-md">
-              Os {pointName.toLowerCase()} foram creditados com sucesso na conta de <strong className="text-foreground">{successData.cliente}</strong>.
+              Saldo atualizado na conta de <strong className="text-foreground">{successData.cliente}</strong>.
             </p>
             <Button onClick={handleReset} className="mt-6" variant="outline">
               Fazer novo lançamento
@@ -221,8 +224,24 @@ export function LancamentoPontosForm() {
                   <div className="space-y-4 pt-4 border-t border-border animate-fade-in">
                     <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                       <User className="h-4 w-4" />
-                      Cliente Novo - Autorização Necessária
+                      Primeira compra deste cliente na sua loja
                     </p>
+                    <FormField
+                      control={form.control}
+                      name="nome"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Nome do cliente (opcional)</FormLabel>
+                          <FormControl>
+                            <Input placeholder="Ex.: Maria Souza" autoComplete="off" {...field} />
+                          </FormControl>
+                          <FormDescription>
+                            Ajuda a reconhecer o cliente. Se ele já usa o Pontus, vale o nome que ele cadastrou.
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
                     <FormField
                       control={form.control}
                       name="lgpdConsentimento"
@@ -239,7 +258,7 @@ export function LancamentoPontosForm() {
                               Consentimento de Uso de Dados (LGPD)
                             </FormLabel>
                             <FormDescription>
-                              O cliente autoriza o armazenamento do CPF e nome para participação no programa de fidelidade.
+                              Pergunte ao cliente. Marque se ele autorizar guardar o CPF e o nome para participar do programa de fidelidade.
                             </FormDescription>
                             <FormMessage />
                           </div>
@@ -269,7 +288,7 @@ export function LancamentoPontosForm() {
                             />
                           </FormControl>
                           <FormDescription>
-                            Cada R$ {conversionRule.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} em compras equivale a 1 {pointName.toLowerCase()}.
+                            Cada R$ {conversionRule.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} em compras equivale a {formatPoints(1, pointName)}.
                           </FormDescription>
                           <FormMessage />
                         </FormItem>

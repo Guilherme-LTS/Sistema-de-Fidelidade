@@ -7,7 +7,7 @@ import * as z from "zod"
 import { Save } from "lucide-react"
 
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card"
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -212,10 +212,11 @@ export function PerfilRestauranteTab() {
                   name="name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Razão Social <span className="text-destructive">*</span></FormLabel>
+                      <FormLabel>Nome do Estabelecimento <span className="text-destructive">*</span></FormLabel>
                       <FormControl>
-                        <Input placeholder="Empresa Exemplo Ltda" {...field} />
+                        <Input placeholder="Ex.: Café da Praça" {...field} />
                       </FormControl>
+                      <FormDescription>É o nome que seus clientes veem.</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -229,6 +230,7 @@ export function PerfilRestauranteTab() {
                       <FormControl>
                         <Input placeholder="Opcional" {...field} />
                       </FormControl>
+                      <FormDescription>Só para o seu controle, não aparece para os clientes.</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}

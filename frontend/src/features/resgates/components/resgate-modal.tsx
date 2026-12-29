@@ -27,7 +27,10 @@ const resgateSchema = z.object({
 type ResgateForm = z.infer<typeof resgateSchema>
 
 import { useAuth } from "@/lib/auth/auth-context"
-import { getPointName } from "@/lib/utils"
+import { formatPoints, getPointName } from "@/lib/utils"
+import { formatCPF } from "@/lib/masks"
+import { routes } from "@/config/routes"
+import Link from "next/link"
 
 interface ResgateModalProps {
   document: string
@@ -37,7 +40,6 @@ interface ResgateModalProps {
 export function ResgateModal({ document, pontosDisponiveis }: ResgateModalProps) {
   const { user } = useAuth()
   const pointName = getPointName(user?.point_name)
-  const pointNameLower = pointName.toLowerCase()
   const [isOpen, setIsOpen] = useState(false)
   const { recompensas, isLoading } = useRecompensas()
   const { resgatar } = useResgates()
@@ -60,10 +62,10 @@ export function ResgateModal({ document, pontosDisponiveis }: ResgateModalProps)
           toast.success("Resgate realizado com sucesso!", {
             description: (
               <div className="mt-2 space-y-1">
-                <p><strong>Cliente:</strong> {data.cliente.nome}</p>
+                <p><strong>Cliente:</strong> {data.cliente.nome || `CPF ${formatCPF(document)}`}</p>
                 <p><strong>Prêmio:</strong> {data.recompensa.name}</p>
                 <p><strong>{pointName} utilizados:</strong> {data.recompensa.pointsCost}</p>
-                <p><strong>Saldo restante:</strong> {saldoRestante} {pointNameLower}</p>
+                <p><strong>Saldo restante:</strong> {formatPoints(saldoRestante, pointName)}</p>
               </div>
             ),
             duration: 5000,
@@ -89,7 +91,7 @@ export function ResgateModal({ document, pontosDisponiveis }: ResgateModalProps)
           <DialogDescription>
             Escolha o prêmio que o cliente deseja resgatar.
             <br />
-            Saldo disponível: <strong className="text-emerald-600">{pontosDisponiveis} {pointNameLower}</strong>
+            Saldo disponível: <strong className="text-emerald-600">{formatPoints(pontosDisponiveis, pointName)}</strong>
           </DialogDescription>
         </DialogHeader>
         
@@ -97,7 +99,14 @@ export function ResgateModal({ document, pontosDisponiveis }: ResgateModalProps)
           {isLoading ? (
             <p className="text-center text-sm text-muted-foreground">Carregando catálogo...</p>
           ) : recompensasAtivas.length === 0 ? (
-            <p className="text-center text-sm text-muted-foreground">Nenhum prêmio ativo no momento.</p>
+            <p className="text-center text-sm text-muted-foreground">
+              Nenhum prêmio ativo no momento.{" "}
+              {user?.role === "admin" && (
+                <Link href={routes.admin.recompensas} className="font-medium text-primary underline underline-offset-4">
+                  Cadastrar prêmio
+                </Link>
+              )}
+            </p>
           ) : (
             recompensasAtivas.map(r => {
               const podePagar = pontosDisponiveis >= r.pointsCost
@@ -119,7 +128,7 @@ export function ResgateModal({ document, pontosDisponiveis }: ResgateModalProps)
                       <p className="text-xs text-muted-foreground">{r.description || "Sem descrição"}</p>
                     </div>
                     <div className={`font-bold text-sm ${isSelected ? "text-primary" : "text-muted-foreground"}`}>
-                      {r.pointsCost} {pointNameLower}
+                      {formatPoints(r.pointsCost, pointName)}
                     </div>
                   </div>
                 </div>
