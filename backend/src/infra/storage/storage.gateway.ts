@@ -29,6 +29,20 @@ export class StorageGateway {
     }
     return data;
   }
+
+  /** Apaga todos os arquivos de uma pasta. Pasta vazia ou inexistente não é erro. */
+  async removeFolder(bucket: string, folder: string) {
+    const pasta = this.client.storage.from(bucket);
+    for (;;) {
+      const { data, error } = await pasta.list(folder, { limit: 100 });
+      if (error) throw error;
+      if (data.length === 0) return;
+      const { data: removidos, error: erroAoRemover } = await pasta.remove(data.map((f) => `${folder}/${f.name}`));
+      if (erroAoRemover) throw erroAoRemover;
+      // Sem este limite, um arquivo que o servidor não apaga prenderia a rotina para sempre.
+      if (removidos.length === 0) throw new Error(`Não foi possível apagar os arquivos de ${bucket}.`);
+    }
+  }
 }
 
 export const storageGateway = new StorageGateway();

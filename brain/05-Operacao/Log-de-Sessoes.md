@@ -16,12 +16,18 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-29 — Encerramento da conta da loja
+- O admin encerra a conta no painel, com 7 dias para desistir (prazo escolhido pelo fundador), e baixa cópia dos dados em CSV. Regras em [[03-Regras-de-Negocio/Auth-B2B-vs-B2C-e-Roles]].
+- **Aplique a migration `0015` em produção antes do deploy do backend**: ele já lê as colunas novas.
+- Termos e Privacidade descrevem o novo caminho; `TERMOS_VERSAO` passa a `2026-12-29.2`.
+- Ensaiado com Supabase local de ponta a ponta. A chamada à Stripe só foi testada com simulação.
+- Falta: cópia dos dados para pedidos de acesso do **cliente** (15 dias), que hoje é manual.
+
 ## 2026-12-29 — Exclusão de dados do cliente (LGPD)
 - A loja (admin) exclui um cliente dela; o cliente exclui a própria conta em Meu Perfil. Regras em [[03-Regras-de-Negocio/Auth-B2B-vs-B2C-e-Roles]].
 - Sem migration. Em produção, `transactions` e `redemptions` não apagam em cascata com `customers`; por isso a rotina anonimiza o vínculo em vez de apagá-lo.
 - Lista de clientes e limite do plano passam a ignorar clientes excluídos.
 - Testes: `cpf-privacy-and-consent` e `consumer-signup-takeover` dividiam o mesmo CPF fictício e falhavam às vezes. Cada arquivo de teste deve usar CPFs só seus.
-- Falta: encerramento da conta da **loja** e cópia dos dados para pedidos de acesso (15 dias), que hoje são manuais.
 
 ## 2026-12-29 — Publicação do site novo e dos textos legais
 - O fundador confirmou a revisão do advogado e o uso do próprio CNPJ para vender software.

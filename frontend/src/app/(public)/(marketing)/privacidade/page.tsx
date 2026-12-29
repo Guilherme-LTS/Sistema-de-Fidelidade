@@ -213,7 +213,10 @@ const secoes: LegalSection[] = [
           </li>
           <li>Cobranças e documentos fiscais: guardados pelo prazo da lei, em geral 5 anos.</li>
         </ul>
-        <p>Quando um estabelecimento pede o encerramento da conta, apagamos os dados do programa dele do mesmo jeito.</p>
+        <p>
+          Quando um estabelecimento encerra a conta, os dados do programa dele são apagados 7 dias depois do pedido, com as mesmas exceções.
+          Quem participa de outro estabelecimento ou tem conta própria no Pontus continua com ela.
+        </p>
       </>
     ),
   },

@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { requireAuth } from "../../shared/security/require-auth.js";
 import { requireRole } from "../../shared/security/require-role.js";
 import { successResponse } from "../../shared/http/response.js";
-import { stripeService } from "./stripe.service.js";
+import { impedirDuranteEncerramento, stripeService } from "./stripe.service.js";
 import { db } from "../../infra/database/db.js";
 import { tenants, stripeWebhookEvents, stripeInvoices } from "../../infra/database/schema.js";
 import { eq } from "drizzle-orm";
@@ -10,6 +10,11 @@ import { AppError } from "../../shared/errors/app-error.js";
 import { env } from "../../config/env.js";
 import Stripe from "stripe";
 import { planLimitService } from "./plan-limit.service.js";
+
+/** Recusa cedo; o serviço confere de novo com a linha da loja travada. */
+async function recusarSeEncerrando(request: FastifyRequest) {
+  impedirDuranteEncerramento(request.user?.closureScheduledAt);
+}
 
 export async function billingRoutes(app: FastifyInstance) {
   // Sobrescreve o parser de JSON nesta rota/plugin para capturar o raw body (Buffer) necessário para a assinatura do Stripe Webhook
@@ -34,7 +39,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post(
     "/checkout",
     {
-      preHandler: [requireAuth, requireRole(["admin"])],
+      preHandler: [requireAuth, requireRole(["admin"]), recusarSeEncerrando],
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user!;
@@ -171,7 +176,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post(
     "/change-plan",
     {
-      preHandler: [requireAuth, requireRole(["admin"])],
+      preHandler: [requireAuth, requireRole(["admin"]), recusarSeEncerrando],
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user!;
@@ -222,7 +227,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post(
     "/resume",
     {
-      preHandler: [requireAuth, requireRole(["admin"])],
+      preHandler: [requireAuth, requireRole(["admin"]), recusarSeEncerrando],
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user!;

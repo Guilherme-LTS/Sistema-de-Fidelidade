@@ -21,6 +21,7 @@ export type AuthenticatedUser = {
   trialOnboardingShown?: boolean;
   loyaltyEnabled?: boolean;
   cashbackEnabled?: boolean;
+  closureScheduledAt?: string | null;
 };
 
 // Declaração para estender o FastifyRequest com a propriedade do usuário autenticado
@@ -142,5 +143,6 @@ export async function requireAuth(request: FastifyRequest, _reply: FastifyReply)
     trialOnboardingShown: tenantUserRecord.tenant?.trialOnboardingShown ?? false,
     loyaltyEnabled: tenantUserRecord.tenant?.loyaltyEnabled ?? true,
     cashbackEnabled: tenantUserRecord.tenant?.cashbackEnabled ?? false,
+    closureScheduledAt: tenantUserRecord.tenant?.closureScheduledAt ?? null,
   };
 }

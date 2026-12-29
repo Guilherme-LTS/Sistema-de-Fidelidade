@@ -158,8 +158,8 @@ const secoes: LegalSection[] = [
           <li>Mostrar, quando você pedir, as informações necessárias para comprovar que cumprimos estas regras.</li>
         </ul>
         <p>
-          Ao pedir o encerramento da conta, você pode pedir também uma cópia desses dados em planilha. Entregamos a cópia antes de apagá-los.
-          Depois nós os apagamos, no prazo e com as exceções da Política de Privacidade.
+          Você pode baixar uma cópia desses dados em planilha a qualquer momento, em Configurações. Faça isso antes de encerrar a conta: no fim
+          do prazo de encerramento nós os apagamos, com as exceções da Política de Privacidade.
         </p>
       </>
     ),
@@ -229,7 +229,10 @@ const secoes: LegalSection[] = [
           e-mail o motivo e damos prazo para corrigir, exceto em caso de fraude, risco à segurança ou ordem legal.
         </p>
         <p>
-          Você pode pedir o encerramento da sua conta pelo e-mail <Dado campo="emailContato" nome="e-mail de contato" />.
+          Quem administra a conta pode encerrá-la no painel, em Configurações, ou pedir pelo e-mail{" "}
+          <Dado campo="emailContato" nome="e-mail de contato" />. Os dados são apagados 7 dias depois do pedido. Até lá, a conta funciona
+          normalmente e você pode desistir; depois, não dá para recuperar. Com o pedido, a renovação da assinatura é cancelada, e o período já
+          pago que sobrar segue a regra de reembolso destes termos.
         </p>
         <p>
           O saldo dos clientes é um compromisso do seu estabelecimento. Antes de encerrar o programa, avise seus clientes e dê um prazo razoável

@@ -40,6 +40,8 @@ export const tenants = pgTable("tenants", {
   subscriptionCurrentPeriodEnd: timestamp("subscription_current_period_end", { withTimezone: true, mode: "string" }).default(sql`(now() + interval '14 days')`),
   cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false).notNull(),
   trialOnboardingShown: boolean("trial_onboarding_shown").default(false).notNull(),
+  closureScheduledAt: timestamp("closure_scheduled_at", { withTimezone: true, mode: "string" }),
+  closedAt: timestamp("closed_at", { withTimezone: true, mode: "string" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow(),
 });

@@ -26,6 +26,23 @@ jobs:
             -X POST "${BACKEND_URL%/}/webhooks/cron/process-outbox" \
             -H "Authorization: Bearer ${CRON_SECRET}"
 
+  close-tenants:
+    name: Close Tenants Past the Notice Period
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /webhooks/cron/close-tenants
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$BACKEND_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Skipping close-tenants: BACKEND_URL or CRON_SECRET secret is not configured."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 60 \
+            -X POST "${BACKEND_URL%/}/webhooks/cron/close-tenants" \
+            -H "Authorization: Bearer ${CRON_SECRET}"
+
   daily-loyalty-crons:
     name: Expire Points & Notify Expiring
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 6 * * *'

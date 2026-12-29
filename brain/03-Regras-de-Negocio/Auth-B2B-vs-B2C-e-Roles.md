@@ -74,6 +74,18 @@ Rotina em `clientes/exclusao-dados.service.ts`. Vale na hora e não tem volta.
 - **Coluna nova com dado de cliente?** Trate na rotina. O teste `exclusao-dados.test.ts` falha até ela ser incluída na lista. Vale para `orders.customer_document_snapshot`, do PDV.
 - **Log do Supabase Auth** (`auth.audit_log_entries`): guarda o e-mail mesmo depois de apagar o login. Em produção está vazio (29/12/2026). Se for ligado, inclua a limpeza na rotina.
 
+### Encerramento da conta da loja
+Módulo `encerramento`. Só `admin`, em Configurações → Perfil do Estabelecimento, com senha e nome da loja.
+
+1. **Pedido** (`POST /encerramento`): marca `tenants.closure_scheduled_at` para 7 dias depois, fecha pagamentos em aberto e cancela a renovação na Stripe, e avisa os administradores por e-mail. Se a Stripe falhar, a marcação é desfeita.
+2. **Durante os 7 dias**: a loja funciona normalmente, a equipe vê um aviso no painel, e contratar ou reativar plano é recusado (409). `POST /encerramento/desistir` cancela o pedido; a renovação da assinatura **não** volta sozinha.
+3. **Fim do prazo** (`POST /webhooks/cron/close-tenants`, chamado pelo `cron.yml`): desativa a loja, encerra as assinaturas, apaga as imagens, os dados e os logins da equipe. Se algo falhar, a exclusão no banco é desfeita e a próxima execução recomeça; a loja continua desativada, e o que já foi cancelado na Stripe ou apagado do armazenamento não volta. A execução aparece com erro no GitHub Actions.
+
+- **Fica**: `stripe_invoices` (prazo fiscal), a linha de `tenants` sem dados (`closed_at` preenchido) e, na auditoria, só o aceite dos Termos e os registros do encerramento.
+- **Continuam existindo**: clientes com conta própria ou de outra loja e logins de equipe que também são de outra loja ou de consumidor.
+- **Tabela nova com `tenant_id`** é apagada sem mexer no código. **Tabela filha sem `tenant_id`** precisa de exclusão em cascata. **Coluna nova em `tenants`** é esvaziada se aceitar nulo; senão, o teste `encerramento-loja.test.ts` falha até ela ser tratada.
+- **Cópia dos dados** (`GET /encerramento/copia/:tipo`): cinco planilhas CSV, disponíveis a qualquer momento, mesmo sem assinatura ativa.
+
 ---
 
 ## 2. Roles B2B (`tenant_users.role`)

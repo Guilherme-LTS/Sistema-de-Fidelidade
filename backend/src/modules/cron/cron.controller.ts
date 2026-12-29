@@ -7,6 +7,7 @@ import { sql, lt, and, gt, eq } from "drizzle-orm";
 import { env } from "../../config/env.js";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
 import { outboxService } from "../notificacoes/outbox.service.js";
+import { encerramentoService } from "../encerramento/encerramento.service.js";
 import { cashbackService } from "../cashback/cashback.service.js";
 
 function verifyBearerSecret(authHeader: string | undefined, expectedSecret: string | undefined): boolean {
@@ -151,6 +152,20 @@ export const cronController = {
       request.log.error(error);
       return reply.status(500).send(errorResponse("Erro interno ao processar avisos de expiração", "INTERNAL_ERROR"));
     }
+  },
+
+  async closeTenants(request: FastifyRequest, reply: FastifyReply) {
+    const cronSecret = process.env.CRON_SECRET || env.CRON_SECRET;
+    if (!verifyBearerSecret(request.headers.authorization, cronSecret)) {
+      return reply.status(401).send(errorResponse("Acesso negado ao webhook de Cron", "UNAUTHORIZED"));
+    }
+
+    const stats = await encerramentoService.executarVencidos();
+    // Falhar aqui deixa a execução agendada vermelha, que é como o problema é percebido.
+    if (stats.failed > 0) {
+      return reply.status(500).send(errorResponse("Uma ou mais lojas não puderam ser encerradas.", "INTERNAL_ERROR"));
+    }
+    return successResponse(stats, "Encerramentos processados com sucesso.");
   },
 
   async processOutbox(request: FastifyRequest, reply: FastifyReply) {

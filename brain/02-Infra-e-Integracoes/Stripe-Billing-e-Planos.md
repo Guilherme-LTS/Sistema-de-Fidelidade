@@ -50,6 +50,7 @@ Todo restaurante (`tenant`) nasce automaticamente em **Trial de 14 dias**:
 - **Troca de ciclo (`POST /billing/change-plan`)**: Alterna entre Mensal e Anual. Se a assinatura estiver em `trialing`, usa `proration_behavior: "none"` para evitar cobrança imediata durante o período grátis.
 - **Cancelamento (`POST /billing/cancel`)**: Define `cancel_at_period_end: true` na Stripe (o restaurante continua com acesso até o fim do ciclo pago).
 - **Retomada (`POST /billing/resume`)**: Reverte `cancel_at_period_end: false` antes do término do período.
+- **Encerramento da conta**: com `closure_scheduled_at` preenchido, `/checkout`, `/change-plan` e `/resume` respondem 409. No fim do prazo, `cancelAllSubscriptionsNow` encerra tudo que o cliente tiver na Stripe, sem cobrança final.
 - **Portal de Faturamento (`POST /billing/portal`)**: Gera sessão do Stripe Billing Portal para troca de cartão e download de faturas.
 
 ---

@@ -3,8 +3,15 @@ import { env } from "../../config/env.js";
 import { db } from "../../infra/database/db.js";
 import { tenants, stripeInvoices } from "../../infra/database/schema.js";
 import { eq, sql } from "drizzle-orm";
-import { AppError } from "../../shared/errors/app-error.js";
+import { AppError, ConflictError } from "../../shared/errors/app-error.js";
 import { planLimitService } from "./plan-limit.service.js";
+
+/** Com o encerramento marcado, contratar ou religar a renovação geraria cobrança por uma conta que vai sumir. */
+export function impedirDuranteEncerramento(closureScheduledAt: string | null | undefined) {
+  if (closureScheduledAt) {
+    throw new ConflictError("O encerramento desta conta está marcado. Cancele o encerramento em Configurações antes de assinar.");
+  }
+}
 
 class StripeService {
   private stripe: Stripe | null = null;
@@ -140,6 +147,7 @@ class StripeService {
     const tenant = await dbClient.query.tenants.findFirst({
       where: eq(tenants.id, tenantId),
     });
+    impedirDuranteEncerramento(tenant?.closureScheduledAt);
 
     // Cancelar assinaturas incomplete anteriores para evitar conflitos e lixo na Stripe
     const incompleteSubs = allSubs.data.filter((sub) => sub.status === "incomplete");
@@ -678,6 +686,7 @@ class StripeService {
       if (!tenant || !tenant.stripeSubscriptionId) {
         throw new AppError("Nenhuma assinatura ativa encontrada para este estabelecimento.", 404);
       }
+      impedirDuranteEncerramento(tenant.closureScheduledAt);
 
       const subscription = await stripe.subscriptions.retrieve(tenant.stripeSubscriptionId);
 
@@ -785,6 +794,42 @@ class StripeService {
   }
 
   /**
+   * Fecha páginas de pagamento ainda abertas e tira a renovação de toda assinatura viva do cliente. Consulta a Stripe
+   * para alcançar também um pagamento concluído agora, cujo webhook ainda não chegou.
+   */
+  async stopFutureCharges(customerId: string): Promise<void> {
+    const stripe = this.getStripe();
+    try {
+      for await (const session of stripe.checkout.sessions.list({ customer: customerId, status: "open", limit: 100 })) {
+        await stripe.checkout.sessions.expire(session.id);
+      }
+      for await (const subscription of stripe.subscriptions.list({ customer: customerId, limit: 100 })) {
+        const viva = ["active", "trialing", "past_due", "unpaid"].includes(subscription.status);
+        if (viva && !subscription.cancel_at_period_end) {
+          await stripe.subscriptions.update(subscription.id, { cancel_at_period_end: true });
+        }
+      }
+    } catch (err) {
+      if ((err as { code?: string }).code !== "resource_missing") throw err;
+    }
+  }
+
+  /**
+   * Encerra na hora toda assinatura do cliente, sem gerar nova cobrança. Consulta a Stripe em vez do banco local
+   * para alcançar também uma assinatura cujo webhook ainda não chegou.
+   */
+  async cancelAllSubscriptionsNow(customerId: string): Promise<void> {
+    const stripe = this.getStripe();
+    try {
+      for await (const subscription of stripe.subscriptions.list({ customer: customerId, limit: 100 })) {
+        await stripe.subscriptions.cancel(subscription.id, { invoice_now: false, prorate: false });
+      }
+    } catch (err) {
+      if ((err as { code?: string }).code !== "resource_missing") throw err;
+    }
+  }
+
+  /**
    * Cancela uma assinatura duplicada imediatamente com reembolso (prorated).
    * Utilizado pelo Webhook para proteção contra múltiplas assinaturas.
    */
@@ -817,6 +862,7 @@ class StripeService {
       if (!tenant || !tenant.stripeSubscriptionId) {
         throw new AppError("Nenhuma assinatura ativa encontrada para reativação.", 404);
       }
+      impedirDuranteEncerramento(tenant.closureScheduledAt);
 
       const updatedSub = await stripe.subscriptions.update(tenant.stripeSubscriptionId, {
         cancel_at_period_end: false,
