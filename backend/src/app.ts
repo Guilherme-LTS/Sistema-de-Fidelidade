@@ -6,11 +6,13 @@ import { encerramentoRoutes } from "./modules/encerramento/encerramento.routes.j
 import { corsConfig } from "./config/cors.js";
 import { AppError } from "./shared/errors/app-error.js";
 import { setupErrorHandler } from "./shared/errors/error-handler.js";
+import { connectionKey, isTrustedProxy } from "./shared/http/client-ip.js";
 import { successResponse } from "./shared/http/response.js";
 
 export const app = fastify({
   logger: false, // Usamos nosso logger customizado infra/logger para controle total
-  trustProxy: true, // Necessário atrás do proxy Cloudflare + Render para request.ip real (rate limit, auditoria, LGPD)
+  // request.ip real atrás de Cloudflare + Render (rate limit, auditoria, LGPD), sem acreditar no que o visitante escreve
+  trustProxy: isTrustedProxy,
 });
 
 // Injetar cabeçalho HTTP de SEO para impedir indexação da API por robôs de busca
@@ -24,23 +26,18 @@ await app.register(cors, corsConfig);
 await app.register(rateLimit, {
   timeWindow: "1 minute",
   max: (req, key) => {
-    // Se a chave for identificada por tenant ou token autenticado, permite 300 req/min (suporta múltiplos caixas em um mesmo restaurante/IP)
-    if (key.startsWith("tenant:") || key.startsWith("auth:")) {
+    // Painel e área logada: 300 req/min (suporta múltiplos caixas em um mesmo restaurante/IP)
+    if (key.startsWith("painel:")) {
       return 300;
     }
     return 100; // Limite para acessos anônimos por IP
   },
   keyGenerator: (req) => {
-    const tenantId = req.headers["x-tenant-id"] as string | undefined;
-    const authHeader = req.headers.authorization;
-
-    if (tenantId) {
-      return `tenant:${tenantId}:${req.ip}`;
-    }
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      return `auth:${authHeader.slice(-16)}:${req.ip}`;
-    }
-    return req.ip;
+    // Os cabeçalhos ainda não foram conferidos aqui: servem para escolher o limite, nunca para abrir um contador novo.
+    const conexao = connectionKey(req.ip);
+    const temLimiteProprio = Boolean(req.routeOptions.config.rateLimit);
+    const pareceLogado = Boolean(req.headers["x-tenant-id"] || req.headers.authorization?.startsWith("Bearer "));
+    return pareceLogado && !temLimiteProprio ? `painel:${conexao}` : conexao;
   },
   allowList: (req) => {
     // Excluir Webhooks (Stripe / Cron) e Healthcheck do rate limit global para evitar bloqueio de eventos da Stripe e monitoramento

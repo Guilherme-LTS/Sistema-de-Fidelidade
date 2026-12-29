@@ -9,12 +9,13 @@ import { normalizeBrazilianPhone } from "../captacao/otp.utils.js";
 import { exclusaoDadosService } from "../clientes/exclusao-dados.service.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { z } from "zod";
+import { connectionKey } from "../../shared/http/client-ip.js";
 
 /** Só o IP conta: a chave global usa cabeçalhos que quem chama pode trocar a cada tentativa. */
 const limiteDeSenha = {
   max: 5,
   timeWindow: "1 minute",
-  keyGenerator: (request: FastifyRequest) => `senha-consumidor:${request.ip}`,
+  keyGenerator: (request: FastifyRequest) => `senha-consumidor:${connectionKey(request.ip)}`,
 };
 
 export async function consumerRoutes(app: FastifyInstance) {

@@ -8,12 +8,13 @@ import { requireAuth } from "../../shared/security/require-auth.js";
 import { requireRole } from "../../shared/security/require-role.js";
 import { gerarCopia, TIPOS_DE_COPIA } from "./copia-dados.service.js";
 import { encerramentoService } from "./encerramento.service.js";
+import { connectionKey } from "../../shared/http/client-ip.js";
 
 /** Só o IP conta: a chave global usa cabeçalhos que quem chama pode trocar a cada tentativa. */
 const limiteDeSenha = {
   max: 5,
   timeWindow: "1 minute",
-  keyGenerator: (request: FastifyRequest) => `senha-encerramento:${request.ip}`,
+  keyGenerator: (request: FastifyRequest) => `senha-encerramento:${connectionKey(request.ip)}`,
 };
 
 const autor = (request: FastifyRequest) => ({

@@ -16,6 +16,10 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-29 — Limites de tentativas por conexão real
+- `request.ip` passou a vir de `backend/src/shared/http/client-ip.ts`; vale para limites, auditoria e consentimentos. Regras em [[01-Arquitetura/Stack-e-Ambientes]].
+- Depois de publicar, conferir em produção que duas conexões diferentes têm contadores separados.
+
 ## 2026-12-29 — Saldo por CPF só na página da loja
 - Decisão do fundador: sem senha, a pessoa vê só o saldo da loja em que está. A consulta geral (`/public/consumer/quick-check`) foi removida, e `/acesso` abre no login.
 - Regras em [[03-Regras-de-Negocio/Auth-B2B-vs-B2C-e-Roles]]. Privacidade atualizada; os Termos não mudaram. Sem migration.
