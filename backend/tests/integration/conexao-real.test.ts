@@ -77,6 +77,11 @@ describe("identificação da conexão real", () => {
     for (const ip of ["8.8.8.8", "104.28.0.1", "2001:db8::1", "lixo", ""]) expect(isTrustedProxy(ip)).toBe(false);
     expect(connectionKey("2001:db8:1:2:3:4:5:6")).toBe("2001:db8:1:2::/64");
     expect(connectionKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
-    expect(connectionKey("::ffff:198.51.100.1")).toBe("198.51.100.1");
+    for (const ip of ["::ffff:198.51.100.1", "::ffff:c633:6401", "0:0:0:0:0:FFFF:c633:6401", "198.51.100.1"]) {
+      expect(connectionKey(ip)).toBe("198.51.100.1");
+    }
+    expect(isTrustedProxy("::ffff:a00:1")).toBe(true);
+    expect(connectionKey("2001:0DB8:0001:0002::1")).toBe("2001:db8:1:2::/64");
+    expect(connectionKey("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
   });
 });
