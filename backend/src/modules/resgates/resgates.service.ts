@@ -1,6 +1,7 @@
+import { lockActiveCustomer } from "../../shared/customer-lock.js";
 import { eq, and, asc, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
-import { rewards, redemptions, transactions, customers, redemptionItems } from "../../infra/database/schema.js";
+import { rewards, redemptions, transactions, redemptionItems } from "../../infra/database/schema.js";
 import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
 import { clientesService } from "../clientes/clientes.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
@@ -43,11 +44,7 @@ export class ResgatesService {
       }
 
       // Lock de linha no customer — o segundo request vai bloquear aqui até o primeiro commit
-      await tx
-        .select({ id: customers.id })
-        .from(customers)
-        .where(eq(customers.id, cliente.id))
-        .for("update");
+      await lockActiveCustomer(tx, cliente.id);
 
       const saldoInfo = await clientesService.consultarSaldo(input.tenantId, input.document);
 

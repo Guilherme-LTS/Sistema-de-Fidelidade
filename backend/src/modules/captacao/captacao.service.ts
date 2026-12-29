@@ -1,3 +1,4 @@
+import { lockActiveCustomer } from "../../shared/customer-lock.js";
 import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import {
@@ -434,7 +435,7 @@ export class CaptacaoService {
     }
 
     // Lock no cliente para serializar claims concorrentes de bônus
-    await tx.execute(sql`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`);
+    await lockActiveCustomer(tx, customer.id);
 
     return { profile, customer };
   }
@@ -735,7 +736,7 @@ export class CaptacaoService {
         throw new AppError(NO_PENDING_CODE_MESSAGE, 400);
       }
 
-      await tx.execute(sql`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`);
+      await lockActiveCustomer(tx, customer.id);
 
       const [verification] = await tx
         .select()

@@ -19,6 +19,7 @@ import {
   tenantUsers,
   transactions,
 } from "../../infra/database/schema.js";
+import { CAMPOS_PESSOAIS_AUDITORIA } from "../../shared/audit.service.js";
 import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
 
 /**
@@ -27,9 +28,6 @@ import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
  */
 export const DOCUMENTO_EXCLUIDO = "EXCLUIDO";
 const NOME_EXCLUIDO = "Cliente excluído";
-
-/** Campos da auditoria que identificam a pessoa ou são texto livre digitado pela loja. */
-const CAMPOS_PESSOAIS_AUDITORIA = ["clienteNome", "clienteCpf", "email", "reason"];
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Vinculo = { id: number; tenantId: string };
@@ -307,6 +305,12 @@ export class ExclusaoDadosService {
       : await supabaseAuthGateway.admin.deleteUser(authUserId);
 
     if (error && error.status !== 404) {
+      // A resposta pode se perder depois de o login já ter sido apagado: nesse caso a exclusão tem de seguir,
+      // ou os dados voltariam para uma conta em que a pessoa não consegue mais entrar.
+      if (!usuarioDeLoja) {
+        const { error: consulta } = await supabaseAuthGateway.admin.getUserById(authUserId);
+        if (consulta?.status === 404) return;
+      }
       throw new AppError("Não foi possível concluir a exclusão agora. Nada foi apagado. Tente de novo.", 502);
     }
   }

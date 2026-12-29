@@ -1,3 +1,4 @@
+import { lockActiveCustomer } from "../../shared/customer-lock.js";
 import { and, asc, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import {
@@ -395,7 +396,7 @@ export class CashbackService {
     }
 
     // Lock exclusivo no cliente para serializar débitos/créditos concorrentes
-    await tx.execute(sql`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`);
+    await lockActiveCustomer(tx, customer.id);
 
     return { profile, customer };
   }
@@ -1228,18 +1229,6 @@ export class CashbackService {
   // Estornos Cirúrgicos (Admin Only) & Ajuste Manual
   // ---------------------------------------------------------------------------
 
-  /** Quem pediu exclusão de dados não tem mais saldo: estornar criaria crédito para ninguém. */
-  private async lockActiveCustomerInTx(tx: Pick<typeof db, "select">, customerId: number) {
-    const [customer] = await tx
-      .select({ deletedAt: customers.deletedAt })
-      .from(customers)
-      .where(eq(customers.id, customerId))
-      .for("update");
-    if (!customer || customer.deletedAt) {
-      throw new AppError("Este cliente teve os dados excluídos. Não é possível estornar.", 400);
-    }
-  }
-
   async reverseCreditLot(
     tenantId: string,
     lotId: string,
@@ -1271,7 +1260,7 @@ export class CashbackService {
         throw new AppError("Não é possível estornar um lote já expirado.", 400);
       }
 
-      await this.lockActiveCustomerInTx(tx, lot.customerId);
+      await lockActiveCustomer(tx, lot.customerId);
 
       const nowIso = new Date().toISOString();
       const clawbackCents = lot.remainingCents;
@@ -1384,7 +1373,7 @@ export class CashbackService {
         throw new ConflictError("Este resgate de cashback já foi estornado anteriormente.");
       }
 
-      await this.lockActiveCustomerInTx(tx, redemption.customerId);
+      await lockActiveCustomer(tx, redemption.customerId);
 
       const items = await tx
         .select()
@@ -1546,7 +1535,7 @@ export class CashbackService {
         throw new NotFoundError("Cliente não está vinculado a este estabelecimento.");
       }
 
-      await tx.execute(sql`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`);
+      await lockActiveCustomer(tx, customer.id);
 
       const settingsRow = await tx.query.tenantCashbackSettings.findFirst({
         where: eq(tenantCashbackSettings.tenantId, tenantId),

@@ -66,6 +66,7 @@ Rotina em `clientes/exclusao-dados.service.ts`. Vale na hora e não tem volta.
 - **Some**: nome, CPF, contatos, consentimento, avisos, códigos, comentários, motivos digitados pela loja, referências externas e os dados da pessoa em `audit_logs`.
 - **Fica, sem identificação**: valores e datas de compras e resgates e a nota das avaliações. O vínculo passa ao perfil neutro `document = 'EXCLUIDO'`, único para todos, com `customers.deleted_at` preenchido.
 - **Saldo**: pontos e cashback são encerrados como expiração. Estorno em cliente excluído é recusado.
+- **Corrida**: quem mexe em saldo chama `lockActiveCustomer` (`shared/customer-lock.ts`) dentro da transação, e `logAuditEvent` tira os dados de cliente já excluído. Fluxo novo que credita ou debita precisa fazer o mesmo.
 - **Registro**: `DELETE_CUSTOMER` na auditoria, só com o id interno e a origem (`loja` ou `cliente`).
 - **Voltar ao programa**: o mesmo CPF pode se cadastrar de novo, do zero e com novo aceite.
 - **Assinatura vencida não bloqueia** a exclusão feita pela loja (sem `requireSubscription`).

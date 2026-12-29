@@ -23,6 +23,7 @@ import { captacaoService } from "../../src/modules/captacao/captacao.service.js"
 import { cashbackService } from "../../src/modules/cashback/cashback.service.js";
 import { clientesService } from "../../src/modules/clientes/clientes.service.js";
 import { DOCUMENTO_EXCLUIDO } from "../../src/modules/clientes/exclusao-dados.service.js";
+import { logAuditEvent } from "../../src/shared/audit.service.js";
 import { transacoesService } from "../../src/modules/transacoes/transacoes.service.js";
 
 const LOJA_A = "d5d5d5d5-d5d5-4000-8000-000000000001";
@@ -95,11 +96,13 @@ function excluirNaLoja(id: number, payload: object = { document: CPF, pedidoConf
   });
 }
 
-function excluirConta() {
+/** Um IP por pedido, porque o limite de senha conta por IP. */
+function excluirConta(ip = `10.9.0.${++pedido % 250}`, headers: Record<string, string> = {}) {
   return app.inject({
     method: "POST",
     url: "/consumer/account/delete",
-    headers: auth(),
+    remoteAddress: ip,
+    headers: { ...auth(), ...headers },
     payload: { currentPassword: "senha-teste" },
   });
 }
@@ -258,6 +261,33 @@ describe("Exclusão de dados (LGPD)", () => {
       expect(lista.reviews[0]).toMatchObject({ customerFirstName: "Cliente", maskedCpf: "cadastro excluído" });
     });
 
+    it.each([
+      ["pontos", () => transacoesService.lancarPontos({ tenantId: LOJA_A, document: CPF, valor: 10 })],
+      ["cashback", () => cashbackService.manualAdjust(LOJA_A, { document: CPF, deltaCents: 100, reason: "Brinde" } as never)],
+    ])("%s lançados no instante da exclusão não criam saldo", async (_nome, lancar) => {
+      let lancamento!: Promise<unknown>;
+      await db.transaction(async (tx) => {
+        await tx.select({ id: customers.id }).from(customers).where(eq(customers.id, clienteA)).for("update");
+        // O lançamento encontra o cliente ainda ativo e fica esperando a trava
+        lancamento = lancar().then(() => "gravou", (e: Error) => e.message);
+        await new Promise((r) => setTimeout(r, 200));
+        await tx.update(customers).set({ deletedAt: new Date().toISOString() }).where(eq(customers.id, clienteA));
+      });
+      expect(await lancamento).toMatch(/dados excluídos/);
+      expect((await somaPontos(LOJA_A)).total).toBe(80);
+    });
+
+    it("registro de auditoria que chega depois da exclusão não traz os dados de volta", async () => {
+      await excluirNaLoja(clienteA);
+      await logAuditEvent({
+        tenantId: LOJA_A, action: "REDEEM_REWARD", entityType: "REDEMPTION", entityId: "1",
+        metadata: { clienteId: clienteA, clienteNome: "Zuleide Souza", clienteCpf: CPF, pontosGastos: 5 },
+      });
+      const logs = await db.select().from(auditLogs).where(eq(auditLogs.tenantId, LOJA_A));
+      const registro = logs.find((l) => l.action === "REDEEM_REWARD");
+      expect(JSON.parse(registro!.metadata!)).toEqual({ clienteId: clienteA, pontosGastos: 5 });
+    });
+
     it("o mesmo CPF pode se cadastrar de novo, do zero e com novo aceite", async () => {
       await excluirNaLoja(clienteA);
       await expect(transacoesService.lancarPontos({ tenantId: LOJA_A, document: CPF, valor: 10 })).rejects.toThrowError(/LGPD/);
@@ -294,7 +324,24 @@ describe("Exclusão de dados (LGPD)", () => {
       expect(await perfilExiste()).toBe(true);
     });
 
+    it("o limite de tentativas de senha não é contornado trocando cabeçalhos", async () => {
+      vi.spyOn(supabaseAuthGateway, "verifyPassword").mockResolvedValue(false);
+      const status: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        status.push((await excluirConta("10.8.0.1", { "x-tenant-id": `loja-${i}` })).statusCode);
+      }
+      expect(status).toEqual([400, 400, 400, 400, 400, 429]);
+    });
+
+    it("se o login já foi apagado mas a resposta se perdeu, a exclusão é concluída", async () => {
+      vi.spyOn(supabaseAuthGateway.admin, "deleteUser").mockResolvedValue({ data: {}, error: { status: 504 } } as never);
+      vi.spyOn(supabaseAuthGateway.admin, "getUserById").mockResolvedValue({ data: {}, error: { status: 404 } } as never);
+      expect((await excluirConta()).statusCode).toBe(200);
+      expect(await ondeAparece(PESSOAIS)).toEqual([]);
+    });
+
     it("se o login não puder ser apagado, nada é apagado", async () => {
+      vi.spyOn(supabaseAuthGateway.admin, "getUserById").mockResolvedValue({ data: {}, error: null } as never);
       vi.spyOn(supabaseAuthGateway.admin, "deleteUser").mockResolvedValue({ data: {}, error: { status: 500 } } as never);
       expect((await excluirConta()).statusCode).toBe(502);
       expect(await perfilExiste()).toBe(true);

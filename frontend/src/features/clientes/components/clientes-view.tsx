@@ -481,7 +481,10 @@ export function ClientesView() {
           cliente={clienteAtivo}
           open={isExcluirOpen}
           onOpenChange={setIsExcluirOpen}
-          onExcluido={() => setSelectedDoc(null)}
+          onExcluido={() => {
+            setSelectedDoc(null)
+            setPaginaAtual(1)
+          }}
         />
       )}
     </div>

@@ -28,6 +28,7 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 - `security/require-consumer-auth.ts`: Autentica consumidor final (não exige vínculo em `tenant_users`).
 - `security/require-role.ts`: Restringe acesso por role (`admin`, `operador`, `novato`).
 - `security/require-subscription.ts`: Bloqueia mutações (`POST`/`PUT`/`PATCH`/`DELETE`) com **HTTP 402** se o tenant não estiver em `active` ou `trialing` válido (permite `GET`).
+- `customer-lock.ts`: Trava o cliente e recusa a operação se os dados dele foram excluídos.
 - `validators/cpf.ts`: Limpeza e validação matemática de dígitos verificadores de CPF.
 - `audit.service.ts`: Helper `logAuditEvent` para gravar na tabela `audit_logs`.
 
