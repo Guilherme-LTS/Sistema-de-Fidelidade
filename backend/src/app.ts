@@ -54,7 +54,7 @@ await app.register(rateLimit, {
   errorResponseBuilder: (_req, context) => {
     // O plugin lança este valor: sem ser AppError, o handler global responderia 500
     return new AppError(
-      `Muitas requisições enviadas. Limite de ${context.max} requisições por minuto excedido. Tente novamente em ${context.after}.`,
+      `Muitas tentativas seguidas. Tente novamente em ${Math.max(1, Math.ceil(context.ttl / 60_000))} min.`,
       429,
       "TOO_MANY_REQUESTS"
     );

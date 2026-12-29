@@ -105,11 +105,13 @@ describe("Privacidade por CPF e consentimento no primeiro vínculo", () => {
             method: "GET",
             url: `/public/tenants/loja-marina-ci/quick-check/${CPF}`,
             remoteAddress: "10.9.1.2",
+            headers: { "x-tenant-id": `loja-${i}` },
           })
         );
       }
       expect(respostas[29].statusCode).toBe(200);
       expect(respostas[30].statusCode).toBe(429);
+      expect(respostas[30].body).toContain("Tente novamente em 10 min.");
     });
   });
 

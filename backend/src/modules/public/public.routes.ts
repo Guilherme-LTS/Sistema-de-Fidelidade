@@ -1,4 +1,4 @@
-import { FastifyInstance } from "fastify";
+import { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { db } from "../../infra/database/db.js";
 import { consumerProfiles, tenants, customers, rewards, tenantBonusSettings, tenantCashbackSettings } from "../../infra/database/schema.js";
@@ -71,6 +71,7 @@ export async function publicRoutes(app: FastifyInstance) {
       rateLimit: {
         max: 30,
         timeWindow: "10 minutes",
+        keyGenerator: (request: FastifyRequest) => `saldo-por-cpf:${request.ip}`,
       },
     },
   }, async (request, reply) => {
