@@ -2,16 +2,16 @@ import { CONTATO } from "./content"
 
 /**
  * Textos redigidos em 28/12/2026 com regras decididas a pedido do fundador.
- * Falta apenas a identificação de quem opera o Pontus (exigida pelo Decreto
- * 7.962/2013). Com os três campos preenchidos, Termos e Privacidade entram em
- * produção sozinhos. Atualize `vigencia` para a data real da publicação.
+ * A identificação de quem opera o Pontus é exigida pelo Decreto 7.962/2013. Com
+ * todos os campos preenchidos, Termos e Privacidade aparecem em produção no
+ * próximo deploy. Atualize `vigencia` para a data real da publicação.
  */
 export const TEXTO_LEGAL_APROVADO: boolean = true
 
 export const LEGAL: Record<"razaoSocial" | "cnpj" | "endereco" | "emailContato" | "vigencia", string | null> = {
-  razaoSocial: null,
-  cnpj: null,
-  endereco: null,
+  razaoSocial: "62.889.491 Guilherme Lucas Teixeira Silva",
+  cnpj: "62.889.491/0001-20",
+  endereco: "Rua José Romão, 1279, São José Operário, Manaus/AM, CEP 69085-288",
   emailContato: CONTATO.email,
   vigencia: "28 de dezembro de 2026",
 }

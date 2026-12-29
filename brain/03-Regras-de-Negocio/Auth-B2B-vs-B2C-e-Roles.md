@@ -44,7 +44,7 @@ O vínculo entre CPF e login é feito **só pelo backend** (`consumer-signup.ser
 
 ### Aceite dos Termos pelo lojista
 - `cadastro-form.tsx` exige o aceite e envia `termsVersion` (`TERMOS_VERSAO` em `features/marketing/legal.ts`). O gatilho `handle_new_user` grava `ACCEPT_TERMS` em `audit_logs`, com a data do servidor (migration `0014`).
-- Enquanto `legal.ts` não tiver razão social, CNPJ e endereço, a caixa não aparece em produção, porque `/termos` responde 404.
+- `legal.ts` está completo: a caixa e as páginas legais aparecem no próximo deploy do site. **Aplique a migration `0014` antes**, ou o aceite não fica registrado.
 - Mudou o conteúdo dos Termos? Atualize `vigencia` e `TERMOS_VERSAO` juntos. Lojas criadas antes do aceite não têm registro e precisam ser avisadas por e-mail.
 
 ### Privacidade por CPF e consentimento

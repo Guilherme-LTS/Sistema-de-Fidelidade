@@ -16,6 +16,11 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-28 — Identificação de quem opera o Pontus
+- `legal.ts` preenchido com o CNPJ do fundador (provisório). Termos, Privacidade e a caixa de aceite aparecem no próximo deploy do site.
+- Antes de publicar: revisão do advogado, migration `0014` em produção e confirmação do contador sobre tipo de empresa e atividade.
+- Ao trocar de CNPJ: atualizar `LEGAL`, `vigencia` e `TERMOS_VERSAO`.
+
 ## 2026-12-28 — Textos legais revisados e aceite dos Termos no cadastro da loja
 - Termos: papéis da LGPD e compromissos do Pontus como operador, aviso de incidente em 48 horas, limite de indenização para lojas (12 meses de assinatura), cópia dos dados no encerramento e 30 dias de aviso para mudanças. **Limite de indenização e regras para menores aguardam validação de advogado.**
 - Privacidade: seção "Dados fora do Brasil" (Res. CD/ANPD 19/2024), base legal de campanhas e SMS, nome atual da ANPD.
