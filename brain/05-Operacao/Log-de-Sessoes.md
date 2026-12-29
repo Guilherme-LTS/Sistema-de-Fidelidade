@@ -16,12 +16,16 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-29 — Publicação do site novo e dos textos legais
+- O fundador confirmou a revisão do advogado e o uso do próprio CNPJ para vender software.
+- `vigencia` e `TERMOS_VERSAO` passam a 29/12/2026 (`legal.ts`). Migration `0014` aplicada em produção antes do merge do PR 29.
+
 ## 2026-12-29 — Ensaio da loja nova
 Jornada completa em ambiente local isolado (cadastro → prêmio → pontos → saldo do cliente → resgate). Corrigido o que travava quem usa pela primeira vez:
 - Dashboard mostra três passos para o administrador até haver prêmio e 5 clientes (`primeiros-passos.tsx`).
 - Página da loja consultava todas as lojas em vez de só a dela (`fidelidade/[slug]/page.tsx`); link e QR dela agora aparecem no painel.
 - Lançamento aceita o nome do cliente; cadastro de prêmio mostra quanto o cliente precisa gastar; textos de validade, carência e nome da loja corrigidos.
-- Endereço da loja troca acentos em vez de apagá-los (`0014_record_terms_acceptance.sql`, **ainda não aplicada em produção**). Lojas existentes mantêm o endereço atual.
+- Endereço da loja troca acentos em vez de apagá-los (`0014_record_terms_acceptance.sql`). Lojas existentes mantêm o endereço atual.
 - Não ensaiado: envio de foto e logo, criação da conta do cliente, pagamento. Como operador, só foi conferida a exibição do Dashboard e da tela de pontos.
 
 ## 2026-12-29 — Consentimento por loja e medição por visita
@@ -37,7 +41,7 @@ Jornada completa em ambiente local isolado (cadastro → prêmio → pontos → 
 - Termos: papéis da LGPD e compromissos do Pontus como operador, aviso de incidente em 48 horas, limite de indenização para lojas (12 meses de assinatura), cópia dos dados no encerramento e 30 dias de aviso para mudanças. **Limite de indenização e regras para menores aguardam validação de advogado.**
 - Privacidade: seção "Dados fora do Brasil" (Res. CD/ANPD 19/2024), base legal de campanhas e SMS, nome atual da ANPD.
 - Site, portal do cliente e tela de assinatura deixaram de contradizer a Política (`content.ts`, `painel/[slug]/page.tsx`, `assinatura-view.tsx`, `cliente-modal.tsx`).
-- Cadastro da loja exige o aceite e envia `termsVersion`; o gatilho grava `ACCEPT_TERMS` na auditoria (`0014_record_terms_acceptance.sql`, **ainda não aplicada em produção**). A caixa só aparece quando `legal.ts` está completo.
+- Cadastro da loja exige o aceite e envia `termsVersion`; o gatilho grava `ACCEPT_TERMS` na auditoria (`0014_record_terms_acceptance.sql`). A caixa só aparece quando `legal.ts` está completo.
 - Editar um cliente não troca mais a data nem o operador do consentimento original (`clientes.service.ts`).
 - Testes: `consumer-signup-takeover.test.ts`, `cpf-privacy-and-consent.test.ts`.
 

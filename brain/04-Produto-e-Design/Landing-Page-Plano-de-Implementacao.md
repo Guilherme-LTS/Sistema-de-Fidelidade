@@ -16,7 +16,7 @@ Relacionado: [[00-INDEX]] | [[04-Produto-e-Design/Identidade-Visual-e-UI]] | [[0
 
 > **Atenção:** a estrutura e os textos do site foram refeitos em 2026-12-28. A versão atual está em [[04-Produto-e-Design/Site-V2-Proposta-UI-UX]]; esta nota fica como histórico e para as pendências legais.
 
-> **Status:** etapas 1 a 6 concluídas (SEO, medição de cliques, landing, `/como-funciona`, `/planos`, `/sobre`, `/termos` e `/privacidade`) em `feat/site-institucional`, ainda sem publicação. `LEGAL` (`frontend/src/features/marketing/legal.ts`) está preenchido com o CNPJ do fundador, provisório até existir a empresa do Pontus. **Atenção:** `TEXTO_LEGAL_APROVADO` está em `true`, então **Termos e Privacidade** entram no ar no próximo deploy, mesmo sem a revisão do advogado. Para esperar a revisão, volte o valor para `false` (decisão do fundador). Falta do fundador: confirmar com o contador o tipo de empresa e a atividade, revisão por advogado, história para a página Sobre e plano da Vercel (o Hobby é só para uso pessoal ou não comercial). O diagnóstico abaixo descreve a página anterior.
+> **Status:** etapas 1 a 6 publicadas em 2026-12-29 (PR 29), com Termos e Privacidade revisados por advogado, segundo o fundador. `LEGAL` (`frontend/src/features/marketing/legal.ts`) usa o CNPJ do fundador, provisório até existir a empresa do Pontus. Falta: história para a página Sobre e plano da Vercel (adiado até a primeira loja pagante). O diagnóstico abaixo descreve a página anterior.
 
 ## 1. Diagnóstico da página atual
 

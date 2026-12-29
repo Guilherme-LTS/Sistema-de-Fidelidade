@@ -13,14 +13,14 @@ export const LEGAL: Record<"razaoSocial" | "cnpj" | "endereco" | "emailContato" 
   cnpj: "62.889.491/0001-20",
   endereco: "Rua José Romão, 1279, São José Operário, Manaus/AM, CEP 69085-288",
   emailContato: CONTATO.email,
-  vigencia: "28 de dezembro de 2026",
+  vigencia: "29 de dezembro de 2026",
 }
 
 /**
  * Versão gravada no aceite de quem cria a conta da loja. Mude junto com a
  * `vigencia` sempre que o conteúdo dos Termos mudar.
  */
-export const TERMOS_VERSAO = "2026-12-28"
+export const TERMOS_VERSAO = "2026-12-29"
 
 export const LEGAL_PUBLICADO = TEXTO_LEGAL_APROVADO && Object.values(LEGAL).every(Boolean)
 
