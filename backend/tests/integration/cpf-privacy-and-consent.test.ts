@@ -283,7 +283,7 @@ describe("Privacidade por CPF e consentimento no primeiro vínculo", () => {
 
     it("captação só com WhatsApp não autoriza SMS", async () => {
       await captacaoService.capturePhone(phoneInput);
-      expect(await getProfile()).toMatchObject({ whatsappOptIn: true, smsOptIn: false });
+      expect(await getProfile()).toMatchObject({ phone: "+5511988887777", whatsappOptIn: false, smsOptIn: false });
     });
 
     it("captação com SMS explícito autoriza, e um novo envio sem o campo não revoga", async () => {
@@ -295,7 +295,7 @@ describe("Privacidade por CPF e consentimento no primeiro vínculo", () => {
 
     it("avaliação com WhatsApp não autoriza SMS", async () => {
       await captacaoService.submitReview({ ...phoneInput, rating: 5 });
-      expect(await getProfile()).toMatchObject({ whatsappOptIn: true, smsOptIn: false });
+      expect(await getProfile()).toMatchObject({ phone: "+5511988887777", whatsappOptIn: false, smsOptIn: false });
     });
   });
 });

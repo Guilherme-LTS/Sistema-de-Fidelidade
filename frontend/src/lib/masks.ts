@@ -3,6 +3,12 @@ export function formatPhone(value: string): string {
   
   // Remove tudo que não é dígito
   let r = value.replace(/\D/g, "")
+
+  // Número colado com o código do país: sem isto o corte em 11 dígitos formaria o número de outra pessoa.
+  // Só com "+55" ou 13 dígitos, porque 55 também é DDD.
+  if (r.startsWith("55") && (value.trim().startsWith("+") || r.length === 13)) {
+    r = r.slice(2)
+  }
   
   // Se for celular (11 dígitos) ou fixo (10 dígitos)
   if (r.length > 11) {

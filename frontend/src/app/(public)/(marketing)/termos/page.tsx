@@ -277,6 +277,7 @@ const secoes: LegalSection[] = [
 export default function TermosPage() {
   return (
     <LegalPage
+      vigencia="vigenciaTermos"
       titulo="Termos de Uso"
       resumo="As regras para usar o Pontus, para estabelecimentos e para quem participa dos programas."
       secoes={secoes}

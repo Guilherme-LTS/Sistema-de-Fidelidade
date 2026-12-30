@@ -150,6 +150,28 @@ describe("WhatsApp autorizado pelo cliente em cada loja", () => {
     expect((await lancar()).whatsapp).toEqual({ telefone: "+5511966554433", temConta: true });
   });
 
+  it("criar conta depois não espalha para outras lojas o aceite dado na página de uma", async () => {
+    await lancar();
+    await captar("whatsapp-a-ci", "92988776655");
+    await db.update(consumerProfiles).set({ authUserId: CONTA }).where(eq(consumerProfiles.document, CPF));
+    expect((await lancar(VIZINHO)).whatsapp).toEqual({ telefone: null, temConta: true });
+    expect((await lancar()).whatsapp).toEqual({ telefone: null, temConta: true });
+  });
+
+  it("captação que esperava o caixa não troca o número que ele acabou de gravar", async () => {
+    const { cliente } = await lancar();
+    let espera: Promise<unknown> = Promise.resolve();
+    await db.transaction(async (tx) => {
+      await tx.select().from(customers).where(eq(customers.id, cliente.id)).for("update");
+      espera = captar("whatsapp-a-ci", "11977665544");
+      // Tempo para a captação ler o cliente ainda sem número e parar na trava.
+      await new Promise((r) => setTimeout(r, 400));
+      await tx.update(customers).set({ whatsappPhone: FONE }).where(eq(customers.id, cliente.id));
+    });
+    await espera;
+    expect((await vinculo(cliente.id)).whatsappPhone).toBe(FONE);
+  });
+
   it("a exclusão de dados apaga o número da loja", async () => {
     const { cliente } = await lancar();
     await autorizar(cliente.id);

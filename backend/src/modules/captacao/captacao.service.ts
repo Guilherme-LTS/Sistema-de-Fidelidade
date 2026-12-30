@@ -436,7 +436,13 @@ export class CaptacaoService {
     // Lock no cliente para serializar claims concorrentes de bônus
     await lockActiveCustomer(tx, customer.id);
 
-    return { profile, customer };
+    // Relê já com a trava: o caixa pode ter gravado o WhatsApp enquanto este pedido esperava.
+    const [atual] = await tx
+      .select({ profile: consumerProfiles, customer: customers })
+      .from(customers)
+      .innerJoin(consumerProfiles, eq(customers.consumerProfileId, consumerProfiles.id))
+      .where(eq(customers.id, customer.id));
+    return atual;
   }
 
   private async hasPurchaseTransaction(
@@ -868,7 +874,8 @@ export class CaptacaoService {
   // Público: Fluxo 2 — Captação de Telefone / WhatsApp com Opt-In LGPD
   // ---------------------------------------------------------------------------
 
-  /** O aceite é dado "neste programa de fidelidade": vale para esta loja, não para as outras. */
+  /** O aceite é dado "neste programa de fidelidade": vale para esta loja, não para as outras.
+   * Por isso não liga whatsapp_opt_in no perfil, que vale para todas: só a pessoa, logada, liga. */
   private async saveStoreWhatsappInTx(tx: TxType, customerId: number, phone: string, nowIso: string) {
     await tx
       .update(customers)
@@ -923,8 +930,6 @@ export class CaptacaoService {
         .update(consumerProfiles)
         .set({
           phone: normalizedPhone.e164,
-          whatsappOptIn: true,
-          whatsappOptInAt: nowIso,
           // Autorizar WhatsApp não autoriza SMS: só grava o que foi informado explicitamente.
           ...(typeof input.smsOptIn === "boolean" ? { smsOptIn: input.smsOptIn } : {}),
           lgpdConsent: true,
@@ -1044,8 +1049,6 @@ export class CaptacaoService {
             .update(consumerProfiles)
             .set({
               phone: normalizedPhoneE164,
-              whatsappOptIn: true,
-              whatsappOptInAt: nowIso,
               updatedAt: nowIso,
             })
             .where(eq(consumerProfiles.id, profile.id));
