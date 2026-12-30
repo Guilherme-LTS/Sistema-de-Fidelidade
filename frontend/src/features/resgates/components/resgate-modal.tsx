@@ -48,10 +48,11 @@ export function ResgateModal({ document, pontosDisponiveis }: ResgateModalProps)
   const recompensasAtivas = recompensas.filter(r => r.isActive)
 
   const handleSubmit = () => {
-    if (!selectedRewardId) return
+    const premio = recompensasAtivas.find((r) => r.id === selectedRewardId)
+    if (!premio) return
 
     resgatar.mutate(
-      { document, rewardId: selectedRewardId },
+      { document, rewardId: premio.id, pointsCost: premio.pointsCost },
       {
         onSuccess: (data) => {
           setIsOpen(false)

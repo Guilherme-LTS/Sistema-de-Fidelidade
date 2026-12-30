@@ -15,7 +15,7 @@ import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
 import { clientesService } from "../clientes/clientes.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
 import { DESFAZER_LANCAMENTO_HORAS, podeDesfazerLancamento } from "./desfazer-lancamento.js";
-import { chaveAvisoPontos, notificacoesService } from "../notificacoes/notificacoes.service.js";
+import { chaveAvisoPontos, chaveEmailNaFila, notificacoesService } from "../notificacoes/notificacoes.service.js";
 
 type LancarPontosInput = {
   tenantId: string;
@@ -233,6 +233,13 @@ export class TransacoesService {
         sql`${transactions.availableAt} <= ${agora}`,
         gt(transactions.expiresAt, agora)
       ));
+
+    // Quem desligou os avisos do painel só tem o e-mail na fila, sem aviso ligado a ele.
+    await tx.delete(notificationOutbox).where(and(
+      eq(notificationOutbox.tenantId, tenantId),
+      eq(notificationOutbox.dedupeKey, chaveEmailNaFila(cliente.profileId, chaveAvisoPontos(lancamento.id))),
+      eq(notificationOutbox.status, "pending")
+    ));
 
     const doCliente = and(eq(notifications.tenantId, tenantId), eq(notifications.consumerProfileId, cliente.profileId));
     const avisos = await tx

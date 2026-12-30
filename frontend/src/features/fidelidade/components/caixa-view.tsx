@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { useIsMutating } from "@tanstack/react-query"
 import { Search } from "lucide-react"
 
 import { Card, CardContent } from "@/components/ui/card"
@@ -8,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { applyCpfMask, isValidCpf } from "@/lib/validators/cpf"
 import { limparCpf } from "@/features/clientes/clientes.api"
+import { OPERACAO_CAIXA } from "@/features/resgates/hooks/use-resgates"
 import { useAuth } from "@/lib/auth/auth-context"
 import { getPointName } from "@/lib/utils"
 import { AtendimentoCliente } from "./atendimento-cliente"
@@ -17,6 +19,8 @@ export function CaixaView() {
   const { user } = useAuth()
   const pointName = getPointName(user?.point_name).toLowerCase()
   const [cpf, setCpf] = useState("")
+  // Trocar de CPF no meio da operação esconderia a confirmação dela.
+  const ocupado = useIsMutating({ mutationKey: [OPERACAO_CAIXA] }) > 0
 
   if (user?.role === "novato") {
     return (
@@ -46,6 +50,7 @@ export function CaixaView() {
               value={cpf}
               onChange={(e) => setCpf(applyCpfMask(e.target.value))}
               placeholder="000.000.000-00"
+              readOnly={ocupado}
               inputMode="numeric"
               autoComplete="off"
               autoFocus

@@ -1218,6 +1218,7 @@ export class CashbackService {
           tenantId: input.tenantId,
           customerId: txResult.customer.id,
           pointsEarned: txResult.pointsEarned,
+          transactionId: txResult.transactionId ?? undefined,
         })
         .catch((err) => console.error("[CashbackService] Falha ao notificar pontos híbridos:", err));
     }

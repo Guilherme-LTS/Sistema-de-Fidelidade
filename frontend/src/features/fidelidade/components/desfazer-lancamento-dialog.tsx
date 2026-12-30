@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useAuth } from "@/lib/auth/auth-context"
 import { formatPoints } from "@/lib/utils"
+import { useDevolverFoco } from "../hooks/use-devolver-foco"
 import { useDesfazerLancamento } from "../hooks/use-transacoes"
 
 export interface LancamentoParaDesfazer {
@@ -28,11 +29,12 @@ interface Props {
 
 export function DesfazerLancamentoDialog({ cpf, lancamento, onFechar, onDesfeito }: Props) {
   const { user } = useAuth()
+  const devolverFoco = useDevolverFoco()
   const desfazer = useDesfazerLancamento(cpf)
 
   return (
     <AlertDialog open={lancamento !== null} onOpenChange={(aberto) => !aberto && onFechar()}>
-      <AlertDialogContent>
+      <AlertDialogContent {...devolverFoco}>
         <AlertDialogHeader>
           <AlertDialogTitle>Desfazer este lançamento?</AlertDialogTitle>
           <AlertDialogDescription>

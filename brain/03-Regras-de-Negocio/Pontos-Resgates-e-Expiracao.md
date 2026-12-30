@@ -45,6 +45,8 @@ Quando o operador ou admin lança uma compra para um cliente via CPF:
 ### 1.2 Tela Caixa (`/admin/fidelidade`)
 - Um CPF só: mostra saldo e prêmios, lança, troca e desfaz sem digitar de novo. Componentes em `frontend/src/features/fidelidade/components/` (`caixa-view`, `atendimento-cliente`, `lancamento-form`, `premios-do-cliente`, `ultimas-movimentacoes`).
 - Só resposta "não encontrado" é tratada como cliente novo; falha de conexão mostra erro e pede para tentar de novo.
+- Se o saldo não puder ser atualizado, a tela esconde o saldo e as trocas e oferece "Atualizar saldo"; a confirmação do lançamento continua visível.
+- `POST /resgates` aceita `pointsCost` (custo que o caixa confirmou). Se o prêmio mudou de custo, responde 409 e a tela pede nova confirmação.
 - O perfil `novato` vê um aviso: a API não libera nenhuma operação de caixa para ele, apesar de Equipe descrevê-lo como "Apenas saldo e resgate". Decisão em aberto.
 
 ---

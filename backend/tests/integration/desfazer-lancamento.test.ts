@@ -4,8 +4,10 @@ import { app } from "../../src/app.js";
 import { db } from "../../src/infra/database/db.js";
 import { supabaseAuthGateway } from "../../src/infra/auth/supabase-auth.gateway.js";
 import {
-  auditLogs, consumerProfiles, customers, notifications, redemptions, rewards, tenants, tenantUsers, transactions,
+  auditLogs, consumerProfiles, customers, notificationOutbox, notifications, redemptions, rewards, tenants, tenantUsers, transactions,
 } from "../../src/infra/database/schema.js";
+import { cashbackService } from "../../src/modules/cashback/cashback.service.js";
+import { chaveAvisoPontos, chaveEmailNaFila } from "../../src/modules/notificacoes/notificacoes.service.js";
 import { resgatesService } from "../../src/modules/resgates/resgates.service.js";
 import { transacoesService } from "../../src/modules/transacoes/transacoes.service.js";
 
@@ -138,5 +140,40 @@ describe("Desfazer lançamento de pontos", () => {
     const restantes = await avisos();
     expect(restantes).toHaveLength(1);
     expect(restantes[0].metadata).toMatchObject({ points: 10 });
+  });
+
+  it("tira da fila o e-mail de quem desligou os avisos do painel", async () => {
+    const { transacaoId } = await lancar(40);
+    const { transacaoId: outro } = await lancar(20);
+    const [perfil] = await db.select().from(consumerProfiles).where(eq(consumerProfiles.document, CPF));
+    const email = (id: number) => ({
+      tenantId: LOJA, consumerProfileId: perfil.id, channel: "email", recipientAddress: "rita@example.com",
+      payload: {}, nextAttemptAt: "2099-01-01T00:00:00Z", dedupeKey: chaveEmailNaFila(perfil.id, chaveAvisoPontos(id)),
+    });
+    await db.insert(notificationOutbox).values([email(transacaoId), email(outro)]);
+    expect((await desfazer(transacaoId)).statusCode).toBe(200);
+    const fila = await db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, LOJA));
+    expect(fila.map((e) => e.dedupeKey)).toEqual([chaveEmailNaFila(perfil.id, chaveAvisoPontos(outro))]);
+  });
+
+  it("só cobra o custo do prêmio que o caixa confirmou", async () => {
+    await lancar(300);
+    const trocar = (pointsCost: number) =>
+      resgatesService.resgatarPremio({ tenantId: LOJA, document: CPF, rewardId: premio, pointsCost });
+    await expect(trocar(50)).rejects.toMatchObject({ statusCode: 409 });
+    expect((await saldo()).cliente.pontosDisponiveis).toBe(300);
+    await trocar(100);
+    expect((await saldo()).cliente.pontosDisponiveis).toBe(200);
+  });
+
+  it("venda com cashback e pontos: desfazer também retira o aviso", async () => {
+    await db.update(tenants).set({ loyaltyEnabled: true, cashbackEnabled: true }).where(eq(tenants.id, LOJA));
+    const venda = await cashbackService.processOrder({
+      tenantId: LOJA, authUserId: OPERADOR, document: CPF, grossOrderCents: 5000, nome: "Rita", lgpdConsentimento: true,
+    });
+    const dePontos = async () => (await avisos()).filter((a) => a.type === "POINTS_EARNED");
+    await vi.waitFor(async () => expect(await dePontos()).toHaveLength(1));
+    expect((await desfazer(venda.transactionId!)).statusCode).toBe(200);
+    expect(await dePontos()).toHaveLength(0);
   });
 });

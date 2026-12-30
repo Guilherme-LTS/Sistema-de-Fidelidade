@@ -20,24 +20,32 @@ import { Spinner } from "@/components/ui/spinner"
 import { routes } from "@/config/routes"
 import { useRecompensas } from "@/features/recompensas/hooks/use-recompensas"
 import type { Recompensa } from "@/features/recompensas/recompensas.api"
+import { useDevolverFoco } from "../hooks/use-devolver-foco"
 import { useResgates } from "@/features/resgates/hooks/use-resgates"
 import { useAuth } from "@/lib/auth/auth-context"
 import { formatPoints, getPointName } from "@/lib/utils"
 
-export function PremiosDoCliente({ cpf, saldo }: { cpf: string; saldo: number }) {
+interface Props {
+  cpf: string
+  /** `null` quando o saldo não pôde ser atualizado: a lista aparece, mas sem troca. */
+  saldo: number | null
+}
+
+export function PremiosDoCliente({ cpf, saldo }: Props) {
   const { user } = useAuth()
   const pointName = getPointName(user?.point_name)
   const { recompensas, isLoading, isError } = useRecompensas()
   const { resgatar } = useResgates()
+  const devolverFoco = useDevolverFoco()
   const [escolhido, setEscolhido] = useState<Recompensa | null>(null)
 
   const premios = recompensas.filter((r) => r.isActive).sort((a, b) => a.pointsCost - b.pointsCost)
 
   const trocar = (premio: Recompensa) =>
     resgatar.mutate(
-      { document: cpf, rewardId: premio.id },
+      { document: cpf, rewardId: premio.id, pointsCost: premio.pointsCost },
       {
-        onSuccess: () => toast.success(`Troca feita. Entregue ao cliente: ${premio.name}.`),
+        onSuccess: (r) => toast.success(`Troca feita. Entregue ao cliente: ${r.recompensa.name}.`),
         onError: (e) => toast.error(e.message || "Não foi possível fazer a troca."),
       }
     )
@@ -62,14 +70,14 @@ export function PremiosDoCliente({ cpf, saldo }: { cpf: string; saldo: number })
       ) : (
         <ul className="max-h-96 divide-y divide-border overflow-y-auto">
           {premios.map((premio) => {
-            const falta = premio.pointsCost - saldo
+            const falta = saldo === null ? null : premio.pointsCost - saldo
             return (
               <li key={premio.id} className="flex min-h-14 items-center justify-between gap-3 py-2">
                 <div className="min-w-0">
                   <p className="font-medium break-words">{premio.name}</p>
                   <p className="text-sm text-muted-foreground">{formatPoints(premio.pointsCost, pointName)}</p>
                 </div>
-                {falta <= 0 ? (
+                {falta === null ? null : falta <= 0 ? (
                   <Button
                     className="h-11 shrink-0"
                     aria-label={`Trocar por ${premio.name}`}
@@ -90,14 +98,14 @@ export function PremiosDoCliente({ cpf, saldo }: { cpf: string; saldo: number })
       )}
 
       <AlertDialog open={escolhido !== null} onOpenChange={(aberto) => !aberto && setEscolhido(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent {...devolverFoco}>
           <AlertDialogHeader>
             <AlertDialogTitle>Trocar por {escolhido?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               {escolhido && (
                 <>
                   Serão usados {formatPoints(escolhido.pointsCost, pointName)}. O cliente fica com{" "}
-                  {formatPoints(Math.max(0, saldo - escolhido.pointsCost), pointName)}.
+                  {formatPoints(Math.max(0, (saldo ?? 0) - escolhido.pointsCost), pointName)}.
                 </>
               )}
             </AlertDialogDescription>

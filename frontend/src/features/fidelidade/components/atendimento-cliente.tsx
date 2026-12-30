@@ -25,7 +25,7 @@ interface Props {
 export function AtendimentoCliente({ cpf, onProximo }: Props) {
   const { user } = useAuth()
   const pointName = getPointName(user?.point_name)
-  const { data, error, isLoading, isFetching, refetch } = useClienteComExtrato(cpf)
+  const { data, error, isError, isLoading, isFetching, refetch } = useClienteComExtrato(cpf)
   const { recompensas } = useRecompensas()
   const [ultimo, setUltimo] = useState<LancamentoParaDesfazer | null>(null)
   const [paraDesfazer, setParaDesfazer] = useState<LancamentoParaDesfazer | null>(null)
@@ -38,9 +38,7 @@ export function AtendimentoCliente({ cpf, onProximo }: Props) {
     )
   }
 
-  // Só o "não encontrado" quer dizer cliente novo; queda de internet não pode virar um cadastro.
-  const clienteNovo = !data && error instanceof ApiError && error.status === 404
-  if (!data && !clienteNovo) {
+  if (data === undefined) {
     return (
       <Card className="items-center gap-3 p-8 text-center" role="alert">
         <p className="font-semibold">Não foi possível buscar este cliente</p>
@@ -50,7 +48,11 @@ export function AtendimentoCliente({ cpf, onProximo }: Props) {
     )
   }
 
+  // `null` é "não encontrado". Queda de internet cai no erro acima e não vira um cadastro.
+  const clienteNovo = data === null
   const cliente = data?.cliente
+  // A última atualização falhou: o saldo guardado pode não incluir o que acabou de ser lançado.
+  const desatualizado = isError
   const saldo = cliente?.pontosDisponiveis ?? 0
   const pendentes = cliente?.pontosPendentes ?? 0
   const ativos = recompensas.filter((r) => r.isActive).sort((a, b) => a.pointsCost - b.pointsCost)
@@ -62,11 +64,11 @@ export function AtendimentoCliente({ cpf, onProximo }: Props) {
       <Card className="flex-row flex-wrap items-center justify-between gap-4 p-4 sm:p-6">
         <div className="min-w-0">
           <h2 className="truncate text-xl font-bold">
-            {cliente ? cliente.nome || "Cliente sem nome" : "Primeira compra nesta loja"}
+            {cliente ? cliente.nome || "Cliente sem nome" : ultimo ? "Cliente cadastrado" : "Primeira compra nesta loja"}
           </h2>
           <p className="text-sm text-muted-foreground">CPF {applyCpfMask(cpf)}</p>
         </div>
-        {cliente && (
+        {cliente && !desatualizado && (
           <div className="sm:text-right">
             <p className="text-sm text-muted-foreground">Saldo para usar</p>
             <p className="text-3xl font-bold text-primary">{formatPoints(saldo, pointName)}</p>
@@ -75,6 +77,12 @@ export function AtendimentoCliente({ cpf, onProximo }: Props) {
                 Mais {formatPoints(pendentes, pointName)} em carência
               </p>
             )}
+          </div>
+        )}
+        {desatualizado && (
+          <div className="space-y-2" role="alert">
+            <p className="text-sm text-muted-foreground">Não foi possível atualizar o saldo.</p>
+            <Button variant="outline" className="h-11" onClick={() => refetch()} disabled={isFetching}>Atualizar saldo</Button>
           </div>
         )}
       </Card>
@@ -87,7 +95,7 @@ export function AtendimentoCliente({ cpf, onProximo }: Props) {
                 <CheckCircle2 className="mt-0.5 h-7 w-7 shrink-0 text-success" aria-hidden />
                 <div className="space-y-1">
                   <h3 className="text-2xl font-bold">+{formatPoints(ultimo.pontos, pointName)}</h3>
-                  {cliente && !isFetching && (
+                  {cliente && !isFetching && !desatualizado && (
                     <p className="text-muted-foreground">
                       {melhorPremio ? (
                         <>Avise o cliente: já pode trocar por <strong className="text-foreground">{melhorPremio.name}</strong>.</>
@@ -115,7 +123,7 @@ export function AtendimentoCliente({ cpf, onProximo }: Props) {
           )}
         </Card>
 
-        <PremiosDoCliente cpf={cpf} saldo={saldo} />
+        <PremiosDoCliente cpf={cpf} saldo={desatualizado ? null : saldo} />
       </div>
 
       {data && data.extrato.length > 0 && (

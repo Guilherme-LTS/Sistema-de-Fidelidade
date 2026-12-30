@@ -2,7 +2,7 @@ import { lockActiveCustomer } from "../../shared/customer-lock.js";
 import { eq, and, asc, sql } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import { rewards, redemptions, transactions, redemptionItems } from "../../infra/database/schema.js";
-import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
+import { AppError, ConflictError, NotFoundError } from "../../shared/errors/app-error.js";
 import { clientesService } from "../clientes/clientes.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
 import { notificacoesService } from "../notificacoes/notificacoes.service.js";
@@ -13,6 +13,8 @@ type ResgatarPremioInput = {
   authUserId?: string;
   document: string;
   rewardId: number;
+  /** Custo que o caixa viu e confirmou. */
+  pointsCost?: number;
   ipAddress?: string;
 };
 
@@ -31,6 +33,11 @@ export class ResgatesService {
 
       if (!recompensa) {
         throw new NotFoundError("Recompensa não encontrada ou inativa.");
+      }
+
+      // A loja pode ter mudado o preço com a tela do caixa aberta: só cobra o que foi confirmado com o cliente.
+      if (input.pointsCost !== undefined && input.pointsCost !== recompensa.pointsCost) {
+        throw new ConflictError(`O custo deste prêmio mudou para ${recompensa.pointsCost} pontos. Confirme de novo com o cliente.`);
       }
 
       // 2. Buscar cliente e adquirir lock exclusivo de linha para evitar race conditions.

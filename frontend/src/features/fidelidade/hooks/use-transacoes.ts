@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { desfazerLancamento, lancarPontos, LancarPontosInput, LancarPontosResponse } from "../transacoes.api"
+import { OPERACAO_CAIXA } from "@/features/resgates/hooks/use-resgates"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth/auth-context"
 import { formatPoints } from "@/lib/utils"
@@ -8,6 +9,7 @@ export function useLancarPontos() {
   const queryClient = useQueryClient()
 
   return useMutation({
+    mutationKey: [OPERACAO_CAIXA],
     mutationFn: (input: LancarPontosInput) => lancarPontos(input),
     onSuccess: (data: LancarPontosResponse) => {
       // Invalidate both lists and specific customer queries
