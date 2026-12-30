@@ -45,7 +45,7 @@ export function Cartaz({ loja, logoUrl, titulo, regra, premios, passos, url }: D
           >
             {titulo}
           </p>
-          {regra && <p className="mt-[2.5cqw] whitespace-pre-line text-[3.9cqw] font-medium leading-[1.3]">{regra}</p>}
+          {regra && <p className="mt-[2.5cqw] whitespace-pre-line [overflow-wrap:anywhere] text-[3.9cqw] font-medium leading-[1.3]">{regra}</p>}
         </div>
 
         {premios.length > 0 ? (
@@ -67,7 +67,7 @@ export function Cartaz({ loja, logoUrl, titulo, regra, premios, passos, url }: D
         ) : (
           <ol className="flex flex-1 flex-col justify-center gap-[3cqw]">
             {passos.map((passo, i) => (
-              <li key={passo} className="flex items-center gap-[3cqw] text-[5cqw] font-medium leading-[1.2]">
+              <li key={passo} className="flex items-center gap-[3cqw] [overflow-wrap:anywhere] text-[5cqw] font-medium leading-[1.2]">
                 <span className="flex size-[8cqw] shrink-0 items-center justify-center rounded-full bg-[#E2EFE6] font-heading text-[4.4cqw] font-bold text-[#006323]">
                   {i + 1}
                 </span>

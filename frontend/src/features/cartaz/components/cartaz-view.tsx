@@ -108,7 +108,7 @@ export function CartazView() {
     )
   }
 
-  const pontos = getPointName(user?.point_name).toLowerCase()
+  const pontos = getPointName(regra.data.pointName).toLowerCase()
   const ativos = soCashback ? [] : recompensas.filter((r) => r.isActive).sort((a, b) => a.pointsCost - b.pointsCost)
   const sugeridos = ativos.slice(0, MAX_PREMIOS).map((r) => r.id)
   // Só conta prêmio ativo: um que saiu do ar e voltou não pode passar do limite.
@@ -117,7 +117,7 @@ export function CartazView() {
   const premios = ativos.filter((r) => marcados.includes(r.id))
   const reaisPorPonto = Number(regra.data.pointsConversionReal)
 
-  const ganho = `Cada ${reaisPorPonto.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} vale ${formatPoints(1, user?.point_name)}.`
+  const ganho = `Cada ${reaisPorPonto.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} vale ${formatPoints(1, regra.data.pointName)}.`
 
   const dados: DadosDoCartaz = {
     loja: restaurante.data.tradingName || restaurante.data.name,
@@ -125,7 +125,7 @@ export function CartazView() {
     titulo: titulo?.trim() || tituloPadrao,
     // Sem prêmios, os passos já dizem para falar o CPF: não repete.
     regra: soCashback ? undefined : premios.length > 0 ? `Fale seu CPF ao pagar.\n${ganho}` : ganho,
-    premios: premios.map((r) => ({ id: r.id, nome: r.name, custo: formatPoints(r.pointsCost, user?.point_name) })),
+    premios: premios.map((r) => ({ id: r.id, nome: r.name, custo: formatPoints(r.pointsCost, regra.data.pointName) })),
     passos: soCashback
       ? ["Fale seu CPF ao pagar", "Receba cashback", "Use em outra compra"]
       : ["Fale seu CPF ao pagar", `Junte ${pontos}`, "Troque por prêmios"],
@@ -190,7 +190,7 @@ export function CartazView() {
                         onCheckedChange={() => alternar(r.id)}
                       />
                       <span className="min-w-0 flex-1 break-words">{r.name}</span>
-                      <span className="shrink-0 text-sm text-muted-foreground">{formatPoints(r.pointsCost, user?.point_name)}</span>
+                      <span className="shrink-0 text-sm text-muted-foreground">{formatPoints(r.pointsCost, regra.data.pointName)}</span>
                     </Label>
                   )
                 })}
