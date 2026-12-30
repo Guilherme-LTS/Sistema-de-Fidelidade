@@ -14,6 +14,7 @@ export const routes = {
     fidelidade: "/admin/fidelidade",
     cashback: "/admin/cashback",
     recompensas: "/admin/recompensas",
+    cartaz: "/admin/cartaz",
     notificacoes: "/admin/notificacoes",
     configuracoes: "/admin/configuracoes",
     assinatura: "/admin/assinatura",

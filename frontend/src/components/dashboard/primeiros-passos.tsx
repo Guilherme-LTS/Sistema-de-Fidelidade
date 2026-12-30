@@ -58,10 +58,10 @@ export function PrimeirosPassos({ temPremio, temCliente, pointName }: PrimeirosP
     },
     {
       titulo: "Mostre aos clientes onde ver o saldo",
-      descricao: "Sua loja já tem uma página própria. Copie o link ou imprima o QR Code para o balcão.",
+      descricao: "Sua loja já tem uma página própria. Imprima o cartaz com o QR Code e deixe no balcão.",
       feito: false,
-      href: `${routes.admin.configuracoes}?tab=captacao`,
-      acao: "Ver link e QR Code",
+      href: routes.admin.cartaz,
+      acao: "Criar cartaz",
     },
   ]
 
