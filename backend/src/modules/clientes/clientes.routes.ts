@@ -18,6 +18,8 @@ export async function clientesRoutes(app: FastifyInstance) {
     clientesController.confirmarAcesso
   );
   app.get("/:document/saldo", clientesController.saldo);
+  app.put("/:id/whatsapp", clientesController.autorizarWhatsapp);
+  app.delete("/:id/whatsapp", clientesController.removerWhatsapp);
   app.get("/documento/:document", clientesController.buscarPorCpf);
 }
 

@@ -1,3 +1,4 @@
+import { whatsappAutorizadoSql } from "../clientes/whatsapp-cliente.service.js";
 import { eq, and, desc, sql, isNull, gte, count } from "drizzle-orm";
 import { db } from "../../infra/database/db.js";
 import {
@@ -294,7 +295,7 @@ export class NotificacoesService {
               CASE WHEN cp.auth_user_id IS NULL THEN cp.email_opt_in ELSE true END
             ) = true
           ) AS has_email,
-          (NULLIF(TRIM(cp.phone), '') IS NOT NULL AND cp.whatsapp_opt_in = true) AS has_whatsapp,
+          (${whatsappAutorizadoSql("c", "cp")} IS NOT NULL) AS has_whatsapp,
           COALESCE(SUM(CASE
             WHEN tr.available_at <= ${nowIso}::timestamptz AND tr.expires_at > ${nowIso}::timestamptz
             THEN tr.remaining_points ELSE 0

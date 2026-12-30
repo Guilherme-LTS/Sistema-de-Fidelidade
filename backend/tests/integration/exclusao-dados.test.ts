@@ -387,6 +387,7 @@ describe("Exclusão de dados (LGPD)", () => {
       "contact_verifications.target_value",
       "customer_bonus_claims.consumer_profile_id",
       "customers.consumer_profile_id",
+      "customers.whatsapp_phone",
       "notification_outbox.consumer_profile_id",
       "notification_outbox.recipient_address",
       "notifications.consumer_profile_id",

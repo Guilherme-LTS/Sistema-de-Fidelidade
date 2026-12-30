@@ -15,7 +15,14 @@ export function Dado({ campo, nome }: { campo: keyof typeof LEGAL; nome: string 
   return <mark className="rounded bg-accent/25 px-1.5 py-0.5 font-semibold text-foreground">[definir: {nome}]</mark>
 }
 
-export function LegalPage({ titulo, resumo, secoes }: { titulo: string; resumo: string; secoes: LegalSection[] }) {
+interface LegalPageProps {
+  titulo: string
+  resumo: string
+  vigencia: "vigenciaTermos" | "vigenciaPrivacidade"
+  secoes: LegalSection[]
+}
+
+export function LegalPage({ titulo, resumo, vigencia, secoes }: LegalPageProps) {
   if (!LEGAL_VISIVEL) notFound()
 
   return (
@@ -29,7 +36,7 @@ export function LegalPage({ titulo, resumo, secoes }: { titulo: string; resumo: 
         <h1 className="max-w-4xl text-balance text-[2.6rem] font-bold max-[20rem]:text-[min(2.6rem,12.5vw)] leading-[1.02] tracking-[-0.035em] sm:text-6xl">{titulo}</h1>
         <p className="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">{resumo}</p>
         <p className="mt-4">
-          Em vigor desde <Dado campo="vigencia" nome="data" />
+          Em vigor desde <Dado campo={vigencia} nome="data" />
         </p>
         <div className="mt-14 grid gap-12 lg:grid-cols-[16rem_1fr] lg:gap-20">
           <nav aria-label="Nesta página" className="min-w-0 lg:sticky lg:top-28 lg:self-start">

@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from "fastify";
 import { z } from "zod";
 import { clientesService } from "./clientes.service.js";
 import { exclusaoDadosService } from "./exclusao-dados.service.js";
+import { whatsappClienteService } from "./whatsapp-cliente.service.js";
 import { consumerSignupService } from "../public/consumer-signup.service.js";
 import { successResponse } from "../../shared/http/response.js";
 
@@ -27,7 +28,7 @@ const confirmarAcessoBodySchema = z.object({
   }),
 });
 
-const excluirParamsSchema = z.object({ id: z.coerce.number().int().positive() });
+const clienteParamsSchema = z.object({ id: z.coerce.number().int().positive() });
 
 const excluirBodySchema = z.object({
   document: z.string().min(11, "Digite o CPF do cliente para confirmar."),
@@ -36,9 +37,35 @@ const excluirBodySchema = z.object({
   }),
 });
 
+const whatsappBodySchema = z.object({
+  telefone: z.string().min(10, "Informe o celular com DDD.").max(20),
+  autorizado: z.literal(true, {
+    errorMap: () => ({ message: "Pergunte ao cliente e marque a autorização para continuar." }),
+  }),
+});
+
 export class ClientesController {
+  async autorizarWhatsapp(request: FastifyRequest, _reply: FastifyReply) {
+    const { id } = clienteParamsSchema.parse(request.params);
+    const { telefone } = whatsappBodySchema.parse(request.body);
+    const { tenantId, authUserId } = request.user!;
+    return successResponse(
+      await whatsappClienteService.autorizar({ tenantId, customerId: id, operatorId: authUserId, telefone, ipAddress: request.ip }),
+      "WhatsApp salvo."
+    );
+  }
+
+  async removerWhatsapp(request: FastifyRequest, _reply: FastifyReply) {
+    const { id } = clienteParamsSchema.parse(request.params);
+    const { tenantId, authUserId } = request.user!;
+    return successResponse(
+      await whatsappClienteService.remover({ tenantId, customerId: id, operatorId: authUserId, ipAddress: request.ip }),
+      "WhatsApp removido."
+    );
+  }
+
   async excluir(request: FastifyRequest, _reply: FastifyReply) {
-    const { id } = excluirParamsSchema.parse(request.params);
+    const { id } = clienteParamsSchema.parse(request.params);
     const body = excluirBodySchema.parse(request.body);
     await exclusaoDadosService.excluirDaLoja({
       tenantId: request.user!.tenantId,

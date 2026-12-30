@@ -11,7 +11,7 @@ import { useFidelidadeConfig } from "@/features/configuracoes/hooks/use-configur
 import { useAuth } from "@/lib/auth/auth-context"
 import { formatPoints, getPointName } from "@/lib/utils"
 import { useLancarPontos } from "../hooks/use-transacoes"
-import type { LancamentoParaDesfazer } from "./desfazer-lancamento-dialog"
+import type { LancarPontosResponse } from "../transacoes.api"
 
 const emReais = (centavos: number) =>
   (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
@@ -19,7 +19,7 @@ const emReais = (centavos: number) =>
 interface Props {
   cpf: string
   clienteNovo: boolean
-  onLancado: (lancamento: LancamentoParaDesfazer) => void
+  onLancado: (lancamento: LancarPontosResponse) => void
 }
 
 export function LancamentoForm({ cpf, clienteNovo, onLancado }: Props) {
@@ -51,7 +51,7 @@ export function LancamentoForm({ cpf, clienteNovo, onLancado }: Props) {
         nome: clienteNovo && nome.trim() ? nome.trim() : undefined,
         lgpdConsentimento: clienteNovo ? autorizou : undefined,
       },
-      { onSuccess: (r) => onLancado({ id: r.transacaoId, pontos: r.pontosGanhos }) }
+      { onSuccess: onLancado }
     )
   }
 

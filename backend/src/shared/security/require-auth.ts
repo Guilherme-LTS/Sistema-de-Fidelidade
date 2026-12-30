@@ -8,6 +8,7 @@ export type AuthenticatedUser = {
   tenantUserId: string;
   tenantId: string;
   tenantName: string;
+  tenantSlug?: string | null;
   tenantLogoUrl?: string | null;
   pointName?: string | null;
   role: "admin" | "operador" | "novato";
@@ -130,6 +131,7 @@ export async function requireAuth(request: FastifyRequest, _reply: FastifyReply)
     tenantUserId: tenantUserRecord.id,
     tenantId: tenantUserRecord.tenantId!,
     tenantName: tenantUserRecord.tenant?.name || "Restaurante",
+    tenantSlug: tenantUserRecord.tenant?.slug ?? null,
     tenantLogoUrl: tenantUserRecord.tenant?.logoUrl,
     pointName: tenantUserRecord.tenant?.pointName || null,
     role: tenantUserRecord.role,

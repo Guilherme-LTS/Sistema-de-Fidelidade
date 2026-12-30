@@ -148,7 +148,7 @@ beforeEach(async () => {
   const [c1, , , vizinho] = await db
     .insert(customers)
     .values([
-      { tenantId: LOJA, consumerProfileId: SO_DAQUI },
+      { tenantId: LOJA, consumerProfileId: SO_DAQUI, whatsappPhone: "+5592985550147" },
       { tenantId: LOJA, consumerProfileId: TAMBEM_NA_OUTRA },
       { tenantId: LOJA, consumerProfileId: COM_CONTA },
       { tenantId: OUTRA, consumerProfileId: TAMBEM_NA_OUTRA },

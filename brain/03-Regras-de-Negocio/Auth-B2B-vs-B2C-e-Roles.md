@@ -45,7 +45,7 @@ O vínculo entre CPF e login é feito **só pelo backend** (`consumer-signup.ser
 ### Aceite dos Termos pelo lojista
 - `cadastro-form.tsx` exige o aceite e envia `termsVersion` (`TERMOS_VERSAO` em `features/marketing/legal.ts`). O gatilho `handle_new_user` grava `ACCEPT_TERMS` em `audit_logs`, com a data do servidor (migration `0014`).
 - `legal.ts` está completo: a caixa e as páginas legais aparecem no próximo deploy do site. **Aplique a migration `0014` antes**, ou o aceite não fica registrado.
-- Mudou o conteúdo dos Termos? Atualize `vigencia` e `TERMOS_VERSAO` juntos. Lojas criadas antes do aceite não têm registro e precisam ser avisadas por e-mail.
+- Mudou o conteúdo dos Termos? Atualize `vigenciaTermos` e `TERMOS_VERSAO` juntos. Lojas criadas antes do aceite não têm registro e precisam ser avisadas por e-mail.
 
 ### Privacidade por CPF e consentimento
 - `consumer_profiles` é global e guarda o **primeiro** consentimento: editar o cliente ou cadastrá-lo pelo painel em outra loja não troca `consent_date` nem `consent_operator_id`. Exceção: criar a conta de consumidor grava o aceite dado pelo próprio cliente.
@@ -54,6 +54,7 @@ O vínculo entre CPF e login é feito **só pelo backend** (`consumer-signup.ser
 - **Primeiro vínculo exige `lgpdConsentimento: true`** em pontos e cashback, mesmo que o CPF já exista em outra loja. Depois do vínculo, não se pede de novo.
 - **Consulta sem senha (`quick-check`)**: existe só por loja e devolve saldo, prêmios e ofertas de bônus. Não informa nome, contato, conta, bônus já ganhos nem outras lojas. CPF que não é cliente recebe a mesma resposta de quem está sem saldo. Limite: 30 consultas a cada 10 minutos por conexão. Ver todas as lojas exige login.
 - **Opt-in por canal**: autorizar WhatsApp não autoriza SMS. `sms_opt_in` só muda quando `smsOptIn` vem explícito.
+- **WhatsApp por loja**: o aceite dado a uma loja não vale para outra. Regra em [[02-Infra-e-Integracoes/WhatsApp-SMS-e-Captacao-Leads]].
 
 ### Exclusão de dados (LGPD)
 Rotina em `clientes/exclusao-dados.service.ts`. Vale na hora e não tem volta.

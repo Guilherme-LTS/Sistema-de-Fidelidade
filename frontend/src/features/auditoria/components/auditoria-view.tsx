@@ -186,6 +186,25 @@ function renderLogDetailsFriendly(log: any, pointName: string = "Pontos") {
     )
   }
 
+  // 4b2. WhatsApp autorizado ou removido no caixa
+  if (log.action === "AUTHORIZE_WHATSAPP" || log.action === "REVOKE_WHATSAPP") {
+    const autorizou = log.action === "AUTHORIZE_WHATSAPP"
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-2 border-b pb-3">
+          <div className={`w-2 h-2 rounded-full ${autorizou ? "bg-teal-500" : "bg-orange-500"}`}></div>
+          <h4 className="text-sm font-semibold text-foreground uppercase tracking-wider">
+            {autorizou ? "WhatsApp Autorizado" : "WhatsApp Removido"}
+          </h4>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 gap-x-8">
+          <DetailItem label="Cliente" value={metadata.clienteNome || "Não informado"} />
+          <DetailItem label="CPF" value={formatCPF(metadata.clienteCpf)} />
+        </div>
+      </div>
+    )
+  }
+
   // 4c. DELETE_CUSTOMER
   if (log.action === "DELETE_CUSTOMER") {
     return (

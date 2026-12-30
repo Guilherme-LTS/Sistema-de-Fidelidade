@@ -99,6 +99,9 @@ export const customers = pgTable("customers", {
   id: serial("id").primaryKey(),
   tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   consumerProfileId: uuid("consumer_profile_id").notNull().references(() => consumerProfiles.id),
+  // Preenchido = o cliente autorizou esta loja a usar o número. Ver whatsapp-cliente.service.ts.
+  whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
+  whatsappOptInAt: timestamp("whatsapp_opt_in_at", { withTimezone: true, mode: "string" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow(),
   deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "string" }),
