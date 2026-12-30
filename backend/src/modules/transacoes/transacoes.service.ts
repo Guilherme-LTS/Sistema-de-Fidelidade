@@ -7,6 +7,7 @@ import {
   customers,
   notificationOutbox,
   notifications,
+  rewards,
   tenants,
   transactions,
 } from "../../infra/database/schema.js";
@@ -15,7 +16,7 @@ import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
 import { clientesService } from "../clientes/clientes.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
 import { DESFAZER_LANCAMENTO_HORAS, podeDesfazerLancamento } from "./desfazer-lancamento.js";
-import { chaveAvisoPontos, chaveEmailNaFila, notificacoesService } from "../notificacoes/notificacoes.service.js";
+import { chaveAvisoPontos, chaveAvisoPremio, chaveEmailNaFila, notificacoesService } from "../notificacoes/notificacoes.service.js";
 
 type LancarPontosInput = {
   tenantId: string;
@@ -235,9 +236,19 @@ export class TransacoesService {
       ));
 
     // Quem desligou os avisos do painel só tem o e-mail na fila, sem aviso ligado a ele.
+    const foraDoAlcance = await tx
+      .select({ id: rewards.id })
+      .from(rewards)
+      .where(and(eq(rewards.tenantId, tenantId), gt(rewards.pointsCost, saldo)));
+    // O desfazer vale por 24 horas: o aviso saiu no dia do lançamento ou no seguinte.
+    const dias = [...new Set([new Date(lancamento.createdAt ?? agora).toISOString().slice(0, 10), agora.slice(0, 10)])];
+    const chaves = [
+      chaveAvisoPontos(lancamento.id),
+      ...foraDoAlcance.flatMap((r) => dias.map((dia) => chaveAvisoPremio(tenantId, r.id, dia))),
+    ];
     await tx.delete(notificationOutbox).where(and(
       eq(notificationOutbox.tenantId, tenantId),
-      eq(notificationOutbox.dedupeKey, chaveEmailNaFila(cliente.profileId, chaveAvisoPontos(lancamento.id))),
+      inArray(notificationOutbox.dedupeKey, chaves.map((c) => chaveEmailNaFila(cliente.profileId, c))),
       eq(notificationOutbox.status, "pending")
     ));
 

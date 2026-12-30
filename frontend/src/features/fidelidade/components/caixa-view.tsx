@@ -76,6 +76,7 @@ export function CaixaView() {
         <AtendimentoCliente
           key={limparCpf(cpf)}
           cpf={limparCpf(cpf)}
+          ocupado={ocupado}
           onProximo={() => {
             setCpf("")
             document.getElementById("cpf-caixa")?.focus()

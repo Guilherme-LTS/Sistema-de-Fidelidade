@@ -19,10 +19,12 @@ import { UltimasMovimentacoes } from "./ultimas-movimentacoes"
 
 interface Props {
   cpf: string
+  /** Lançamento ou troca em andamento: sair agora esconderia o resultado. */
+  ocupado: boolean
   onProximo: () => void
 }
 
-export function AtendimentoCliente({ cpf, onProximo }: Props) {
+export function AtendimentoCliente({ cpf, ocupado, onProximo }: Props) {
   const { user } = useAuth()
   const pointName = getPointName(user?.point_name)
   const { data, error, isError, isLoading, isFetching, refetch } = useClienteComExtrato(cpf)
@@ -112,7 +114,15 @@ export function AtendimentoCliente({ cpf, onProximo }: Props) {
                 </div>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
-                <Button className="h-12 flex-1 text-base" onClick={onProximo} autoFocus>Próximo cliente</Button>
+                {/* aria-disabled em vez de disabled: um botão desligado perderia o foco automático. */}
+                <Button
+                  className="h-12 flex-1 text-base aria-disabled:opacity-50"
+                  aria-disabled={ocupado}
+                  onClick={() => !ocupado && onProximo()}
+                  autoFocus
+                >
+                  Próximo cliente
+                </Button>
                 <Button variant="outline" className="h-12" onClick={() => setParaDesfazer(ultimo)}>
                   <Undo2 aria-hidden /> Desfazer
                 </Button>

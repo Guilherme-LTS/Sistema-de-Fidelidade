@@ -102,17 +102,18 @@ export function PremiosDoCliente({ cpf, saldo }: Props) {
           <AlertDialogHeader>
             <AlertDialogTitle>Trocar por {escolhido?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {escolhido && (
+              {escolhido && saldo === null && "O saldo do cliente não foi atualizado. Atualize antes de trocar."}
+              {escolhido && saldo !== null && (
                 <>
                   Serão usados {formatPoints(escolhido.pointsCost, pointName)}. O cliente fica com{" "}
-                  {formatPoints(Math.max(0, (saldo ?? 0) - escolhido.pointsCost), pointName)}.
+                  {formatPoints(Math.max(0, saldo - escolhido.pointsCost), pointName)}.
                 </>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="h-11">Cancelar</AlertDialogCancel>
-            <AlertDialogAction className="h-11" onClick={() => escolhido && trocar(escolhido)}>
+            <AlertDialogAction className="h-11" disabled={saldo === null} onClick={() => escolhido && trocar(escolhido)}>
               Confirmar troca
             </AlertDialogAction>
           </AlertDialogFooter>

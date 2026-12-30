@@ -7,7 +7,7 @@ import {
   auditLogs, consumerProfiles, customers, notificationOutbox, notifications, redemptions, rewards, tenants, tenantUsers, transactions,
 } from "../../src/infra/database/schema.js";
 import { cashbackService } from "../../src/modules/cashback/cashback.service.js";
-import { chaveAvisoPontos, chaveEmailNaFila } from "../../src/modules/notificacoes/notificacoes.service.js";
+import { chaveAvisoPontos, chaveAvisoPremio, chaveEmailNaFila } from "../../src/modules/notificacoes/notificacoes.service.js";
 import { resgatesService } from "../../src/modules/resgates/resgates.service.js";
 import { transacoesService } from "../../src/modules/transacoes/transacoes.service.js";
 
@@ -143,17 +143,24 @@ describe("Desfazer lançamento de pontos", () => {
   });
 
   it("tira da fila o e-mail de quem desligou os avisos do painel", async () => {
-    const { transacaoId } = await lancar(40);
+    const [barato] = await db.insert(rewards).values({ tenantId: LOJA, name: "Bala", pointsCost: 10 }).returning();
+    const { transacaoId } = await lancar(400);
     const { transacaoId: outro } = await lancar(20);
+    const hoje = new Date().toISOString().slice(0, 10);
     const [perfil] = await db.select().from(consumerProfiles).where(eq(consumerProfiles.document, CPF));
-    const email = (id: number) => ({
+    const email = (chave: string) => ({
       tenantId: LOJA, consumerProfileId: perfil.id, channel: "email", recipientAddress: "rita@example.com",
-      payload: {}, nextAttemptAt: "2099-01-01T00:00:00Z", dedupeKey: chaveEmailNaFila(perfil.id, chaveAvisoPontos(id)),
+      payload: {}, nextAttemptAt: "2099-01-01T00:00:00Z", dedupeKey: chaveEmailNaFila(perfil.id, chave),
     });
-    await db.insert(notificationOutbox).values([email(transacaoId), email(outro)]);
+    await db.insert(notificationOutbox).values([
+      email(chaveAvisoPontos(transacaoId)), email(chaveAvisoPremio(LOJA, premio, hoje)),
+      email(chaveAvisoPontos(outro)), email(chaveAvisoPremio(LOJA, barato.id, hoje)),
+    ]);
     expect((await desfazer(transacaoId)).statusCode).toBe(200);
     const fila = await db.select().from(notificationOutbox).where(eq(notificationOutbox.tenantId, LOJA));
-    expect(fila.map((e) => e.dedupeKey)).toEqual([chaveEmailNaFila(perfil.id, chaveAvisoPontos(outro))]);
+    expect(fila.map((e) => e.dedupeKey).sort()).toEqual(
+      [chaveAvisoPontos(outro), chaveAvisoPremio(LOJA, barato.id, hoje)].map((c) => chaveEmailNaFila(perfil.id, c)).sort()
+    );
   });
 
   it("só cobra o custo do prêmio que o caixa confirmou", async () => {
