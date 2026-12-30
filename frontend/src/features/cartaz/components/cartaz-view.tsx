@@ -88,11 +88,32 @@ export function CartazView() {
   if (!loja.data || !restaurante.data || !regra.data || carregandoPremios) {
     return <Skeleton className="h-96 w-full rounded-xl" />
   }
+  if (soCashback && !user?.cashback_enabled) {
+    return (
+      <Card className="items-center gap-3 p-8 text-center">
+        <p className="font-semibold">Ative pontos ou cashback para criar o cartaz</p>
+        <p className="text-sm text-muted-foreground">Hoje a loja só cadastra clientes, então ainda não há benefício para anunciar.</p>
+        <Button asChild className="h-11">
+          <Link href={routes.admin.configuracoes}>Abrir configurações</Link>
+        </Button>
+      </Card>
+    )
+  }
+  if (!loja.data.tenantSlug) {
+    return (
+      <Card className="items-center gap-3 p-8 text-center" role="alert">
+        <p className="font-semibold">Sua loja ainda não tem um endereço na internet</p>
+        <p className="text-sm text-muted-foreground">Sem ele o QR Code não funciona. Fale com o suporte do Pontus para criar.</p>
+      </Card>
+    )
+  }
 
   const pontos = getPointName(user?.point_name).toLowerCase()
   const ativos = soCashback ? [] : recompensas.filter((r) => r.isActive).sort((a, b) => a.pointsCost - b.pointsCost)
   const sugeridos = ativos.slice(0, MAX_PREMIOS).map((r) => r.id)
-  const marcados = escolhidos ?? sugeridos
+  // Só conta prêmio ativo: um que saiu do ar e voltou não pode passar do limite.
+  const soAtivos = (ids: number[]) => ids.filter((id) => ativos.some((r) => r.id === id)).slice(0, MAX_PREMIOS)
+  const marcados = soAtivos(escolhidos ?? sugeridos)
   const premios = ativos.filter((r) => marcados.includes(r.id))
   const reaisPorPonto = Number(regra.data.pointsConversionReal)
 
@@ -113,7 +134,7 @@ export function CartazView() {
 
   const alternar = (id: number) =>
     setEscolhidos((atuais) => {
-      const base = atuais ?? sugeridos
+      const base = soAtivos(atuais ?? sugeridos)
       return base.includes(id) ? base.filter((m) => m !== id) : [...base, id]
     })
 

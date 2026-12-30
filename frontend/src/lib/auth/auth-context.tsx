@@ -190,6 +190,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (email: string, password: string): Promise<UsuarioPerfil> => {
     try {
+      // Outra conta pode ter usado esta aba: sem isto, dados da loja anterior ficariam até 5 minutos em cache.
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth-profile" })
+
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,

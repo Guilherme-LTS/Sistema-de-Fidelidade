@@ -20,7 +20,8 @@ export interface DadosDoCartaz {
 export function Cartaz({ loja, logoUrl, titulo, regra, premios, passos, url }: DadosDoCartaz) {
   // A folha tem altura fixa: textos longos diminuem em vez de empurrar o QR Code para fora.
   const tituloLongo = titulo.length > 24
-  const premiosLongos = premios.some((p) => p.nome.length > 26)
+  const custosLongos = premios.some((p) => p.custo.length > 20)
+  const premiosLongos = custosLongos || premios.some((p) => p.nome.length > 26 || p.custo.length > 16)
   const [dominio, slug] = url.replace(/^https?:\/\//, "").split("/fidelidade/")
 
   return (
@@ -51,8 +52,15 @@ export function Cartaz({ loja, logoUrl, titulo, regra, premios, passos, url }: D
           <ul className={cn("flex flex-1 flex-col justify-center divide-y-[0.25cqw] divide-[#D1E3D8]", premiosLongos ? "text-[3.6cqw]" : "text-[5cqw]")}>
             {premios.map((premio) => (
               <li key={premio.id} className="flex items-center justify-between gap-[4cqw] py-[0.4em]">
-                <span className="line-clamp-2 font-medium leading-[1.2] [overflow-wrap:anywhere]">{premio.nome}</span>
-                <span className="shrink-0 font-heading font-bold text-[#006323]">{premio.custo}</span>
+                <span className="line-clamp-2 min-w-0 font-medium leading-[1.2] [overflow-wrap:anywhere]">{premio.nome}</span>
+                <span
+                  className={cn(
+                    "max-w-[45%] shrink-0 text-right font-heading font-bold text-[#006323] [overflow-wrap:anywhere]",
+                    custosLongos ? "text-[2.6cqw]/[1.2]" : "leading-[1.2]"
+                  )}
+                >
+                  {premio.custo}
+                </span>
               </li>
             ))}
           </ul>

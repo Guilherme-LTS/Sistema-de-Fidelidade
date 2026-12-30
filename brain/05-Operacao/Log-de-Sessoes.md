@@ -18,6 +18,8 @@ Relacionado: [[00-INDEX]]
 
 ## 2026-12-30 — Cartaz da loja com QR Code
 - Nova tela `/admin/cartaz`: a loja escolhe tamanho, frase e prêmios e imprime ou salva em PDF. Detalhes em [[02-Infra-e-Integracoes/WhatsApp-SMS-e-Captacao-Leads]]. Sem migration e sem mudança no servidor.
+- O cartaz não é montado para loja só com cadastro (sem pontos nem cashback) nem para loja sem slug; a tela explica o motivo.
+- O login do painel agora limpa os dados em cache da conta anterior na mesma aba.
 - Quem mudar a arte deve gerar o PDF com nomes longos: a altura da folha é fixa e o QR Code fica embaixo.
 
 ## 2026-12-30 — Caixa com um CPF só e desfazer lançamento
