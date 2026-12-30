@@ -53,6 +53,7 @@ export async function authRoutes(app: FastifyInstance) {
         role: user.role,
         tenant_id: user.tenantId,
         tenant_name: user.tenantName,
+        tenant_slug: user.tenantSlug ?? null,
         tenant_logo_url: user.tenantLogoUrl,
         point_name: user.pointName || null,
         subscription_status: user.subscriptionStatus,

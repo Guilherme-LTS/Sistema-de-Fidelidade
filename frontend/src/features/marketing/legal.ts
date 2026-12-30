@@ -13,7 +13,7 @@ export const LEGAL: Record<"razaoSocial" | "cnpj" | "endereco" | "emailContato" 
   cnpj: "62.889.491/0001-20",
   endereco: "Rua José Romão, 1279, São José Operário, Manaus/AM, CEP 69085-288",
   emailContato: CONTATO.email,
-  vigencia: "29 de dezembro de 2026",
+  vigencia: "30 de dezembro de 2026",
 }
 
 /**

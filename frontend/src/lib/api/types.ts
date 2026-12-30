@@ -11,6 +11,7 @@ export interface UsuarioPerfil {
   role: "admin" | "operador" | "novato"
   tenant_id: string
   tenant_name?: string
+  tenant_slug?: string | null
   tenant_logo_url?: string | null
   point_name?: string | null
   subscription_status?: string | null

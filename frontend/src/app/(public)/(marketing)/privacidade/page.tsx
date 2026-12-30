@@ -174,6 +174,11 @@ const secoes: LegalSection[] = [
         </p>
         <p>
           O estabelecimento só pode falar com você por WhatsApp ou SMS se você autorizar, e você pode retirar essa autorização quando quiser.
+          Ela pode ser dada na página do estabelecimento ou no caixa e vale só para aquele estabelecimento. Se você tem conta, quem decide é a
+          opção do seu perfil, e ela vale para todos os estabelecimentos de que você participa. Para retirar sem ter conta, peça no caixa ou pelo
+          nosso e-mail. As mensagens saem do WhatsApp do próprio estabelecimento.
+        </p>
+        <p>
           Hoje não enviamos SMS. Se você já autorizou, guardamos essa escolha para quando o envio existir, e esta política será atualizada antes
           disso.
         </p>

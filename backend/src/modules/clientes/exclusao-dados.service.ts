@@ -190,7 +190,13 @@ export class ExclusaoDadosService {
 
     await tx
       .update(customers)
-      .set({ consumerProfileId: perfilExcluidoId, deletedAt: nowIso, updatedAt: nowIso })
+      .set({
+        consumerProfileId: perfilExcluidoId,
+        whatsappPhone: null,
+        whatsappOptInAt: null,
+        deletedAt: nowIso,
+        updatedAt: nowIso,
+      })
       .where(eq(customers.id, customerId));
 
     // Prova de que o pedido foi atendido, sem dizer de quem era. Na mesma transação: sem registro, sem exclusão.

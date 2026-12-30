@@ -75,15 +75,14 @@ function isEmailLocked(
   );
 }
 
-/** Conta com senha ou outro telefone já cadastrado: só o dono, logado, altera o telefone. */
+/** Conta com senha ou outro telefone já cadastrado (no perfil ou no caixa desta loja): quem só sabe o CPF não troca. */
 function isPhoneLocked(
   profile: Pick<typeof consumerProfiles.$inferSelect, "authUserId" | "phone">,
+  customer: Pick<typeof customers.$inferSelect, "whatsappPhone">,
   normalizedE164: string
 ): boolean {
-  return Boolean(
-    profile.authUserId ||
-      (profile.phone && profile.phone.trim() !== "" && !isSamePhone(profile.phone, normalizedE164))
-  );
+  const outro = (numero: string | null) => Boolean(numero?.trim() && !isSamePhone(numero, normalizedE164));
+  return Boolean(profile.authUserId) || outro(profile.phone) || outro(customer.whatsappPhone);
 }
 
 type TxType = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -869,6 +868,14 @@ export class CaptacaoService {
   // Público: Fluxo 2 — Captação de Telefone / WhatsApp com Opt-In LGPD
   // ---------------------------------------------------------------------------
 
+  /** O aceite é dado "neste programa de fidelidade": vale para esta loja, não para as outras. */
+  private async saveStoreWhatsappInTx(tx: TxType, customerId: number, phone: string, nowIso: string) {
+    await tx
+      .update(customers)
+      .set({ whatsappPhone: phone, whatsappOptInAt: nowIso, updatedAt: nowIso })
+      .where(eq(customers.id, customerId));
+  }
+
   async capturePhone(input: {
     tenantSlug: string;
     cpf: string;
@@ -907,7 +914,7 @@ export class CaptacaoService {
       });
 
       // Nada é gravado e a resposta é a mesma de um cadastro aceito.
-      if (isPhoneLocked(profile, normalizedPhone.e164)) {
+      if (isPhoneLocked(profile, customer, normalizedPhone.e164)) {
         return { tenantId: tenant.id, customerId: customer.id, bonusPointsAwarded: 0 };
       }
 
@@ -925,6 +932,7 @@ export class CaptacaoService {
           updatedAt: nowIso,
         })
         .where(eq(consumerProfiles.id, profile.id));
+      await this.saveStoreWhatsappInTx(tx, customer.id, normalizedPhone.e164, nowIso);
 
       const bonusResult = settings.phoneCaptureEnabled
         ? await this.grantBonusPointsInTx(tx, {
@@ -1031,7 +1039,7 @@ export class CaptacaoService {
       if (normalizedPhoneE164) {
         if (!input.whatsappOptIn) {
           phoneSkippedReason = "OPT_IN_REQUIRED";
-        } else if (!isPhoneLocked(profile, normalizedPhoneE164)) {
+        } else if (!isPhoneLocked(profile, customer, normalizedPhoneE164)) {
           await tx
             .update(consumerProfiles)
             .set({
@@ -1041,6 +1049,7 @@ export class CaptacaoService {
               updatedAt: nowIso,
             })
             .where(eq(consumerProfiles.id, profile.id));
+          await this.saveStoreWhatsappInTx(tx, customer.id, normalizedPhoneE164, nowIso);
 
           if (settings.phoneCaptureEnabled && settings.phoneCaptureBonusPoints > 0) {
             const phoneBonus = await this.grantBonusPointsInTx(tx, {

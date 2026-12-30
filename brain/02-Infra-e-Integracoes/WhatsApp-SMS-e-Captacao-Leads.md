@@ -6,7 +6,7 @@ tags:
   - whatsapp
   - sms
   - captacao
-updated: 2026-12-29
+updated: 2026-12-30
 summary: Decisões arquiteturais, conformidade Meta Cloud API, custos de mensageria no Brasil e plano de captação de leads sem atrito (e-mail/telefone + pontos bônus configuráveis).
 ---
 
@@ -26,8 +26,16 @@ No balcão/caixa presencial, exigir que o operador peça o e-mail completo do cl
    - Cliente escaneia o QR/NFC na mesa, dá nota de **1 a 5 estrelas** (+ comentário opcional), informa CPF + telefone/e-mail e ganha pontos bônus de avaliação (com **cooldown configurável** por dias para evitar abuso).
 3. **Página da loja (`/fidelidade/[slug]`)**: link e QR Code ficam em Configurações → Captação & Bônus (`qr-link-card.tsx`), ao lado do QR de avaliação. A consulta por essa página mostra só o saldo daquela loja.
 4. **Cartaz para imprimir (`/admin/cartaz`, só admin)**: monta logo, frase, até 3 prêmios, regra de ganho e QR Code da página da loja, em A4 ou dois por folha. Arte em `frontend/src/features/cartaz/components/cartaz.tsx`, com medidas em `cqw` para servir à prévia e ao papel. A impressão usa a janela do navegador (também salva em PDF), sem biblioteca nova. Entradas: primeiros passos do Dashboard e Captação & Bônus.
-4. **Trava Anti-Fraude Configurável**:
+5. **Trava Anti-Fraude Configurável**:
    - Cada restaurante define se libera bônus para qualquer CPF novo ou exige pelo menos **1 compra anterior** (`requirePurchaseBeforeBonus`) e limites individuais de pontos por ação.
+
+### Aviso manual pelo WhatsApp da loja (Caixa)
+- Depois de lançar, o botão **Avisar no WhatsApp** abre `wa.me` com o texto pronto. O atendente revisa e envia, um cliente por vez. Não é automação e não usa API. Texto em `frontend/src/features/fidelidade/aviso-whatsapp.ts`; tela em `components/aviso-whatsapp.tsx`.
+- **O aceite vale por loja**: número e data ficam em `customers.whatsapp_phone` / `whatsapp_opt_in_at`. Entram pelo Caixa (operador marca que o cliente autorizou) ou pela página pública da loja. Quem tem conta própria controla pelo perfil (`consumer_profiles.phone` + `whatsapp_opt_in`), vale para todas as lojas dele e o Caixa não altera.
+- A regra está em `whatsappAutorizadoSql()` (`backend/src/modules/clientes/whatsapp-cliente.service.ts`). **Todo uso do WhatsApp do cliente deve passar por ela.**
+- Rotas: `PUT` e `DELETE /clientes/:id/whatsapp` (admin e operador), com prova na auditoria (`AUTHORIZE_WHATSAPP`, `REVOKE_WHATSAPP`), sem o número. O número só volta na resposta de `POST /transacoes`, nunca na consulta por CPF.
+- Pela página pública, quem só sabe o CPF não troca um número já cadastrado no Caixa. Cadastro no Caixa não dá bônus.
+- O texto só cita saldo confirmado; com carência, mostra a data de liberação e não diz quanto falta para o próximo prêmio.
 
 ---
 

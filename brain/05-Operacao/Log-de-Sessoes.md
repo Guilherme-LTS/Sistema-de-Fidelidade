@@ -16,6 +16,13 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-30 — Aviso pronto no WhatsApp, pelo Caixa
+- Depois do lançamento, o Caixa abre o WhatsApp da loja com o texto pronto. O número pode ser cadastrado ali, com autorização do cliente. Regras em [[02-Infra-e-Integracoes/WhatsApp-SMS-e-Captacao-Leads]].
+- O aceite de WhatsApp passou a valer por loja. Contagem de alcance e cópia dos dados seguem a mesma regra.
+- **Aplique a migration `0016` em produção antes do deploy do backend**: ele já lê as colunas novas.
+- Produção conferida: nenhum cliente com celular ou aceite gravado, nada a migrar. `/auth/me` passou a trazer `tenant_slug`.
+- Privacidade explica o aceite por loja e como retirar; os Termos não mudaram.
+
 ## 2026-12-30 — Cartaz da loja com QR Code
 - Nova tela `/admin/cartaz`: a loja escolhe tamanho, frase e prêmios e imprime ou salva em PDF. Detalhes em [[02-Infra-e-Integracoes/WhatsApp-SMS-e-Captacao-Leads]]. Sem migration e sem mudança no servidor.
 - O cartaz não é montado para loja só com cadastro (sem pontos nem cashback) nem para loja sem slug; a tela explica o motivo.

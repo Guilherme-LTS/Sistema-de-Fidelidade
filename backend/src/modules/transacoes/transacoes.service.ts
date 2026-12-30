@@ -14,6 +14,7 @@ import {
 import { AppError, ConflictError, NotFoundError } from "../../shared/errors/app-error.js";
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
 import { clientesService } from "../clientes/clientes.service.js";
+import { whatsappClienteService } from "../clientes/whatsapp-cliente.service.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
 import { DESFAZER_LANCAMENTO_HORAS, podeDesfazerLancamento } from "./desfazer-lancamento.js";
 import { chaveAvisoPontos, chaveAvisoPremio, chaveEmailNaFila, notificacoesService } from "../notificacoes/notificacoes.service.js";
@@ -98,6 +99,9 @@ export class TransacoesService {
       }
     }
 
+    // Antes de gravar: se esta consulta falhar, o caixa pode repetir sem lançar duas vezes.
+    const whatsapp = await whatsappClienteService.consultar(input.tenantId, cliente.id);
+
     // Inserir a transação
     const novaTransacao = await db.transaction(async (tx) => {
       await lockActiveCustomer(tx, cliente.id);
@@ -146,6 +150,9 @@ export class TransacoesService {
     return {
       transacaoId: novaTransacao.id,
       pontosGanhos,
+      /** Só quando há carência: até esta data os pontos não entram no saldo. */
+      liberadoEm: carenciaDias > 0 ? availableAt.toISOString() : null,
+      whatsapp,
       cliente: {
         id: cliente.id,
         nome: cliente.nome || cliente.name,
