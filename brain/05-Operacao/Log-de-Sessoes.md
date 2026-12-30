@@ -16,6 +16,11 @@ Relacionado: [[00-INDEX]]
 
 ---
 
+## 2026-12-30 — Botões do Caixa parados depois do lançamento
+- Teste em produção mostrou os botões "Próximo cliente" e "Desfazer" descendo quando o saldo novo chegava; o clique podia cair no vazio.
+- `atendimento-cliente.tsx`: saldo, carência e frase do prêmio previstos ficam invisíveis guardando o espaço até a resposta. Texto novo que dependa do saldo nesse cartão deve seguir o mesmo padrão.
+- Medido com a resposta atrasada: cliente novo e existente, com e sem carência, computador e celular.
+
 ## 2026-12-30 — Aviso pronto no WhatsApp, pelo Caixa
 - Depois do lançamento, o Caixa abre o WhatsApp da loja com o texto pronto. O número pode ser cadastrado ali, com autorização do cliente. Regras em [[02-Infra-e-Integracoes/WhatsApp-SMS-e-Captacao-Leads]].
 - O aceite de WhatsApp passou a valer por loja. Contagem de alcance e cópia dos dados seguem a mesma regra.
