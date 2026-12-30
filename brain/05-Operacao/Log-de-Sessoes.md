@@ -4,7 +4,7 @@ tags:
   - pontus
   - operacao
   - changelog
-updated: 2026-12-29
+updated: 2026-12-30
 summary: Registro cronológico enxuto do que foi feito em cada sessão de desenvolvimento com IA.
 ---
 
@@ -15,6 +15,12 @@ Relacionado: [[00-INDEX]]
 > **Instrução para IA:** Ao finalizar uma implementação relevante, adicione uma entrada curta no topo desta lista com data, resumo do que mudou e arquivos principais afetados.
 
 ---
+
+## 2026-12-30 — Caixa com um CPF só e desfazer lançamento
+- A tela Fidelidade virou **Caixa**: saldo, lançamento, troca por prêmio e correção no mesmo atendimento. O endereço `/admin/fidelidade` não mudou.
+- Novo `POST /transacoes/:id/desfazer` (24 horas, pontos intactos, com auditoria). Regras em [[03-Regras-de-Negocio/Pontos-Resgates-e-Expiracao]]. Sem migration.
+- Publicar o servidor antes do site ou junto: a tela nova depende da rota de desfazer.
+- Em aberto: o perfil Novato não consegue consultar nem trocar, apesar do que a tela Equipe diz.
 
 ## 2026-12-29 — Limites de tentativas por conexão real
 - `request.ip` passou a vir de `backend/src/shared/http/client-ip.ts`; vale para limites, auditoria e consentimentos. Regras em [[01-Arquitetura/Stack-e-Ambientes]].

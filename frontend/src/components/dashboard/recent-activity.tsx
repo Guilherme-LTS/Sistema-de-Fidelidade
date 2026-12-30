@@ -33,6 +33,7 @@ export function RecentActivity({ activities }: Props) {
               } else if (
                 act.action === "REWARD_REDEEMED" ||
                 act.action === "REDEEM_REWARD" ||
+                act.action === "REVERSE_POINTS" ||
                 act.action === "CASHBACK_REDEEM" ||
                 act.action === "CASHBACK_REVERSE_LOT" ||
                 act.action === "CASHBACK_REVERSE_REDEMPTION"

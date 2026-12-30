@@ -15,6 +15,8 @@ export function useClienteComExtrato(cpf: string | null) {
     queryKey: ["cliente-extrato", cpfLimpo],
     queryFn: () => consultarClienteComExtrato(cpfLimpo),
     enabled: cpfLimpo.length === 11,
+    // Saldo muda em outro caixa a qualquer momento: sempre confere ao abrir o cliente.
+    staleTime: 0,
     retry: false,
   })
 }

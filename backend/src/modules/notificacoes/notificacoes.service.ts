@@ -23,6 +23,9 @@ import { outboxService, type OutboxEnqueueItem } from "./outbox.service.js";
 import { createUnsubscribeToken, verifyUnsubscribeToken } from "./unsubscribe-token.js";
 import { formatCentsBrl } from "../cashback/cashback.calculator.js";
 
+/** Liga o aviso de pontos ganhos ao lançamento, para ele sair se o lançamento for desfeito. */
+export const chaveAvisoPontos = (transactionId: number) => `points-earned:${transactionId}`;
+
 export type NotificationSegment = "all" | "with_points" | "active_30d" | "inactive_30d";
 
 export type TenantNotificationSettingsInput = {
@@ -953,6 +956,7 @@ export class NotificacoesService {
     tenantId: string;
     customerId: number;
     pointsEarned: number;
+    transactionId?: number;
   }) {
     const [tenant, settings, customerRow] = await Promise.all([
       db.query.tenants.findFirst({
@@ -1025,6 +1029,7 @@ export class NotificacoesService {
         accentColor: "primary",
         shouldSendInApp: allowInApp,
         shouldSendEmail: allowEmail,
+        dedupeKey: input.transactionId ? chaveAvisoPontos(input.transactionId) : undefined,
         metadataExtra: { points: input.pointsEarned },
       });
     }

@@ -6,7 +6,7 @@ tags:
   - fidelidade
   - fifo
   - pontos
-updated: 2026-12-29
+updated: 2026-12-30
 summary: Como funcionam o cálculo de pontos, prazo de carência, expiração, dedução FIFO em resgates e o cronjob de expiração.
 ---
 
@@ -33,6 +33,19 @@ Quando o operador ou admin lança uma compra para um cliente via CPF:
 5. **Registro e Auditoria**:
    - Insere em `transactions` com `pointsEarned = pontosGanhos` e `remainingPoints = pontosGanhos`.
    - Grava `ADD_POINTS` em `audit_logs`.
+
+### 1.1 Desfazer um lançamento errado (`POST /transacoes/:id/desfazer`)
+- **Quem**: admin e operador da própria loja. **Quando**: até 24 horas depois (`DESFAZER_LANCAMENTO_HORAS`).
+- **Só vale para** lançamento de compra (`source = 'purchase'`, não bônus) com todos os pontos intactos (`remaining_points = points_earned`). Se algum ponto já virou prêmio ou venceu, é recusado.
+- Usa a mesma trava do cliente que o resgate. A linha de `transactions` é **apagada**, então saldo, extrato e relatórios se corrigem sozinhos; o rastro fica em `audit_logs` (`REVERSE_POINTS`), gravado na mesma transação do banco.
+- Os avisos no painel do cliente ("você ganhou", "prêmio liberado") que deixaram de ser verdade são retirados. E-mail já enviado não volta.
+- Em compra híbrida, desfaz só os pontos; o cashback tem estorno próprio na tela de Cashback.
+- O cadastro do cliente continua, mesmo que o lançamento desfeito tenha sido o primeiro.
+
+### 1.2 Tela Caixa (`/admin/fidelidade`)
+- Um CPF só: mostra saldo e prêmios, lança, troca e desfaz sem digitar de novo. Componentes em `frontend/src/features/fidelidade/components/` (`caixa-view`, `atendimento-cliente`, `lancamento-form`, `premios-do-cliente`, `ultimas-movimentacoes`).
+- Só resposta "não encontrado" é tratada como cliente novo; falha de conexão mostra erro e pede para tentar de novo.
+- O perfil `novato` vê um aviso: a API não libera nenhuma operação de caixa para ele, apesar de Equipe descrevê-lo como "Apenas saldo e resgate". Decisão em aberto.
 
 ---
 

@@ -38,7 +38,7 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 | `auth` | `/auth` | `/me` (dados do usuário + limites do plano + lazy init do Stripe Customer), `/change-password`, `/profile`, registro de tenant e aceite de convites. |
 | `billing` | `/billing` | Checkout Stripe (`/checkout`), sincronização (`/sync-checkout`), portal de faturamento (`/portal`), troca/cancelamento/retomada de plano e webhook (`/webhook`). |
 | `clientes` | `/clientes` | Busca por CPF (local no tenant e global em `consumer_profiles`), cadastro com aceite LGPD, consulta de saldo e extrato, exclusão de dados LGPD (`exclusao-dados.service.ts`). |
-| `transacoes` | `/transacoes` | Lançamento de pontos por CPF + valor gasto em R$, cálculo de conversão, carência e expiração. |
+| `transacoes` | `/transacoes` | Lançamento de pontos por CPF + valor gasto em R$, cálculo de conversão, carência e expiração. `POST /:id/desfazer` corrige lançamento errado. |
 | `recompensas` | `/recompensas` | CRUD de prêmios do restaurante + upload de imagem no bucket `tenant-rewards`. |
 | `resgates` | `/resgates` | Resgate de prêmio por CPF com lock `FOR UPDATE` no cliente e dedução **FIFO** nas transações. |
 | `configuracoes` | `/configuracoes` | Dados do restaurante, logo (`tenant-logos`), regras de pontos (`pointsConversionReal`, carência, validade, `pointName`), **feature flags de módulos (`/modulos`)**, horário de funcionamento e links sociais. |

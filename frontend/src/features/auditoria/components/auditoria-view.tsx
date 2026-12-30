@@ -80,6 +80,28 @@ function renderLogDetailsFriendly(log: any, pointName: string = "Pontos") {
     )
   }
 
+  // 1b. REVERSE_POINTS
+  if (log.action === "REVERSE_POINTS") {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-2 border-b pb-3">
+          <div className="w-2 h-2 rounded-full bg-orange-500"></div>
+          <h4 className="text-sm font-semibold text-foreground uppercase tracking-wider">Lançamento Desfeito</h4>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 gap-x-8">
+          <DetailItem label="Cliente" value={metadata.clienteNome || "Não informado"} />
+          <DetailItem label="CPF" value={formatCPF(metadata.clienteCpf)} />
+          <DetailItem
+            label="Valor da Compra"
+            value={`R$ ${Number(metadata.valorCompra).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`}
+          />
+          <DetailItem label="Lançado em" value={metadata.lancadoEm ? new Date(metadata.lancadoEm).toLocaleString("pt-BR") : "-"} />
+          <DetailItem label={`${pointName} Retirados`} value={`- ${metadata.pontosDesfeitos} ${pointNameLower}`} highlight valueClassName="text-orange-600 dark:text-orange-500 font-bold" />
+        </div>
+      </div>
+    )
+  }
+
   // 2. POINTS_EXPIRED
   if (log.action === "POINTS_EXPIRED") {
     return (
@@ -335,6 +357,7 @@ export function AuditoriaView() {
                   <SelectItem className="cursor-pointer" value="UPDATE_CONFIG">Alterar Configuração</SelectItem>
                   <SelectItem className="cursor-pointer" value="CREATE_CUSTOMER">Cadastro de Cliente</SelectItem>
                   <SelectItem className="cursor-pointer" value="ADD_POINTS">Lançar Pontos</SelectItem>
+                  <SelectItem className="cursor-pointer" value="REVERSE_POINTS">Lançamento Desfeito</SelectItem>
                   <SelectItem className="cursor-pointer" value="REDEEM_REWARD">Resgatar Recompensa</SelectItem>
                   <SelectItem className="cursor-pointer" value="POINTS_EXPIRED">Pontos Expirados</SelectItem>
                 </SelectContent>

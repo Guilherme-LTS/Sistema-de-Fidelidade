@@ -21,6 +21,9 @@ export interface ExtratoItem {
   tipo: "credito" | "debito" | "expirado"
   descricao: string
   pontos: number
+  /** Só nos lançamentos de pontos. */
+  transacaoId?: number
+  podeDesfazer?: boolean
 }
 
 export interface ListarClientesInput {
