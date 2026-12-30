@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
 import { ApiError } from "@/lib/api/client"
 import { useAuth } from "@/lib/auth/auth-context"
-import { formatPoints, getPointName } from "@/lib/utils"
+import { cn, formatPoints, getPointName } from "@/lib/utils"
 import { applyCpfMask } from "@/lib/validators/cpf"
 import { useClienteComExtrato } from "@/features/clientes/hooks/use-clientes"
 import { useRecompensas } from "@/features/recompensas/hooks/use-recompensas"
@@ -63,27 +63,37 @@ export function AtendimentoCliente({ cpf, ocupado, onProximo }: Props) {
   const saldo = cliente?.pontosDisponiveis ?? 0
   const pendentes = cliente?.pontosPendentes ?? 0
   const ativos = recompensas.filter((r) => r.isActive).sort((a, b) => a.pointsCost - b.pointsCost)
-  const melhorPremio = ativos.filter((r) => r.pointsCost <= saldo).at(-1)
-  const proximoPremio = ativos.find((r) => r.pointsCost > saldo)
+  const premiosPara = (pontos: number) => ({
+    melhorPremio: ativos.filter((r) => r.pointsCost <= pontos).at(-1),
+    proximoPremio: ativos.find((r) => r.pointsCost > pontos),
+  })
+  const { melhorPremio, proximoPremio } = premiosPara(saldo)
 
   const saldoConfirmado = cliente && !isFetching && !desatualizado
+
+  // Enquanto o saldo novo não chega, os textos previstos ficam invisíveis guardando o espaço.
+  // Sem isso os botões descem bem na hora do clique.
+  const saldoDaFrase = saldoConfirmado || !ultimo || ultimo.liberadoEm ? saldo : saldo + ultimo.pontosGanhos
+  const premiosDaFrase = premiosPara(saldoDaFrase)
 
   return (
     <div className="space-y-4">
       <Card className="flex-row flex-wrap items-center justify-between gap-4 p-4 sm:p-6">
         <div className="min-w-0">
           <h2 className="truncate text-xl font-bold">
-            {cliente ? cliente.nome || "Cliente sem nome" : ultimo ? "Cliente cadastrado" : "Primeira compra nesta loja"}
+            {cliente || ultimo ? (cliente ?? ultimo?.cliente)?.nome || "Cliente sem nome" : "Primeira compra nesta loja"}
           </h2>
           <p className="text-sm text-muted-foreground">CPF {applyCpfMask(cpf)}</p>
         </div>
-        {cliente && !desatualizado && (
+        {(cliente || ultimo) && !desatualizado && (
           <div className="sm:text-right">
             <p className="text-sm text-muted-foreground">Saldo para usar</p>
-            <p className="text-3xl font-bold text-primary">{formatPoints(saldo, pointName)}</p>
-            {pendentes > 0 && (
-              <p className="text-sm text-muted-foreground">
-                Mais {formatPoints(pendentes, pointName)} em carência
+            <p className={cn("text-3xl font-bold text-primary", !cliente && "invisible")}>
+              {formatPoints(cliente ? saldo : saldoDaFrase, pointName)}
+            </p>
+            {(pendentes > 0 || ultimo?.liberadoEm) && (
+              <p className={cn("text-sm text-muted-foreground", !pendentes && "invisible")}>
+                Mais {formatPoints(pendentes || ultimo?.pontosGanhos || 0, pointName)} em carência
               </p>
             )}
           </div>
@@ -104,20 +114,18 @@ export function AtendimentoCliente({ cpf, ocupado, onProximo }: Props) {
                 <CheckCircle2 className="mt-0.5 h-7 w-7 shrink-0 text-success" aria-hidden />
                 <div className="space-y-1">
                   <h3 className="text-2xl font-bold">+{formatPoints(ultimo.pontosGanhos, pointName)}</h3>
-                  {saldoConfirmado && (
-                    <p className="text-muted-foreground">
-                      {melhorPremio ? (
-                        <>Avise o cliente: já pode trocar por <strong className="text-foreground">{melhorPremio.name}</strong>.</>
-                      ) : proximoPremio ? (
-                        <>
-                          Falta juntar {formatPoints(proximoPremio.pointsCost - saldo, pointName)} para ganhar{" "}
-                          <strong className="text-foreground">{proximoPremio.name}</strong>.
-                        </>
-                      ) : (
-                        <>Total agora: {formatPoints(saldo, pointName)}.</>
-                      )}
-                    </p>
-                  )}
+                  <p className={cn("text-muted-foreground", !saldoConfirmado && "invisible")}>
+                    {premiosDaFrase.melhorPremio ? (
+                      <>Avise o cliente: já pode trocar por <strong className="text-foreground">{premiosDaFrase.melhorPremio.name}</strong>.</>
+                    ) : premiosDaFrase.proximoPremio ? (
+                      <>
+                        Falta juntar {formatPoints(premiosDaFrase.proximoPremio.pointsCost - saldoDaFrase, pointName)} para ganhar{" "}
+                        <strong className="text-foreground">{premiosDaFrase.proximoPremio.name}</strong>.
+                      </>
+                    ) : (
+                      <>Total agora: {formatPoints(saldoDaFrase, pointName)}.</>
+                    )}
+                  </p>
                 </div>
               </div>
               {/* Servidor ou sessão de antes desta versão não trazem estes dados. */}
