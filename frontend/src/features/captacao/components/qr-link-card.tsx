@@ -14,9 +14,11 @@ interface QrLinkCardProps {
   copyLabel: string
   copiedMessage: string
   downloadName: string
+  /** Ação principal; quando existe, baixar o PNG vira secundário. */
+  action?: ReactNode
 }
 
-export function QrLinkCard({ title, description, url, copyLabel, copiedMessage, downloadName }: QrLinkCardProps) {
+export function QrLinkCard({ title, description, url, copyLabel, copiedMessage, downloadName, action }: QrLinkCardProps) {
   const qrWrapperRef = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState(false)
 
@@ -62,11 +64,12 @@ export function QrLinkCard({ title, description, url, copyLabel, copiedMessage, 
               {url}
             </div>
             <div className="flex flex-col gap-2">
+              {action}
               <Button type="button" variant="outline" onClick={handleCopyLink}>
                 {copied ? <Check className="w-4 h-4 mr-2 text-emerald-600" /> : <Copy className="w-4 h-4 mr-2" />}
                 {copied ? "Link copiado!" : copyLabel}
               </Button>
-              <Button type="button" onClick={handleDownloadQr} className="bg-primary text-white">
+              <Button type="button" variant={action ? "outline" : "default"} onClick={handleDownloadQr}>
                 <Download className="w-4 h-4 mr-2" />
                 Baixar PNG do QR Code
               </Button>

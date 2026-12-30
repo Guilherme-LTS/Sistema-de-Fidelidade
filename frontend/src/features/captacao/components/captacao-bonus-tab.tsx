@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useSyncExternalStore } from "react"
+import { useState } from "react"
+import Link from "next/link"
 import {
   Mail,
   MessageCircle,
@@ -24,7 +25,7 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { DOMAINS } from "@/config/domains"
+import { routes } from "@/config/routes"
 import { useAuth } from "@/lib/auth/auth-context"
 import { getPointName } from "@/lib/utils"
 import {
@@ -32,18 +33,9 @@ import {
   useTenantReviews,
   useUpdateBonusConfig,
 } from "../hooks/use-captacao"
+import { useClientOrigin } from "../hooks/use-link-da-loja"
 import { QrLinkCard } from "./qr-link-card"
 import type { BonusConfig, UpdateBonusConfigPayload } from "../captacao.api"
-
-const subscribeNoop = () => () => {}
-
-function useClientOrigin(): string {
-  return useSyncExternalStore(
-    subscribeNoop,
-    () => DOMAINS.landing || window.location.origin,
-    () => DOMAINS.landing || "https://www.usepontus.com.br"
-  )
-}
 
 interface BonusFormProps {
   initialConfig: BonusConfig
@@ -331,6 +323,11 @@ export function CaptacaoBonusTab() {
             copyLabel="Copiar link"
             copiedMessage="Link da página da sua loja copiado!"
             downloadName={`qrcode-pontos-${tenantSlug || "pontus"}.png`}
+            action={
+              <Button asChild>
+                <Link href={routes.admin.cartaz}>Criar cartaz para imprimir</Link>
+              </Button>
+            }
           />
           <QrLinkCard
             title="Avaliação na mesa (QR / NFC)"

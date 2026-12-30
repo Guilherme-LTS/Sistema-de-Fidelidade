@@ -25,6 +25,7 @@ No balcão/caixa presencial, exigir que o operador peça o e-mail completo do cl
 2. **QR Code / Tag NFC na Mesa (`/fidelidade/[slug]/avaliar`)**:
    - Cliente escaneia o QR/NFC na mesa, dá nota de **1 a 5 estrelas** (+ comentário opcional), informa CPF + telefone/e-mail e ganha pontos bônus de avaliação (com **cooldown configurável** por dias para evitar abuso).
 3. **Página da loja (`/fidelidade/[slug]`)**: link e QR Code ficam em Configurações → Captação & Bônus (`qr-link-card.tsx`), ao lado do QR de avaliação. A consulta por essa página mostra só o saldo daquela loja.
+4. **Cartaz para imprimir (`/admin/cartaz`, só admin)**: monta logo, frase, até 3 prêmios, regra de ganho e QR Code da página da loja, em A4 ou dois por folha. Arte em `frontend/src/features/cartaz/components/cartaz.tsx`, com medidas em `cqw` para servir à prévia e ao papel. A impressão usa a janela do navegador (também salva em PDF), sem biblioteca nova. Entradas: primeiros passos do Dashboard e Captação & Bônus.
 4. **Trava Anti-Fraude Configurável**:
    - Cada restaurante define se libera bônus para qualquer CPF novo ou exige pelo menos **1 compra anterior** (`requirePurchaseBeforeBonus`) e limites individuais de pontos por ação.
 

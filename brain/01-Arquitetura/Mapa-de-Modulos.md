@@ -64,4 +64,4 @@ Relacionado: [[00-INDEX]] | [[01-Arquitetura/Stack-e-Ambientes]]
 - `(consumer)/`: Portal B2C do consumidor final (`/acesso`, `/painel`, `/perfil`).
 
 ### Features (`frontend/src/features/`)
-Organizadas de forma espelhada aos módulos do backend (`assinatura`, `auditoria`, `auth`, `captacao`, `cashback`, `clientes`, `configuracoes`, `consumer`, `dashboard`, `fidelidade`, `notificacoes`, `perfil`, `public`, `recompensas`, `resgates`, `usuarios`), contendo componentes de UI, hooks de query/mutation e serviços de chamada à API (`*.api.ts`).
+Organizadas de forma espelhada aos módulos do backend (`assinatura`, `auditoria`, `auth`, `captacao`, `cartaz` (só no site: cartaz da loja para imprimir), `cashback`, `clientes`, `configuracoes`, `consumer`, `dashboard`, `fidelidade`, `notificacoes`, `perfil`, `public`, `recompensas`, `resgates`, `usuarios`), contendo componentes de UI, hooks de query/mutation e serviços de chamada à API (`*.api.ts`).
