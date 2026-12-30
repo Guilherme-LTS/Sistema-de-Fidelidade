@@ -18,9 +18,12 @@ export interface DadosDoCartaz {
  * para a prévia na tela, para o A4 e para o A5. As cores são fixas: papel não tem modo escuro.
  */
 export function Cartaz({ loja, logoUrl, titulo, regra, premios, passos, url }: DadosDoCartaz) {
-  // A folha tem altura fixa: textos longos diminuem em vez de empurrar o QR Code para fora.
-  const tituloLongo = titulo.length > 24
+  // A folha tem altura fixa: textos longos diminuem e, em último caso, a lista do meio é que corta.
+  // O QR Code, no rodapé, nunca sai da folha.
   const custosLongos = premios.some((p) => p.custo.length > 20)
+  // Maiúsculas, "m" e "w" ocupam cerca de uma vez e meia uma letra comum.
+  const letrasLargas = titulo.match(/[\p{Lu}mw]/gu)?.length ?? 0
+  const tituloLongo = custosLongos || titulo.length + letrasLargas / 2 > 27
   const premiosLongos = custosLongos || premios.some((p) => p.nome.length > 26 || p.custo.length > 16)
   const [dominio, slug] = url.replace(/^https?:\/\//, "").split("/fidelidade/")
 
@@ -49,7 +52,7 @@ export function Cartaz({ loja, logoUrl, titulo, regra, premios, passos, url }: D
         </div>
 
         {premios.length > 0 ? (
-          <ul className={cn("flex flex-1 flex-col justify-center divide-y-[0.25cqw] divide-[#D1E3D8]", premiosLongos ? "text-[3.6cqw]" : "text-[5cqw]")}>
+          <ul className={cn("flex min-h-0 flex-1 flex-col justify-center overflow-hidden divide-y-[0.25cqw] divide-[#D1E3D8]", premiosLongos ? "text-[3.6cqw]" : "text-[5cqw]")}>
             {premios.map((premio) => (
               <li key={premio.id} className="flex items-center justify-between gap-[4cqw] py-[0.4em]">
                 <span className="line-clamp-2 min-w-0 font-medium leading-[1.2] [overflow-wrap:anywhere]">{premio.nome}</span>
@@ -65,7 +68,7 @@ export function Cartaz({ loja, logoUrl, titulo, regra, premios, passos, url }: D
             ))}
           </ul>
         ) : (
-          <ol className="flex flex-1 flex-col justify-center gap-[3cqw]">
+          <ol className="flex min-h-0 flex-1 overflow-hidden flex-col justify-center gap-[3cqw]">
             {passos.map((passo, i) => (
               <li key={passo} className="flex items-center gap-[3cqw] [overflow-wrap:anywhere] text-[5cqw] font-medium leading-[1.2]">
                 <span className="flex size-[8cqw] shrink-0 items-center justify-center rounded-full bg-[#E2EFE6] font-heading text-[4.4cqw] font-bold text-[#006323]">

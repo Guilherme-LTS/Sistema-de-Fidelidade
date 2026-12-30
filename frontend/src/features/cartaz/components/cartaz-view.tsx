@@ -190,7 +190,7 @@ export function CartazView() {
                         onCheckedChange={() => alternar(r.id)}
                       />
                       <span className="min-w-0 flex-1 break-words">{r.name}</span>
-                      <span className="shrink-0 text-sm text-muted-foreground">{formatPoints(r.pointsCost, regra.data.pointName)}</span>
+                      <span className="max-w-[45%] shrink-0 text-right text-sm text-muted-foreground [overflow-wrap:anywhere]">{formatPoints(r.pointsCost, regra.data.pointName)}</span>
                     </Label>
                   )
                 })}
