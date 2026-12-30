@@ -1,13 +1,13 @@
 import { PageContainer } from "@/components/layout/page-container"
-import { FidelidadeView } from "@/features/fidelidade/components/fidelidade-view"
+import { CaixaView } from "@/features/fidelidade/components/caixa-view"
 
 export default function FidelidadePage() {
   return (
     <PageContainer
-      title="Programa de Fidelidade"
-      description="Lance pontos, gerencie recompensas e acompanhe os resgates dos seus clientes."
+      title="Caixa"
+      description="Lance pontos e troque prêmios com o CPF do cliente."
     >
-      <FidelidadeView />
+      <CaixaView />
     </PageContainer>
   )
 }

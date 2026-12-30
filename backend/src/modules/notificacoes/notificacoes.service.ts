@@ -23,6 +23,17 @@ import { outboxService, type OutboxEnqueueItem } from "./outbox.service.js";
 import { createUnsubscribeToken, verifyUnsubscribeToken } from "./unsubscribe-token.js";
 import { formatCentsBrl } from "../cashback/cashback.calculator.js";
 
+/** Liga o aviso de pontos ganhos ao lançamento, para ele sair se o lançamento for desfeito. */
+export const chaveAvisoPontos = (transactionId: number) => `points-earned:${transactionId}`;
+
+/** `dia` no formato AAAA-MM-DD: o mesmo prêmio só é avisado uma vez por dia. */
+export const chaveAvisoPremio = (tenantId: string, rewardId: number, dia: string) =>
+  `reward-unlocked:${tenantId}:${rewardId}:${dia}`;
+
+/** Chave do e-mail na fila. Leva o cliente porque a chave é única no banco inteiro. */
+export const chaveEmailNaFila = (consumerProfileId: string, dedupeKey: string) =>
+  `${consumerProfileId}:${dedupeKey}:email`;
+
 export type NotificationSegment = "all" | "with_points" | "active_30d" | "inactive_30d";
 
 export type TenantNotificationSettingsInput = {
@@ -917,7 +928,7 @@ export class NotificacoesService {
             subject: params.title,
             // Escopo obrigatório por consumerProfileId (idx_notification_outbox_dedupe_unique é global)
             dedupeKey: params.dedupeKey
-              ? `${params.consumerProfileId}:${params.dedupeKey}:email`
+              ? chaveEmailNaFila(params.consumerProfileId, params.dedupeKey)
               : null,
             payload: {
               templateParams: {
@@ -953,6 +964,7 @@ export class NotificacoesService {
     tenantId: string;
     customerId: number;
     pointsEarned: number;
+    transactionId?: number;
   }) {
     const [tenant, settings, customerRow] = await Promise.all([
       db.query.tenants.findFirst({
@@ -1025,6 +1037,7 @@ export class NotificacoesService {
         accentColor: "primary",
         shouldSendInApp: allowInApp,
         shouldSendEmail: allowEmail,
+        dedupeKey: input.transactionId ? chaveAvisoPontos(input.transactionId) : undefined,
         metadataExtra: { points: input.pointsEarned },
       });
     }
@@ -1075,7 +1088,7 @@ export class NotificacoesService {
           accentColor: "accent",
           shouldSendInApp: allowInApp,
           shouldSendEmail: allowEmail,
-          dedupeKey: `reward-unlocked:${tenant.id}:${newlyUnlocked.id}:${todayStr}`,
+          dedupeKey: chaveAvisoPremio(tenant.id, newlyUnlocked.id, todayStr),
           metadataExtra: { rewardName: newlyUnlocked.name, points: newlyUnlocked.pointsCost },
         });
       }

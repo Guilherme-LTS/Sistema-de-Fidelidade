@@ -4,6 +4,7 @@ import { customers, consumerProfiles, tenants } from "../../infra/database/schem
 import { validateAndCleanCPF } from "../../shared/validators/cpf.js";
 import { AppError, NotFoundError } from "../../shared/errors/app-error.js";
 import { logAuditEvent } from "../../shared/audit.service.js";
+import { podeDesfazerLancamento } from "../transacoes/desfazer-lancamento.js";
 import { planLimitService } from "../billing/plan-limit.service.js";
 
 export class ClientesService {
@@ -370,8 +371,12 @@ export class ClientesService {
       ...historicoTransacoes.map(t => ({
         data: t.createdAt,
         tipo: "credito",
-        descricao: `Lançamento - Compra R$ ${t.amountSpent}`,
+        descricao: t.source === "purchase"
+          ? `Compra de R$ ${Number(t.amountSpent).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          : "Bônus",
         pontos: t.pointsEarned,
+        transacaoId: t.id,
+        podeDesfazer: podeDesfazerLancamento(t),
       })),
       ...spends.map(r => ({
         data: r.created_at,

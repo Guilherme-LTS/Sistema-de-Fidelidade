@@ -10,6 +10,10 @@ const lancarPontosSchema = z.object({
   lgpdConsentimento: z.boolean().optional(),
 });
 
+const desfazerParamsSchema = z.object({
+  id: z.coerce.number().int().positive().max(2147483647),
+});
+
 export class TransacoesController {
   async lancarPontos(request: FastifyRequest, reply: FastifyReply) {
     const body = lancarPontosSchema.parse(request.body);
@@ -29,6 +33,18 @@ export class TransacoesController {
     });
 
     return reply.status(201).send(successResponse(resultado, "Pontos lançados com sucesso."));
+  }
+
+  async desfazerLancamento(request: FastifyRequest, reply: FastifyReply) {
+    const { id } = desfazerParamsSchema.parse(request.params);
+    const resultado = await transacoesService.desfazerLancamento({
+      tenantId: request.user!.tenantId,
+      authUserId: request.user!.authUserId,
+      transacaoId: id,
+      ipAddress: request.ip,
+    });
+
+    return reply.send(successResponse(resultado, "Lançamento desfeito."));
   }
 }
 

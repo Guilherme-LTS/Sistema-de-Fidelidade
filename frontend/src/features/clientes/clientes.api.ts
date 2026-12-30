@@ -1,4 +1,4 @@
-import { api } from "@/lib/api/client"
+import { api, ApiError } from "@/lib/api/client"
 
 export interface Cliente {
   id: string | null
@@ -21,6 +21,9 @@ export interface ExtratoItem {
   tipo: "credito" | "debito" | "expirado"
   descricao: string
   pontos: number
+  /** Só nos lançamentos de pontos. */
+  transacaoId?: number
+  podeDesfazer?: boolean
 }
 
 export interface ListarClientesInput {
@@ -57,9 +60,15 @@ export async function listarClientes(params: ListarClientesInput): Promise<Lista
   return response.data
 }
 
-export async function consultarClienteComExtrato(cpf: string): Promise<ConsultarClienteResponse> {
-  const response = await api.get<{ success: boolean; data: ConsultarClienteResponse }>(`/clientes/${cpf}/saldo`)
-  return response.data
+/** `null` quer dizer que o CPF ainda não é cliente desta loja; qualquer outra falha é erro. */
+export async function consultarClienteComExtrato(cpf: string): Promise<ConsultarClienteResponse | null> {
+  try {
+    const response = await api.get<{ success: boolean; data: ConsultarClienteResponse }>(`/clientes/${cpf}/saldo`)
+    return response.data
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null
+    throw error
+  }
 }
 
 export async function cadastrarCliente(input: { nome?: string; document: string; lgpdConsentimento: boolean }): Promise<Cliente> {

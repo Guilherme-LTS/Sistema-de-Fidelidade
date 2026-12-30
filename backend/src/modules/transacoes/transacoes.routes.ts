@@ -9,4 +9,5 @@ export async function transacoesRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireSubscription);
 
   app.post("/", { preHandler: [requireRole(["admin", "operador"])] }, transacoesController.lancarPontos);
+  app.post("/:id/desfazer", { preHandler: [requireRole(["admin", "operador"])] }, transacoesController.desfazerLancamento);
 }

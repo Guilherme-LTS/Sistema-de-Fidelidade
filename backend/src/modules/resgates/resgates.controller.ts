@@ -6,6 +6,7 @@ import { successResponse } from "../../shared/http/response.js";
 const resgatarPremioSchema = z.object({
   document: z.string().min(11),
   rewardId: z.coerce.number().positive(),
+  pointsCost: z.number().int().positive().optional(),
 });
 
 export class ResgatesController {
@@ -20,6 +21,7 @@ export class ResgatesController {
       authUserId: request.user!.authUserId,
       document: body.document,
       rewardId: body.rewardId,
+      pointsCost: body.pointsCost,
       ipAddress: request.ip,
     });
 

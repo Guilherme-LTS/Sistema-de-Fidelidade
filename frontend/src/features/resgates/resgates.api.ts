@@ -4,6 +4,8 @@ import { Recompensa } from "../recompensas/recompensas.api"
 export interface ResgatarPremioDTO {
   document: string
   rewardId: number
+  /** Custo mostrado na confirmação; se mudou, a troca é recusada. */
+  pointsCost: number
 }
 
 export interface ResgateResponse {

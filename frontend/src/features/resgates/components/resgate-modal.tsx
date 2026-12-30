@@ -47,11 +47,14 @@ export function ResgateModal({ document, pontosDisponiveis }: ResgateModalProps)
 
   const recompensasAtivas = recompensas.filter(r => r.isActive)
 
+  // Some se o prêmio for desativado com a janela aberta.
+  const premio = recompensasAtivas.find((r) => r.id === selectedRewardId)
+
   const handleSubmit = () => {
-    if (!selectedRewardId) return
+    if (!premio) return
 
     resgatar.mutate(
-      { document, rewardId: selectedRewardId },
+      { document, rewardId: premio.id, pointsCost: premio.pointsCost },
       {
         onSuccess: (data) => {
           setIsOpen(false)
@@ -140,7 +143,7 @@ export function ResgateModal({ document, pontosDisponiveis }: ResgateModalProps)
         <DialogFooter>
           <Button variant="outline" onClick={() => setIsOpen(false)}>Cancelar</Button>
           <Button 
-            disabled={!selectedRewardId || resgatar.isPending} 
+            disabled={!premio || resgatar.isPending} 
             onClick={handleSubmit}
           >
             {resgatar.isPending ? "Processando..." : "Confirmar Resgate"}

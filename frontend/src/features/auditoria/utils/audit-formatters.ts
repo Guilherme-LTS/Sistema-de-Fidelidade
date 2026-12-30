@@ -7,6 +7,7 @@ export const actionTranslations: Record<string, string> = {
   UPDATE_CUSTOMER: "Atualização de Cliente",
   DELETE_CUSTOMER: "Exclusão de Cliente",
   ADD_POINTS: "Lançamento de Pontos",
+  REVERSE_POINTS: "Lançamento de Pontos Desfeito",
   POINTS_EARNED: "Lançamento de Pontos",
   REDEEM_REWARD: "Resgate de Recompensa",
   REWARD_REDEEMED: "Resgate Realizado",

@@ -9,6 +9,7 @@ export type AuditAction =
   | 'UPDATE_CUSTOMER'
   | 'DELETE_CUSTOMER'
   | 'ADD_POINTS'
+  | 'REVERSE_POINTS'
   | 'REDEEM_REWARD'
   | 'CREATE_REWARD'
   | 'UPDATE_REWARD'
